@@ -1932,8 +1932,21 @@ pub fn read(path: &Path) -> Result<Book, String> {
     {
         book.cover = Some(p.name.clone());
     }
+    drop_unused_pictures(&mut book);
     super::fix_links(&mut book);
     Ok(book)
+}
+
+/// Pictures are filed as the pages are read; some are dropped afterwards
+/// (a page's background under a text layer, a page shown as its picture
+/// instead). Those must not stay in the book unreferenced.
+fn drop_unused_pictures(book: &mut Book) {
+    let cover = book.cover.clone();
+    let chapters = &book.chapters;
+    book.files.retain(|f| {
+        cover.as_deref() == Some(f.name.as_str())
+            || chapters.iter().any(|c| c.body.contains(&f.name))
+    });
 }
 
 /// Runs cut after `n` letters and digits: (before, after).
@@ -2227,6 +2240,35 @@ mod tests {
         let mut out = Vec::new();
         doc.save_to(&mut out).unwrap();
         out
+    }
+
+    #[test]
+    fn pictures_nobody_places_are_dropped() {
+        let mut b = Book::new();
+        let used = b.add_file(vec![1, 2, 3], "x.bin");
+        let png = {
+            let mut v = Vec::new();
+            image::DynamicImage::new_rgb8(2, 2)
+                .write_to(&mut std::io::Cursor::new(&mut v), image::ImageFormat::Png)
+                .unwrap();
+            v
+        };
+        let kept = b.add_file(png.clone(), "x.png").unwrap();
+        let mut other = png;
+        other.push(0);
+        let lost = b.add_file(other, "x.png").unwrap();
+        assert!(used.is_none());
+        assert_ne!(kept, lost);
+        b.chapters.push(Chapter {
+            name: "c0001.xhtml".into(),
+            title: String::new(),
+            body: super::super::epub_out::picture_page(&kept),
+            lang: String::new(),
+            page: None,
+        });
+        drop_unused_pictures(&mut b);
+        let names: Vec<_> = b.files.iter().map(|f| f.name.clone()).collect();
+        assert_eq!(names, vec![kept]);
     }
 
     #[test]
