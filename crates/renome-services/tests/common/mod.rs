@@ -82,3 +82,34 @@ pub fn isolate() {
         std::mem::forget(dir);
     });
 }
+
+/// Serves what `answer` makes of the whole request (its first lines and
+/// body): the status, the type and the body, or `None` for a 404.
+pub fn serve_fn<F>(answer: F) -> String
+where
+    F: Fn(&str) -> Option<(u16, String)> + Send + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut buf = vec![0u8; 65536];
+            let mut n = s.read(&mut buf).unwrap_or(0);
+            // A body may arrive after the head.
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            s.set_nonblocking(true).ok();
+            if let Ok(more) = s.read(&mut buf[n..]) {
+                n += more;
+            }
+            s.set_nonblocking(false).ok();
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            let (code, body) = answer(&request).unwrap_or((404, "{}".to_string()));
+            let _ = write!(
+                s,
+                "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    format!("http://{addr}")
+}
