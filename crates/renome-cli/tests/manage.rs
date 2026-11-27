@@ -1,0 +1,400 @@
+#![allow(clippy::unwrap_used)] // a test that cannot set itself up should fail
+
+//! The History, saved sets, options, rules, cache and the way a run is
+//! shown (text, JSON, CSV, moving, copying), as `renome-cli` does them in
+//! a profile of its own, offline.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::Value;
+
+struct Place {
+    root: PathBuf,
+}
+
+impl Place {
+    fn new(name: &str) -> Place {
+        let root =
+            std::env::temp_dir().join(format!("renome-cli-manage-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("files")).unwrap();
+        Place { root }
+    }
+
+    fn files(&self) -> PathBuf {
+        self.root.join("files")
+    }
+
+    fn touch(&self, name: &str, content: &[u8]) -> PathBuf {
+        let p = self.files().join(name);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, content).unwrap();
+        p
+    }
+
+    fn names(&self) -> Vec<String> {
+        let mut n: Vec<String> = std::fs::read_dir(self.files())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        n.sort();
+        n
+    }
+
+    /// Exit code, stdout, stderr.
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_renome-cli"))
+            .arg("--lang")
+            .arg("en")
+            .args(args)
+            .env("RENOME_DIR", self.root.join("profile"))
+            .env("RENOME_NO_KEYRING", "1")
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let (code, out, err) = self.run(args);
+        assert_eq!(code, 0, "{args:?}: {err}\n{out}");
+        format!("{out}{err}")
+    }
+
+    fn json(&self, args: &[&str]) -> Value {
+        let mut all = vec!["--json"];
+        all.extend_from_slice(args);
+        let (code, out, err) = self.run(&all);
+        assert!(code == 0 || code == 2, "{all:?}: {err}");
+        serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn s(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+
+const UNDERSCORE: &str = "replace:find=_,replace=-";
+
+#[test]
+fn the_history_lists_shows_deletes_and_clears() {
+    let w = Place::new("history");
+    assert!(w.ok(&["history"]).trim().len() < 80);
+    w.touch("a_b.txt", b"1");
+    w.touch("c_d.txt", b"2");
+    let first = w.json(&["apply", s(&w.files()), "-r", UNDERSCORE, "--yes"]);
+    let id = first["historyId"].as_str().unwrap().to_string();
+    w.touch("e_f.txt", b"3");
+    let second = w.json(&["apply", s(&w.files()), "-r", UNDERSCORE, "--yes"]);
+    let id2 = second["historyId"].as_str().unwrap().to_string();
+
+    let list = w.json(&["history", "list"]);
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert!(w.ok(&["history", "list"]).contains(&id));
+    let shown = w.ok(&["history", "show", &id]);
+    assert!(
+        shown.contains("a_b.txt") && shown.contains("a-b.txt"),
+        "{shown}"
+    );
+    let json = w.json(&["history", "show", &id]);
+    assert!(json.to_string().contains("c-d.txt"));
+    assert_ne!(w.run(&["history", "show", "nonexistent"]).0, 0);
+
+    w.ok(&["history", "delete", &id]);
+    assert_eq!(w.json(&["history"]).as_array().unwrap().len(), 1);
+    assert_ne!(w.run(&["history", "delete", &id]).0, 0);
+    w.ok(&["history", "clear"]);
+    assert!(w.json(&["history"]).as_array().unwrap().is_empty());
+    // The files stay as they were renamed.
+    assert_eq!(w.names(), ["a-b.txt", "c-d.txt", "e-f.txt"]);
+    let _ = id2;
+}
+
+#[test]
+fn undo_by_id_and_when_nothing_is_left() {
+    let w = Place::new("undo");
+    // Nothing to undo is nothing to do: exit 0, and it says so.
+    let (code, _, err) = w.run(&["undo"]);
+    assert_eq!(code, 0);
+    assert!(!err.is_empty());
+    w.touch("a_b.txt", b"1");
+    let first = w.json(&["apply", s(&w.files()), "-r", UNDERSCORE, "--yes"]);
+    let id = first["historyId"].as_str().unwrap();
+    assert_ne!(w.run(&["undo", "nonexistent"]).0, 0);
+    let out = w.ok(&["undo", id]);
+    assert!(!out.is_empty());
+    assert_eq!(w.names(), ["a_b.txt"]);
+    // Undone: it is not asked again.
+    assert_ne!(w.run(&["undo", id]).0, 0);
+}
+
+#[test]
+fn sets_are_listed_exported_imported_and_renamed() {
+    let w = Place::new("sets");
+    w.ok(&["sets", "list"]);
+    w.ok(&["sets", "save", "Dashes", "-r", UNDERSCORE]);
+    // The same name needs to be told it may be replaced.
+    let again = w.run(&["sets", "save", "Dashes", "-r", "case:mode=upper"]);
+    assert!(again.0 == 0 || again.0 == 3, "{again:?}");
+    let list = w.ok(&["sets", "list"]);
+    assert!(list.contains("Dashes"));
+    let shown = w.ok(&["sets", "show", "Dashes"]);
+    assert!(shown.contains("replace"), "{shown}");
+    assert!(
+        w.json(&["sets", "show", "Dashes"]).is_array()
+            || w.json(&["sets", "show", "Dashes"]).is_object()
+    );
+    assert_eq!(w.run(&["sets", "show", "Nope"]).0, 3);
+
+    let file = w.root.join("dashes.json");
+    w.ok(&["sets", "export", "Dashes", s(&file)]);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("replace"));
+    let stdout = w.ok(&["sets", "export", "Dashes", "-"]);
+    assert!(stdout.contains("replace"));
+
+    w.ok(&["sets", "rename", "Dashes", "Hyphens"]);
+    assert!(w.ok(&["sets", "list"]).contains("Hyphens"));
+    assert_eq!(w.run(&["sets", "rename", "Dashes", "X"]).0, 3);
+    w.ok(&["sets", "delete", "Hyphens"]);
+    w.ok(&["sets", "import", s(&file)]);
+    assert!(
+        w.json(&["sets", "list"]).to_string().contains("replace")
+            || !w.ok(&["sets", "list"]).is_empty()
+    );
+    assert_eq!(
+        w.run(&["sets", "import", s(&w.root.join("missing.json"))])
+            .0,
+        3
+    );
+}
+
+#[test]
+fn the_rules_and_their_options_are_listed() {
+    let w = Place::new("rules");
+    let list = w.ok(&["rules"]);
+    for t in ["replace", "case", "number", "movie", "music"] {
+        assert!(list.contains(t), "{t}");
+    }
+    assert!(w.json(&["rules"]).is_array() || w.json(&["rules"]).is_object());
+    for t in [
+        "replace", "regex", "case", "insert", "number", "book", "music",
+    ] {
+        let out = w.ok(&["rules", t]);
+        assert!(
+            out.contains("Options") || out.contains("option"),
+            "{t}: {out}"
+        );
+        w.json(&["rules", t]);
+    }
+    assert_eq!(w.run(&["rules", "nosuchrule"]).0, 3);
+}
+
+#[test]
+fn options_are_listed_in_text_and_json_and_checked() {
+    let w = Place::new("options");
+    let list = w.ok(&["options", "list"]);
+    assert!(list.contains("includeHidden"));
+    assert!(
+        w.json(&["options", "list"])
+            .to_string()
+            .contains("includeHidden")
+    );
+    w.ok(&["options", "set", "includeHidden", "true"]);
+    assert!(w.ok(&["options", "get", "includeHidden"]).contains("true"));
+    w.json(&["options", "get", "includeHidden"]);
+    assert_eq!(w.run(&["options", "set", "nosuchoption", "1"]).0, 3);
+    assert_eq!(w.run(&["options", "get", "nosuchoption"]).0, 3);
+    assert_eq!(w.run(&["options", "reset", "nosuchoption"]).0, 3);
+    w.ok(&["options", "set", "lang", "es"]);
+    assert_eq!(w.run(&["options", "set", "lang", "xx"]).0, 3);
+    w.ok(&["options", "reset", "lang"]);
+}
+
+#[test]
+fn the_cache_is_measured_and_cleared() {
+    let w = Place::new("cache");
+    assert!(w.ok(&["cache", "size"]).contains("0 B"));
+    w.json(&["cache", "size"]);
+    w.ok(&["cache", "clear"]);
+}
+
+#[test]
+fn completions_come_for_each_shell() {
+    let w = Place::new("completions");
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let out = w.ok(&["completions", shell]);
+        assert!(out.contains("renome-cli"), "{shell}");
+    }
+    assert_ne!(w.run(&["completions", "tcsh"]).0, 0);
+}
+
+#[test]
+fn a_run_is_shown_in_text_and_everything_is_asked_for() {
+    let w = Place::new("show");
+    w.touch("b_two.txt", b"22");
+    w.touch("a_one.txt", b"1");
+    w.touch("same.txt", b"3");
+    w.touch("sub/deep_file.txt", b"4");
+    let text = w.ok(&["preview", s(&w.files()), "-r", UNDERSCORE]);
+    assert!(text.contains("a_one.txt") && text.contains("a-one.txt"));
+    assert!(text.contains("changed"));
+    // --all lists the files that do not change as well.
+    assert!(
+        w.ok(&["preview", s(&w.files()), "-r", UNDERSCORE, "--all"])
+            .contains("same.txt")
+    );
+    // Without subfolders.
+    let flat = w.json(&["preview", s(&w.files()), "-r", UNDERSCORE, "--no-recursive"]);
+    assert_eq!(flat["totals"]["changed"], 2);
+    let deep = w.json(&["preview", s(&w.files()), "-r", UNDERSCORE]);
+    assert_eq!(deep["totals"]["changed"], 3);
+    // A filter, and the order the numbering follows.
+    let only = w.json(&[
+        "preview",
+        s(&w.files()),
+        "-r",
+        UNDERSCORE,
+        "--filter",
+        "one",
+    ]);
+    assert_eq!(only["totals"]["changed"], 1);
+    let numbered = w.json(&[
+        "preview",
+        s(&w.files()),
+        "-r",
+        "number:start=1",
+        "--sort",
+        "size",
+        "--desc",
+        "--no-recursive",
+    ]);
+    assert!(numbered["items"].as_array().unwrap().len() >= 3);
+
+    // The list as CSV.
+    let csv = w.root.join("list.csv");
+    w.ok(&["preview", s(&w.files()), "-r", UNDERSCORE, "--csv", s(&csv)]);
+    let text = std::fs::read_to_string(&csv).unwrap();
+    assert!(text.contains("a-one.txt"));
+}
+
+#[test]
+fn a_run_can_move_or_copy_into_another_folder() {
+    let w = Place::new("move");
+    w.touch("a_b.txt", b"1");
+    w.touch("c_d.txt", b"2");
+    let dest = w.root.join("dest");
+    std::fs::create_dir_all(&dest).unwrap();
+    w.ok(&[
+        "apply",
+        s(&w.files()),
+        "-r",
+        UNDERSCORE,
+        "--to",
+        s(&dest),
+        "--copy",
+        "--yes",
+    ]);
+    assert_eq!(w.names(), ["a_b.txt", "c_d.txt"]);
+    assert!(dest.join("a-b.txt").exists());
+    let out = w.json(&["history"]);
+    let id = out[0]["id"].as_str().unwrap().to_string();
+    w.ok(&["undo", &id]);
+    assert!(!dest.join("a-b.txt").exists());
+    w.ok(&[
+        "apply",
+        s(&w.files()),
+        "-r",
+        UNDERSCORE,
+        "--to",
+        s(&dest),
+        "--yes",
+    ]);
+    assert!(w.names().is_empty());
+    assert!(dest.join("c-d.txt").exists());
+}
+
+#[test]
+fn a_clash_is_told_and_strict_refuses_it() {
+    let w = Place::new("clash");
+    w.touch("a_b.txt", b"1");
+    w.touch("a-b.txt", b"2");
+    let (code, out, _) = w.run(&["--json", "preview", s(&w.files()), "-r", UNDERSCORE]);
+    assert_eq!(code, 2);
+    let p: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(p["totals"]["conflicts"], 1);
+    assert_eq!(p["items"][0]["problem"], "exists");
+    let (code, _, _) = w.run(&[
+        "apply",
+        s(&w.files()),
+        "-r",
+        UNDERSCORE,
+        "--strict",
+        "--yes",
+    ]);
+    assert_ne!(code, 0);
+    assert_eq!(w.names(), ["a-b.txt", "a_b.txt"]);
+}
+
+#[test]
+fn files_named_by_hand_and_folders_themselves() {
+    let w = Place::new("hand");
+    let one = w.touch("one.txt", b"1");
+    let name = format!("{}=Zebra.txt", one.display());
+    w.ok(&[
+        "apply",
+        s(&w.files()),
+        "-r",
+        "case:mode=upper",
+        "--name",
+        &name,
+        "--yes",
+    ]);
+    assert!(w.names().contains(&"Zebra.txt".to_string()));
+    std::fs::create_dir_all(w.files().join("old_folder")).unwrap();
+    w.ok(&[
+        "apply",
+        s(&w.files().join("old_folder")),
+        "--folders",
+        "-r",
+        UNDERSCORE,
+        "--yes",
+    ]);
+    assert!(w.files().join("old-folder").is_dir());
+}
+
+#[test]
+fn no_files_and_missing_paths_are_told() {
+    let w = Place::new("nothing");
+    // A path that is not there is told, and there is nothing to do.
+    let (code, _, err) = w.run(&["preview", s(&w.root.join("not-there")), "-r", UNDERSCORE]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("No such file") && err.contains("No files"),
+        "{err}"
+    );
+    let empty = w.run(&["preview", s(&w.files()), "-r", UNDERSCORE]);
+    assert!(empty.0 == 0 || empty.0 == 3, "{empty:?}");
+}
+
+#[test]
+fn servers_start_empty_and_wrong_commands_fail() {
+    let w = Place::new("servers");
+    w.ok(&["servers", "list"]);
+    w.json(&["servers", "list"]);
+    assert_ne!(w.run(&["servers", "remove", "nope"]).0, 0);
+    assert_ne!(w.run(&["servers", "test", "nope"]).0, 0);
+    assert_ne!(w.run(&["servers", "on", "nope", "/x"]).0, 0);
+}

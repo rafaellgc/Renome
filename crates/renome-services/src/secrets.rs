@@ -55,6 +55,10 @@ pub enum Read {
 }
 
 fn entry() -> Result<keyring::Entry, keyring::Error> {
+    // Tests that need the options file to be the only place keys live.
+    if std::env::var_os("RENOME_NO_KEYRING").is_some() {
+        return Err(keyring::Error::NoDefaultStore);
+    }
     keyring::Entry::new(&service(), ACCOUNT)
 }
 
