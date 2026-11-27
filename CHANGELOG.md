@@ -5,6 +5,21 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+### Fixes
+- PDF to e-book: pictures read from a page and then dropped (a background
+  under a text layer, pages shown as a picture) no longer stay in the book
+  as files nothing refers to.
+
+### Tests
+- Line coverage of the core, services and CLI crates is 80.7% (the CI floor
+  is now 78%): the catalogue clients (TMDB, Open Library, SubDL, MusicBrainz,
+  MangaDex, AniList) are tested against fake servers started inside the test,
+  and the CLI's history, sets, options, rules, `--to`/`--copy`, conflicts and
+  movie/series lookups through the real binary.
+- `RENOME_NO_KEYRING` makes the secrets store skip the system keyring (tests
+  of the CLI use it, so they never touch a real key).
+- 60 seeds of the damaged-file robustness test ran clean.
+
 ### Documentation
 - The command-line chapter of the manual (pt, en, es) is rewritten in four
   parts, for people who never used a terminal: a first walk-through, every

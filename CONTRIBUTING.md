@@ -34,6 +34,9 @@ floor, on Linux, Windows and macOS.
 - A new reader of a file format gets a seed in
   `crates/renome-core/tests/robustness.rs`.
 - A bug fix comes with a test that fails without it.
+- Tests that run `renome-cli` against a fake catalogue set `RENOME_NO_KEYRING`
+  (the secrets store then skips the system keyring) and `RENOME_DIR` (a
+  temporary folder), so they never read or write a real key or setting.
 - Text shown to people goes through `src/lib/i18n.ts` (pt, en, es).
 - Keep `SPEC.md`, the README and the in-app manual in step with the behaviour.
 - Commits: a short imperative summary; one logical change each.
