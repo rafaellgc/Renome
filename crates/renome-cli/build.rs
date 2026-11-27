@@ -168,7 +168,11 @@ fn template(s: &str) -> (String, &str) {
                     None => (String::new(), rest),
                 };
                 let rest = rest.trim_start().strip_prefix(")}").unwrap();
-                let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+                let esc = |t: &str| {
+                    t.replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;")
+                };
                 write!(value, "<cmd>{}\u{1}{}</cmd>", esc(&line), esc(&output)).unwrap();
                 i = s.len() - rest.len();
             }
