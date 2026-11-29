@@ -118,7 +118,7 @@ pub struct View {
     /// in it (not when copying).
     #[serde(default)]
     pub trash_ads: bool,
-    /// With the movie rule and another folder to send to: a video (or
+    /// With the movie or series rule and another folder to send to: a video (or
     /// subtitle) TMDB did not identify stays where it is, unless its path
     /// is here (the person said to send it anyway).
     #[serde(default)]
@@ -290,7 +290,7 @@ pub struct PreviewItem {
     /// old folder, with what else does not go with the movie.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub release_junk: bool,
-    /// With the movie rule and a folder to send to, a video or subtitle
+    /// With the movie or series rule and a folder to send to, a video or subtitle
     /// TMDB did not identify: it stays where it is until the person says
     /// to send it anyway (see [`View::move_unidentified`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -2682,13 +2682,16 @@ impl<'a> Batch<'a> {
             companion: false,
             with_folder: None,
             stays_behind: false,
-            unidentified: self.movie_rule
+            // The movie and series rules: a video or subtitle no lookup
+            // identified (as a movie or as an episode).
+            unidentified: self.video_rule
                 && view.send_to.is_some()
                 && !file.is_dir
                 && crate::tmdb::is_screen(&file.ext.to_lowercase())
                 && extra.is_none()
                 && !release_junk
-                && !view.movies.contains_key(&file.path),
+                && !view.movies.contains_key(&file.path)
+                && !view.episodes.contains_key(&file.path),
             unidentified_ok: false,
             extra,
             release_junk,
@@ -5230,6 +5233,84 @@ mod tests {
         assert!(p.items.iter().all(|i| !i.unidentified));
         assert_eq!(p.items[1].status, Status::Unchanged);
         assert_eq!(p.unidentified, 0);
+    }
+
+    #[test]
+    fn an_episode_tmdb_did_not_identify_is_not_sent_without_a_yes() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("baixando").join("Lancamento");
+        let library = d.path().join("Series");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(
+            &old,
+            &[
+                "serie.teste.s01e01.mkv",
+                "serie.teste.s01e01.srt",
+                "Cena Solta.mp4",
+            ],
+        );
+        let steps = series_steps();
+        let mut view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        view.episodes.insert(files[0].path.clone(), episode(1));
+
+        // The episode goes (with its subtitle); the loose video stays,
+        // marked.
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert!(p.items[0].dest.is_some() && !p.items[0].unidentified);
+        assert!(!p.items[1].unidentified, "goes with the episode");
+        let lost = &p.items[2];
+        assert!(lost.unidentified && !lost.unidentified_ok);
+        assert_eq!(lost.status, Status::Unchanged);
+        assert_eq!(lost.target(), files[2].path);
+        assert_eq!(p.unidentified, 1);
+
+        // Said yes for one: it goes, with its own name.
+        view.move_unidentified.insert(files[2].path.clone());
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        let lost = &p.items[2];
+        assert!(!lost.unidentified && lost.unidentified_ok);
+        assert_eq!(lost.target(), library.join("Cena Solta.mp4"));
+        assert_eq!(p.unidentified, 0);
+
+        // Said yes for all (the command line).
+        view.move_unidentified.clear();
+        view.move_all_unidentified = true;
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert_eq!(p.items[2].target(), library.join("Cena Solta.mp4"));
+        assert_eq!(p.unidentified, 0);
+
+        // Not sent anywhere: no operation, nothing to ask.
+        view.send_to = None;
+        view.move_all_unidentified = false;
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert!(p.items.iter().all(|i| !i.unidentified));
+        assert_eq!(p.unidentified, 0);
+    }
+
+    #[test]
+    fn an_unidentified_episode_already_in_the_library_asks_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let library = d.path().join("Series");
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(&library, &["Cena Solta.mp4"]);
+        let view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        let p = preview(&files, &series_steps(), &HashMap::new(), &view);
+        assert!(!p.items[0].unidentified && !p.items[0].unidentified_ok);
+        assert_eq!(p.items[0].status, Status::Unchanged);
+        assert_eq!((p.unidentified, p.changed), (0, 0));
     }
 
     #[test]

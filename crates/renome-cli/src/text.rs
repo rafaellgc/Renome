@@ -249,9 +249,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "argMoveUnidentified",
         [
-            "Com --to e a regra de filmes: envia também os vídeos que o TMDB não identificou (senão ficam onde estão)",
-            "With --to and the movie rule: also sends the videos TMDB did not identify (otherwise they stay where they are)",
-            "Con --to y la regla de películas: envía también los vídeos que TMDB no identificó (si no, se quedan donde están)",
+            "Com --to e a regra de filmes ou de séries: envia também os vídeos que o TMDB não identificou (senão ficam onde estão)",
+            "With --to and the movie or series rule: also sends the videos TMDB did not identify (otherwise they stay where they are)",
+            "Con --to y la regla de películas o de series: envía también los vídeos que TMDB no identificó (si no, se quedan donde están)",
         ],
     ),
     (

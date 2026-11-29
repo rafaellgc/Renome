@@ -2408,8 +2408,8 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   whole copies in an entry, and, for a move to another disk whose
   original was still under its temporary name, deletes its copy when
   identical (size and date) and gives the original its name back.
-  With the movie rule, a video or subtitle TMDB did not identify (no
-  match in `View.movies`, not an extra, not a release advert, not a folder)
+  With the movie or the series rule, a video or subtitle TMDB did not
+  identify (no match in `View.movies` or `View.episodes`, not an extra, not a release advert, not a folder)
   is not sent: `send_rest` leaves it where it is, with `unidentified` on
   its row (tag "not identified", counted in `Preview.unidentified`, said by
   `said::totals` and, before renaming, by `after::ask` as
@@ -2420,8 +2420,9 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   `--to`) sends all. One already where it would go (its folder is the
   target) is no operation and asks nothing; subtitles and other files that
   go with an identified movie follow it as before. The choices are not
-  saved and are forgotten after each send. Only the movie rule does this;
-  the series rule does not.
+  saved and are forgotten after each send. Both rules do this the same
+  way (an episode is identified when it has an entry in `View.episodes`;
+  its subtitles and other files follow it).
 - Renaming, undoing, adding folders and the preview run away from the
   window's thread; a preview that comes back after a newer one is dropped.
 - Names are compared without case where the file system ignores it:
@@ -2921,7 +2922,7 @@ English in every language; messages, help and descriptions follow
   (`-y/--yes` skips it; required when stdin is not a terminal), with
   progress on stderr and the same notice as the window's footer.
   `--to DIR` moves into another folder, `--to DIR --copy` copies; with
-  the movie rule, videos TMDB did not identify stay where they are (the
+  the movie or series rule, videos TMDB did not identify stay where they are (the
   output says how many, also with `--yes`; JSON `totals.unidentified`)
   unless `--move-unidentified` is given.
   Everything after the renames runs as in the window (sidecars, covers,

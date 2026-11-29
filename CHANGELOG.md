@@ -6,6 +6,7 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- Series rule: the same for episodes (see the movie rule below).
 - Movie rule with "Move to / Copy to another folder": a video or subtitle
   TMDB did not identify is no longer sent to the target folder with its
   own name. It stays where it is, marked "not identified" (a click on the
