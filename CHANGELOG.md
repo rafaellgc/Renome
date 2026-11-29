@@ -6,6 +6,13 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- Book conversion: two new targets, TXT (plain text, UTF-8) and DOCX (a
+  Word document: headings with Word's heading styles, bold, italic, lists,
+  tables, pictures, links, footnotes, the cover and the details). The
+  window and the command line (`book:convertTo=txt` or `docx`) say what
+  each loses: a TXT keeps only text, headings and paragraphs; a DOCX comes
+  out on A4 with standard letters and sizes, less faithful for fixed-page
+  books. The old DOC format is not offered. DRM books are still refused.
 - Series rule: the same for episodes (see the movie rule below).
 - Movie rule with "Move to / Copy to another folder": a video or subtitle
   TMDB did not identify is no longer sent to the target folder with its

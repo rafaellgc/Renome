@@ -140,7 +140,7 @@ before it is read. The preview sends that name to the app
 | Movie (TMDB) | template with `{title}`, `{original}`, `{year}`, `{id}`, `{resolution}`, `{video codec}` (default `{title} ({year}) [tmdbid-{id}]`); what `:` becomes (default ` - `); a folder for each movie; save `.nfo` and poster (optionally fanart and logo) next to renamed videos; show the collection's missing movies. See 2.1 |
 | TV show (TMDB, AniList) | the source (TMDB, or AniList for anime); the show (name, TMDB or AniList id or link; empty: from the files); template with `{show}`, `{original}`, `{year}`, `{season}`, `{episode}`, `{title}`, `{id}`, `{resolution}`, `{video codec}` (as for movies, see 2.1; not in the show folder) (default `{show} ({year}) - S{season}E{episode} - {title}`); what `:` becomes; show and season folders (show folder template, default `{show} ({year}) [tmdbid-{id}]`); save `.nfo` files and images (optionally fanart and logo); show the missing episodes. See 2.2 |
 | Music (tags) | template with `{track}`, `{title}`, `{artist}`, `{album artist}`, `{album}`, `{year}`, `{disc}`, `{genre}`, `{composer}`, `{total tracks}`, `{total discs}`, `{original year}`, `{label}`, `{catalog}`, `{artist sort}`, `{album artist sort}`, `{initial}`, `{format}`, `{bitrate}`, `{sample rate}`, `{bits}` (default `{track} - {title}`); what `:` becomes; disc number in the track on multi-disc albums; fill in from the file name; artist and album folders (default `{album artist}/{album} ({year})`); show the missing tracks. See 2.3 |
-| Book (Open Library) | template with `{author}`, `{authors}`, `{author sort}`, `{initial}`, `{title}`, `{original}`, `{year}`, `{edition year}`, `{publisher}`, `{isbn}`, `{series}`, `{volume}`, `{narrator}`, `{part}`, `{id}` (default `{author} - {title} ({year})`); what `:` becomes; author and book folders (default `{author}/{title}`); save the cover and `metadata.opf`; write the details inside EPUBs; show the series' missing volumes; convert books and documents to EPUB, AZW3, FB2 or PDF (original kept beside or trashed); audiobooks too (on). See 2.4, 2.4a and 2.4b |
+| Book (Open Library) | template with `{author}`, `{authors}`, `{author sort}`, `{initial}`, `{title}`, `{original}`, `{year}`, `{edition year}`, `{publisher}`, `{isbn}`, `{series}`, `{volume}`, `{narrator}`, `{part}`, `{id}` (default `{author} - {title} ({year})`); what `:` becomes; author and book folders (default `{author}/{title}`); save the cover and `metadata.opf`; write the details inside EPUBs; show the series' missing volumes; convert books and documents to EPUB, AZW3, FB2, PDF, TXT or DOCX (original kept beside or trashed); audiobooks too (on). See 2.4, 2.4a and 2.4b |
 | Comic (ComicInfo.xml, GCD, Metron, Comic Vine, MangaDex, AniList, MangaUpdates) | template with `{series}`, `{series year}`, `{number}`, `{volume}`, `{chapter}`, `{title}`, `{year}`, `{count}`, `{publisher}`, `{writer}`, `{artist}`, `{id}` (default `{series} v{volume} #{number} c{chapter} - {title} ({year})`); what `:` becomes; the series (empty: from the files); the catalogue; series folders (default `{series} ({series year})`); series from the folder; write `ComicInfo.xml` into CBZs (or clear it); publishers to leave out; details typed by hand; convert CBR, CB7, CBT and PDF to CBZ (the original kept beside or deleted); show the missing issues. See 2.5 |
 
 Positions count **visible characters** (Unicode graphemes), starting at 1.
@@ -1223,7 +1223,7 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
 
 ### 2.4b Book conversion (`bookconv`)
 
-- Rule option `convertTo` (`epub`, `azw3`, `fb2`, `pdf`; empty: none) and
+- Rule option `convertTo` (`epub`, `azw3`, `fb2`, `pdf`, `txt`, `docx`; empty: none) and
   `original` (`keep` | `delete`, app side). Optional `model` (window
   only, "Any" by default): the reader the books are for, from the comic
   rule's list (`readers.ts`, without sizes); formats it does not open as
@@ -1236,7 +1236,10 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   source, not locked, `Target::takes` (not the same format; a KF8 file is
   not made AZW3 again). The plan names such files with the target's
   extension (`PreviewItem.book_to`); locked ones get `drm: true` (tag
-  "DRM") and keep their extension.
+  "DRM") and keep their extension. `model` and `otherReaderApps` are
+  hidden for `txt` and `docx` (a reader's screen means nothing to them);
+  the window shows what each loses instead (`bookTxtLoses`,
+  `bookDocxLoses`).
 - After renaming, `write_inside` jobs with `bookTo` convert in place:
   `bookconv::convert` reads the file into a `Book` (chapters of clean
   XHTML, resources, CSS, table of contents, cover, details, fixed-layout
@@ -1317,7 +1320,13 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   with refines for roles and series (also `calibre:series` metas), stable
   uuid from content, cover page and `cover-image`, fixed layout
   `rendition:layout`; all files flat in `OEBPS/`); `fb2.rs` (sections from
-  headings, notes body, binaries); `azw3_out.rs` (KF8 only: one skeleton +
+  headings, notes body, binaries); `txt_out.rs` and `docx_out.rs` (written
+  from `flow.rs`, the book read as blocks: headings, paragraphs with
+  bold/italic/underline/strike/sub/sup/monospace runs, quotes, list items,
+  preformatted lines, tables, scene breaks, pictures, links to the web and
+  anchors inside the book, footnotes numbered in order of mention; the
+  first block is the cover when the first chapter does not show it);
+  `azw3_out.rs` (KF8 only: one skeleton +
   one fragment per chapter, CSS as flow 1, `kindle:` addresses, text in
   4096-byte PalmDOC records with multibyte overlap, FDST, SKEL/FRAG/NCX
   INDX with TAGX and CNCX, FLIS/FCIS/EOF, EXTH 100/101/103–106/503/524/
@@ -1333,6 +1342,30 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   to File"; then lopdf sets Info Title/Author/Creator and `/Lang`, and
   photo-like Flate images (>600 colours) are re-stored as JPEG; Linux
   only, `pdf_print_available`).
+- TXT and DOCX are written from `flow.rs`. TXT: UTF-8 without a byte
+  order mark, the title and authors first (a first heading repeating the
+  title is not written twice), blocks parted by an empty line, list lines
+  together (`•` or the number, nested lists indented), quotes indented 4
+  spaces per level, a scene break `* * *`, a note `[n]` in the text and
+  its words after the book, a web link followed by its address in
+  parentheses; pictures, the cover and looks are lost (said in the
+  window and the manual). DOCX: A4 with 2 cm side margins, Times New
+  Roman 12 pt and the styles Title, Subtitle, Heading 1–6 (Heading 1
+  starts a page), Quote, List Paragraph, Preformatted Text, footnote
+  text/reference and Hyperlink; real lists (`numbering.xml`, one `w:num`
+  per list, an ordered list restarting at its `start`), real footnotes
+  (`footnotes.xml` with the separators `-1` and `0`), bookmarks and
+  `w:hyperlink w:anchor` for links inside the book, pictures as JPEG, PNG
+  or GIF as they are (other formats as PNG, SVG left out) fitted to the
+  page and never enlarged, `docProps/core.xml` with title, authors
+  (`; `), subject (series), keywords, description, identifier and
+  language. DOC (the old binary format) is not a target: there is no
+  mature writer for it and Word reads DOCX. `Target::takes` refuses TXT
+  from TXT and DOCX from DOCX; DRM is refused as for every target.
+  Checked by reading the DOCX back with the app's own reader
+  (EPUB→DOCX→EPUB keeps text and chapters), by opening it in LibreOffice
+  (PDF export, with lists, table, footnote, picture and links) and by
+  Calibre's reader.
 - Measured on copies of real files (not in the repo): 145 EPUB/DOCX/ODT/
   MOBI, 38 PDFs, 21 MOBI convert to EPUB, FB2 and AZW3 with every link and
   id resolving and the same words read back.

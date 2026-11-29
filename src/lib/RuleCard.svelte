@@ -645,6 +645,11 @@
             <label class="check sub"><input type="checkbox" bind:checked={r.otherReaderApps} /> <span>{label("otherReaderApps")}<small>{optHint("otherReaderApps")}</small></span></label>
           {/if}
           <p class="hint sub">{t(r.convertTo === "pdf" ? (bookDev ? "bookPdfScreen" : "bookPdfA5") : "bookReaderHint")}</p>
+        {/if}
+        {#if r.convertTo === "txt" || r.convertTo === "docx"}
+          <p class="hint sub">{t(r.convertTo === "txt" ? "bookTxtLoses" : "bookDocxLoses")}</p>
+        {/if}
+        {#if applies("original")}
           <label class="sub">{label("original")}
             <select bind:value={r.original}>
               {@render options("original")}

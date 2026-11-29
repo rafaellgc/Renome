@@ -1346,7 +1346,7 @@ fn valid_sections(body: &str) -> String {
 
 /// Notes (`<aside>` footnotes, `epub:type` note elements) taken out of a
 /// chapter's body.
-fn split_notes(nodes: Vec<Node>) -> (Vec<Node>, Vec<Elem>) {
+pub(super) fn split_notes(nodes: Vec<Node>) -> (Vec<Node>, Vec<Elem>) {
     let mut main = Vec::new();
     let mut notes = Vec::new();
     for n in nodes {

@@ -1,7 +1,7 @@
 //! Books converted between formats, with EPUB in the middle: every format
 //! is read into one [`Book`] (chapters of clean XHTML, pictures, a table
 //! of contents and the book's details), and a [`Book`] is written as
-//! EPUB (or, from it, as AZW3 or FB2). Books locked by DRM are never
+//! EPUB (or, from it, as AZW3, FB2, plain text or a Word document). Books locked by DRM are never
 //! converted: [`drm`] tells them apart and conversion refuses them.
 //!
 //! Like comics turned into CBZ (see [`crate::convert`]), a book to
@@ -11,15 +11,18 @@
 //! a kept original back.
 
 pub mod azw3_out;
+pub mod docx_out;
 pub mod drm;
 pub mod epub_in;
 pub mod epub_out;
 pub mod fb2;
+pub mod flow;
 pub mod mobi;
 pub mod office;
 pub mod pdf_in;
 pub mod print;
 pub mod text_in;
+pub mod txt_out;
 pub mod xhtml;
 
 use std::fs;
@@ -290,6 +293,10 @@ pub enum Target {
     Fb2,
     /// Written by the app (the system's web view prints it).
     Pdf,
+    /// Plain text: no pictures, cover or looks (see [`txt_out`]).
+    Txt,
+    /// A Word document (see [`docx_out`]).
+    Docx,
 }
 
 impl Target {
@@ -299,6 +306,8 @@ impl Target {
             Target::Azw3 => "azw3",
             Target::Fb2 => "fb2",
             Target::Pdf => "pdf",
+            Target::Txt => "txt",
+            Target::Docx => "docx",
         }
     }
 
@@ -308,6 +317,8 @@ impl Target {
             "azw3" => Some(Target::Azw3),
             "fb2" => Some(Target::Fb2),
             "pdf" => Some(Target::Pdf),
+            "txt" => Some(Target::Txt),
+            "docx" => Some(Target::Docx),
             _ => None,
         }
     }
@@ -319,6 +330,8 @@ impl Target {
             (Target::Epub, Source::Epub) => false,
             (Target::Fb2, Source::Fb2) => false,
             (Target::Pdf, Source::Pdf) => false,
+            (Target::Txt, Source::Txt) => false,
+            (Target::Docx, Source::Docx) => false,
             // An AZW3 is only made again from another format; a MOBI
             // becomes AZW3.
             _ => true,
@@ -606,6 +619,8 @@ pub fn convert(
         Target::Epub => epub_out::write(&book, &tmp),
         Target::Fb2 => fb2::write(&book, &tmp),
         Target::Azw3 => azw3_out::write(&book, &tmp),
+        Target::Txt => txt_out::write(&book, &tmp),
+        Target::Docx => docx_out::write(&book, &tmp),
         Target::Pdf => Err("bookFormat".into()),
     };
     if let Err(e) = written {
@@ -1069,10 +1084,131 @@ mod tests {
         z.finish().unwrap();
         assert_eq!(source_of(&path), Some(Source::Epub));
         assert!(drm::locked(&path, Source::Epub));
+        for t in [Target::Fb2, Target::Txt, Target::Docx] {
+            assert_eq!(
+                convert(&path, t, Original::Keep, None).unwrap_err(),
+                "bookDrm"
+            );
+        }
+    }
+
+    #[test]
+    fn text_and_word_are_made_and_undone() {
+        for (target, ext) in [(Target::Txt, "txt"), (Target::Docx, "docx")] {
+            let d = tempfile::tempdir().unwrap();
+            let path = d.path().join(format!("Lia Marta - Terra Seca.{ext}"));
+            fs::write(&path, FB2).unwrap();
+            assert_eq!(source_of(&path), Some(Source::Fb2));
+            let values = crate::inside::BookValues {
+                title: "Terra Seca".into(),
+                authors: vec!["Lia Marta".into()],
+                year: "2019".into(),
+                language: "pt".into(),
+                ..Default::default()
+            };
+            let done = convert(&path, target, Original::Keep, Some(&values)).unwrap();
+            let left = d.path().join("Lia Marta - Terra Seca.fb2");
+            assert_eq!(fs::read_to_string(&left).unwrap(), FB2);
+            if target == Target::Txt {
+                assert_eq!(source_of(&path), Some(Source::Txt));
+                let t = fs::read_to_string(&path).unwrap();
+                assert_eq!(t, "Terra Seca\n\nLia Marta\n\nUm\n\nTexto.\n");
+            } else {
+                assert_eq!(source_of(&path), Some(Source::Docx));
+                let b = office::docx(&path).unwrap();
+                assert_eq!(b.meta.title, "Terra Seca");
+                assert!(b.chapters.iter().any(|c| c.body.contains("Texto.")));
+            }
+            crate::tagwrite::restore(&done.backup, d.path()).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), FB2);
+            assert!(!left.exists());
+        }
+    }
+
+    #[test]
+    fn what_each_target_takes() {
+        assert_eq!(Target::from_ext("TXT"), Some(Target::Txt));
+        assert_eq!(Target::from_ext("docx"), Some(Target::Docx));
+        assert_eq!(Target::from_ext("doc"), None);
+        assert_eq!((Target::Txt.ext(), Target::Docx.ext()), ("txt", "docx"));
+        assert!(!Target::Txt.takes(Source::Txt));
+        assert!(!Target::Docx.takes(Source::Docx));
+        assert!(Target::Txt.takes(Source::Docx));
+        assert!(Target::Docx.takes(Source::Txt));
+        assert!(Target::Docx.takes(Source::Epub) && Target::Txt.takes(Source::Kindle));
+        assert!(!Target::Txt.takes(Source::Other) && !Target::Docx.takes(Source::Other));
+        // Converting a book already in the format is refused.
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.txt");
+        fs::write(&p, "Um texto simples que já é texto.\n").unwrap();
         assert_eq!(
-            convert(&path, Target::Fb2, Original::Keep, None).unwrap_err(),
-            "bookDrm"
+            convert(&p, Target::Txt, Original::Keep, None).unwrap_err(),
+            "bookFormat"
         );
+    }
+
+    #[test]
+    fn an_epub_goes_to_word_and_back_with_its_text() {
+        let d = tempfile::tempdir().unwrap();
+        let mut b = Book::new();
+        b.meta.title = "Terra Seca".into();
+        b.meta.authors = vec!["Lia Marta".into()];
+        b.meta.language = "pt".into();
+        for (i, (title, body)) in [
+            ("Um", "<h1>Um</h1><p>Primeiro <em>texto</em> do livro.<a href=\"#n1\" epub:type=\"noteref\">1</a></p><ul><li>maçã</li><li>pera</li></ul><aside epub:type=\"footnote\" id=\"n1\"><p>Uma nota.</p></aside>"),
+            ("Dois", "<h1>Dois</h1><p>Segundo texto, com <strong>força</strong>.</p><blockquote><p>Uma citação.</p></blockquote>"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            b.chapters.push(Chapter {
+                name: format!("c{:04}.xhtml", i + 1),
+                title: title.into(),
+                body: body.into(),
+                ..Default::default()
+            });
+        }
+        b.toc_from_chapters();
+        let src = d.path().join("livro.docx");
+        epub_out::write(&b, &src).unwrap();
+        assert_eq!(source_of(&src), Some(Source::Epub));
+        convert(&src, Target::Docx, Original::Delete, None).unwrap();
+        assert_eq!(source_of(&src), Some(Source::Docx));
+        let r = office::docx(&src).unwrap();
+        let text: String = r.chapters.iter().map(|c| c.body.clone()).collect();
+        for want in [
+            "Primeiro",
+            "texto",
+            "maçã",
+            "pera",
+            "Segundo",
+            "força",
+            "Uma citação.",
+            "Uma nota.",
+        ] {
+            assert!(text.contains(want), "{want} in {text}");
+        }
+        let titles: Vec<&str> = r.chapters.iter().map(|c| c.title.as_str()).collect();
+        assert!(
+            titles.contains(&"Um") && titles.contains(&"Dois"),
+            "{titles:?}"
+        );
+        assert_eq!(r.meta.title, "Terra Seca");
+        // And to text.
+        let src = d.path().join("livro2.docx");
+        epub_out::write(&b, &src).unwrap();
+        let src = {
+            let p = d.path().join("livro2.txt");
+            fs::rename(&src, &p).unwrap();
+            p
+        };
+        convert(&src, Target::Txt, Original::Delete, None).unwrap();
+        let t = fs::read_to_string(&src).unwrap();
+        assert!(
+            t.contains("Um\n\nPrimeiro texto do livro.[1]\n\n• maçã\n• pera"),
+            "{t}"
+        );
+        assert!(t.contains("[1] Uma nota."));
     }
 
     #[test]
@@ -1120,7 +1256,7 @@ mod tests {
         assert_eq!(book.toc[0].href, "c1.xhtml#id_1_1_2");
     }
 
-    /// Makes each book in `RENOME_BOOK_PROBE/src` into EPUB, AZW3 and FB2
+    /// Makes each book in `RENOME_BOOK_PROBE/src` into EPUB, AZW3, FB2, TXT and DOCX
     /// in `RENOME_BOOK_PROBE/out`, for checking with other tools.
     #[test]
     #[ignore]
@@ -1134,7 +1270,13 @@ mod tests {
         for e in fs::read_dir(dir.join("src")).unwrap() {
             let src = e.unwrap().path();
             let stem = src.file_stem().unwrap().to_string_lossy().to_string();
-            for t in [Target::Epub, Target::Azw3, Target::Fb2] {
+            for t in [
+                Target::Epub,
+                Target::Azw3,
+                Target::Fb2,
+                Target::Txt,
+                Target::Docx,
+            ] {
                 let p = out.join(format!("{stem}.{}", t.ext()));
                 if p.extension() == src.extension() {
                     continue;

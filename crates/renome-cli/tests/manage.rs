@@ -399,3 +399,60 @@ fn servers_start_empty_and_wrong_commands_fail() {
     assert_ne!(w.run(&["servers", "test", "nope"]).0, 0);
     assert_ne!(w.run(&["servers", "on", "nope", "/x"]).0, 0);
 }
+
+const FB2_BOOK: &str = r#"<?xml version="1.0" encoding="utf-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><author><first-name>Lia</first-name><last-name>Marta</last-name></author><book-title>Terra Seca</book-title><lang>pt</lang></title-info></description><body><section><title><p>Um</p></title><p>Texto <emphasis>fictício</emphasis>.</p></section></body></FictionBook>"#;
+
+/// A conversion offline: the book rule has no catalogue to ask, so the
+/// run ends "with doubts" (2) after converting.
+fn convert(w: &Place, to: &str) {
+    let rule = format!("book:convertTo={to}");
+    let (code, out, err) = w.run(&["apply", s(&w.files()), "-r", &rule, "--yes"]);
+    assert!(code == 0 || code == 2, "{code}: {err}\n{out}");
+}
+
+/// The file with this extension in the folder.
+fn with_ext(w: &Place, ext: &str) -> PathBuf {
+    std::fs::read_dir(w.files())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == ext))
+        .unwrap_or_else(|| panic!("no .{ext} in {:?}", w.names()))
+}
+
+#[test]
+fn books_are_converted_to_text_and_to_word() {
+    let w = Place::new("bookconv-txt");
+    w.touch("Lia Marta - Terra Seca.fb2", FB2_BOOK.as_bytes());
+    convert(&w, "txt");
+    let t = std::fs::read_to_string(with_ext(&w, "txt")).unwrap();
+    assert_eq!(t, "Terra Seca\n\nLia Marta\n\nUm\n\nTexto fictício.\n");
+    // The original stays beside, and the History can undo it.
+    assert!(
+        w.names().iter().any(|n| n.ends_with(".fb2")),
+        "{:?}",
+        w.names()
+    );
+    w.ok(&["undo"]);
+    assert!(
+        w.names().iter().all(|n| n.ends_with(".fb2")),
+        "{:?}",
+        w.names()
+    );
+
+    let w = Place::new("bookconv-docx");
+    w.touch("Lia Marta - Terra Seca.fb2", FB2_BOOK.as_bytes());
+    convert(&w, "docx");
+    let docx = with_ext(&w, "docx");
+    let book = renome_core::bookconv::office::docx(&docx).unwrap();
+    assert_eq!(book.meta.title, "Terra Seca");
+    assert!(book.chapters.iter().any(|c| c.body.contains("fictício")));
+}
+
+#[test]
+fn old_word_is_not_a_target() {
+    let w = Place::new("bookconv-doc");
+    w.touch("Lia Marta - Terra Seca.fb2", FB2_BOOK.as_bytes());
+    let (code, _, err) = w.run(&["preview", s(&w.files()), "-r", "book:convertTo=doc"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("docx") && err.contains("txt"), "{err}");
+}

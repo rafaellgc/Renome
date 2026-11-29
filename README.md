@@ -117,8 +117,8 @@ A built-in manual (F1) explains every rule with examples.
   `Author/Title` with their cover, as Audiobookshelf, Jellyfin and Plex
   read them.
 - Book conversion: turns EPUB, MOBI/AZW3, PDF, FB2/FBZ, Word (DOCX),
-  LibreOffice (ODT), text and HTML files into EPUB, AZW3 (Kindle), FB2 or
-  PDF after renaming, with the details found or typed in; headings,
+  LibreOffice (ODT), text and HTML files into EPUB, AZW3 (Kindle), FB2, PDF,
+  plain text or Word (DOCX) after renaming, with the details found or typed in; headings,
   emphasis, lists, tables, footnotes (linked both ways), pictures and the
   cover go along. PDFs are rebuilt into flowing text (columns, repeated
   headers and page numbers, broken words, paragraphs across pages,

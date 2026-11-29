@@ -413,7 +413,7 @@ pub enum Rule {
         #[serde(default = "yes")]
         missing: bool,
         /// Converts the books (and Word, OpenDocument, text and HTML
-        /// documents) to this format: `epub`, `azw3`, `fb2` or `pdf`;
+        /// documents) to this format: `epub`, `azw3`, `fb2`, `pdf`, `txt` or `docx`;
         /// empty: no conversion. They are named with its extension here;
         /// the app converts them after renaming (see [`crate::bookconv`]).
         #[serde(default)]

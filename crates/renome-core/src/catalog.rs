@@ -849,6 +849,8 @@ pub const RULES: &[RuleSpec] = &[
                     c("azw3", "bookConvertAzw3"),
                     c("fb2", "bookConvertFb2"),
                     c("pdf", "comicEbookPdf"),
+                    c("txt", "bookConvertTxt"),
+                    c("docx", "bookConvertDocx"),
                 ]),
                 EMPTY,
                 "bookConvert",
@@ -1374,7 +1376,10 @@ pub fn hidden(rule: &Value) -> Vec<&'static str> {
             unless(on("folders"), &["folderTemplate"]);
             unless(on("audiobooks"), &["audioTags", "audioClean"]);
             unless(on("audioTags"), &["audioClean"]);
-            unless(on("convertTo"), &["model", "original", "otherReaderApps"]);
+            // A reader's screen means nothing to a text or Word file.
+            let word = matches!(text("convertTo").as_str(), "txt" | "docx");
+            unless(on("convertTo"), &["original"]);
+            unless(on("convertTo") && !word, &["model", "otherReaderApps"]);
             unless(on("model"), &["otherReaderApps"]);
         }
         "comic" => {

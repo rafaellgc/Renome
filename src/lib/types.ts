@@ -6,7 +6,7 @@ export type Anchor = "start" | "end" | "index" | "fromEnd";
 export type Bound = "start" | "end" | "position" | "text";
 
 /** The formats the book rule converts to (empty: none). */
-export type BookTarget = "" | "epub" | "azw3" | "fb2" | "pdf";
+export type BookTarget = "" | "epub" | "azw3" | "fb2" | "pdf" | "txt" | "docx";
 
 export type Rule =
   | { type: "replace"; find: string; replace: string; caseSensitive: boolean; firstOnly: boolean; target: Target }
