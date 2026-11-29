@@ -17,7 +17,10 @@ pub mod epub_in;
 pub mod epub_out;
 pub mod fb2;
 pub mod flow;
+pub mod kepub_out;
+pub mod md_out;
 pub mod mobi;
+pub mod odt_out;
 pub mod office;
 pub mod pdf_in;
 pub mod print;
@@ -297,6 +300,12 @@ pub enum Target {
     Txt,
     /// A Word document (see [`docx_out`]).
     Docx,
+    /// An EPUB for Kobo's reader, named `.kepub.epub` (see [`kepub_out`]).
+    Kepub,
+    /// Markdown, its pictures in a folder beside (see [`md_out`]).
+    Md,
+    /// An OpenDocument text (see [`odt_out`]).
+    Odt,
 }
 
 impl Target {
@@ -308,6 +317,9 @@ impl Target {
             Target::Pdf => "pdf",
             Target::Txt => "txt",
             Target::Docx => "docx",
+            Target::Kepub => "kepub.epub",
+            Target::Md => "md",
+            Target::Odt => "odt",
         }
     }
 
@@ -319,6 +331,9 @@ impl Target {
             "pdf" => Some(Target::Pdf),
             "txt" => Some(Target::Txt),
             "docx" => Some(Target::Docx),
+            "kepub" => Some(Target::Kepub),
+            "md" => Some(Target::Md),
+            "odt" => Some(Target::Odt),
             _ => None,
         }
     }
@@ -332,6 +347,9 @@ impl Target {
             (Target::Pdf, Source::Pdf) => false,
             (Target::Txt, Source::Txt) => false,
             (Target::Docx, Source::Docx) => false,
+            (Target::Odt, Source::Odt) => false,
+            // Markdown is text: a text file is not made Markdown again.
+            (Target::Md, Source::Txt) => false,
             // An AZW3 is only made again from another format; a MOBI
             // becomes AZW3.
             _ => true,
@@ -361,7 +379,33 @@ pub fn readable(s: Source, t: Target) -> bool {
 /// [`Target::takes`], for a file: a Kindle book already in KF8 is not made
 /// into AZW3 again.
 pub fn takes_file(t: Target, s: Source, path: &Path) -> bool {
-    t.takes(s) && !(t == Target::Azw3 && s == Source::Kindle && crate::pages::kindle_is_kf8(path))
+    t.takes(s)
+        && !(t == Target::Azw3 && s == Source::Kindle && crate::pages::kindle_is_kf8(path))
+        // A KEPUB is not made again (it is an EPUB named so).
+        && !(t == Target::Kepub && is_kepub_name(path))
+}
+
+/// Whether the file is named `….kepub.epub`.
+pub fn is_kepub_name(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| {
+        n.to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with(".kepub.epub")
+    })
+}
+
+/// Where the original of the book at `path` (content in `s`) is left: its
+/// name with the format's own extension (`Name.kepub.epub`: `Name.epub`,
+/// not `Name.kepub.epub`).
+fn left_of(path: &Path, s: Source) -> PathBuf {
+    let ext = source_ext(path, s);
+    if is_kepub_name(path)
+        && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+    {
+        let stem = &name[..name.len() - ".kepub.epub".len()];
+        return path.with_file_name(format!("{stem}.{ext}"));
+    }
+    path.with_extension(ext)
 }
 
 /// Extensions of the files the book rule converts besides its books.
@@ -533,6 +577,9 @@ pub fn read(path: &Path, s: Source) -> Result<Book, String> {
 #[derive(Debug)]
 pub struct Done {
     pub backup: Backup,
+    /// Files and folders made besides the book (the pictures of a
+    /// Markdown file): undo takes them away (files first, then folders).
+    pub made: Vec<PathBuf>,
     /// The original was to go to the trash but could not (the reason).
     pub not_trashed: Option<String>,
 }
@@ -591,14 +638,22 @@ pub fn convert(
     values: Option<&crate::inside::BookValues>,
 ) -> Result<Done, String> {
     let source = source_of(path).ok_or("bookFormat")?;
-    if !takes_file(target, source, path) || target == Target::Pdf {
+    // The path is named for the new format already: only the content
+    // counts here (see `takes_file` for the name).
+    if !target.takes(source)
+        || (target == Target::Azw3 && source == Source::Kindle && crate::pages::kindle_is_kf8(path))
+        || target == Target::Pdf
+    {
         return Err("bookFormat".into());
     }
     if drm::locked(path, source) {
         return Err("bookDrm".into());
     }
-    let left = path.with_extension(source_ext(path, source));
+    let left = left_of(path, source);
     if left == path || fs::symlink_metadata(&left).is_ok() {
+        return Err("convertTaken".into());
+    }
+    if target == Target::Md && fs::symlink_metadata(md_out::assets_dir(path)).is_ok() {
         return Err("convertTaken".into());
     }
     let mut book = read(path, source)?;
@@ -615,19 +670,38 @@ pub fn convert(
     }
     titles_from_toc(&mut book);
     let tmp = temp_of(path);
+    let mut written_md: Result<Vec<PathBuf>, String> = Ok(Vec::new());
     let written = match target {
         Target::Epub => epub_out::write(&book, &tmp),
         Target::Fb2 => fb2::write(&book, &tmp),
         Target::Azw3 => azw3_out::write(&book, &tmp),
         Target::Txt => txt_out::write(&book, &tmp),
         Target::Docx => docx_out::write(&book, &tmp),
+        Target::Odt => odt_out::write(&book, &tmp),
+        Target::Kepub => kepub_out::write(&book, &tmp),
+        Target::Md => {
+            // The pictures go in a folder beside, named for the file.
+            let dir = md_out::assets_dir(path);
+            written_md = md_out::write(&book, &tmp, &dir);
+            written_md.as_ref().map(|_| ()).map_err(|e| e.clone())
+        }
         Target::Pdf => Err("bookFormat".into()),
     };
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
-    finish(path, &left, &tmp, original)
+    let made = written_md.unwrap_or_default();
+    match finish(path, &left, &tmp, original) {
+        Ok(mut d) => {
+            d.made = made;
+            Ok(d)
+        }
+        Err(e) => {
+            md_out::remove(&made);
+            Err(e)
+        }
+    }
 }
 
 /// The original steps aside, the new file takes its name.
@@ -653,6 +727,7 @@ pub fn finish(path: &Path, left: &Path, tmp: &Path, original: Original) -> Resul
         },
     };
     Ok(Done {
+        made: Vec::new(),
         backup: Backup {
             path: path.to_path_buf(),
             fields: Vec::new(),
@@ -676,7 +751,7 @@ pub fn finish(path: &Path, left: &Path, tmp: &Path, original: Original) -> Resul
 /// Where the original of a converted book is left (for the preview).
 pub fn beside(path: &Path) -> Option<PathBuf> {
     let s = source_of(path)?;
-    Some(path.with_extension(source_ext(path, s)))
+    Some(left_of(path, s))
 }
 
 /// Links inside the book written `#id` point at the chapter holding that
@@ -1276,6 +1351,9 @@ mod tests {
                 Target::Fb2,
                 Target::Txt,
                 Target::Docx,
+                Target::Odt,
+                Target::Kepub,
+                Target::Md,
             ] {
                 let p = out.join(format!("{stem}.{}", t.ext()));
                 if p.extension() == src.extension() {
@@ -1299,5 +1377,135 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn kepub_markdown_and_odt_are_made_and_undone() {
+        for (target, name) in [
+            (Target::Kepub, "Lia Marta - Terra Seca.kepub.epub"),
+            (Target::Md, "Lia Marta - Terra Seca.md"),
+            (Target::Odt, "Lia Marta - Terra Seca.odt"),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let path = d.path().join(name);
+            fs::write(&path, FB2).unwrap();
+            let done = convert(&path, target, Original::Keep, None).unwrap();
+            let left = d.path().join("Lia Marta - Terra Seca.fb2");
+            assert_eq!(fs::read_to_string(&left).unwrap(), FB2);
+            match target {
+                Target::Kepub => {
+                    assert_eq!(source_of(&path), Some(Source::Epub));
+                    let b = epub_in::read(&path).unwrap();
+                    assert_eq!(b.meta.title, "Terra Seca");
+                    assert!(b.chapters.iter().any(|c| c.body.contains("koboSpan")));
+                    assert!(done.made.is_empty());
+                }
+                Target::Md => {
+                    let t = fs::read_to_string(&path).unwrap();
+                    assert!(t.starts_with("# Terra Seca\n\nLia Marta\n\n"), "{t}");
+                    assert!(t.contains("Texto."));
+                    assert!(done.made.is_empty(), "no pictures, no folder");
+                }
+                _ => {
+                    assert_eq!(source_of(&path), Some(Source::Odt));
+                    let b = office::odt(&path).unwrap();
+                    assert_eq!(b.meta.title, "Terra Seca");
+                    assert!(b.chapters.iter().any(|c| c.body.contains("Texto.")));
+                }
+            }
+            crate::tagwrite::restore(&done.backup, d.path()).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), FB2);
+            assert!(!left.exists());
+        }
+    }
+
+    #[test]
+    fn an_epub_becomes_a_kepub_beside_its_original() {
+        let d = tempfile::tempdir().unwrap();
+        let epub = d.path().join("Livro.epub");
+        let book = epub_out::tests::sample();
+        epub_out::write(&book, &epub).unwrap();
+        // Named for what it becomes first, as the plan does.
+        let path = d.path().join("Livro.kepub.epub");
+        fs::rename(&epub, &path).unwrap();
+        assert_eq!(beside(&path), Some(d.path().join("Livro.epub")));
+        let done = convert(&path, Target::Kepub, Original::Keep, None).unwrap();
+        assert!(d.path().join("Livro.epub").exists());
+        assert!(
+            epub_in::read(&path)
+                .unwrap()
+                .chapters
+                .iter()
+                .any(|c| c.body.contains("koboSpan"))
+        );
+        crate::tagwrite::restore(&done.backup, d.path()).unwrap();
+        assert!(!path.exists() && d.path().join("Livro.epub").exists() || path.exists());
+        // A KEPUB is not made again.
+        assert!(!takes_file(Target::Kepub, Source::Epub, &path));
+        assert!(takes_file(
+            Target::Kepub,
+            Source::Epub,
+            &d.path().join("Livro.epub")
+        ));
+    }
+
+    #[test]
+    fn markdown_pictures_go_beside_and_a_taken_folder_stops_it() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("A.epub");
+        let mut b = epub_out::tests::sample();
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(8, 8)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        b.files.push(Res {
+            name: "i0009.png".into(),
+            media: "image/png".into(),
+            data: png,
+        });
+        b.chapters[0]
+            .body
+            .push_str("<p><img src=\"i0009.png\" alt=\"\"/></p>");
+        epub_out::write(&b, &src).unwrap();
+        let md = d.path().join("A.md");
+        fs::rename(&src, &md).unwrap();
+        let assets = d.path().join("A.assets");
+        fs::create_dir(&assets).unwrap();
+        assert_eq!(
+            convert(&md, Target::Md, Original::Keep, None).unwrap_err(),
+            "convertTaken"
+        );
+        fs::remove_dir(&assets).unwrap();
+        let done = convert(&md, Target::Md, Original::Keep, None).unwrap();
+        let mut pics: Vec<_> = fs::read_dir(&assets)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        pics.sort();
+        assert!(!pics.is_empty());
+        // The pictures, then the folder.
+        let mut made = done.made.clone();
+        assert_eq!(made.pop(), Some(assets.clone()));
+        made.sort();
+        assert_eq!(made, pics);
+        let t = fs::read_to_string(&md).unwrap();
+        for p in &pics {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(t.contains(&format!("![](A.assets/{name})")), "{t}");
+        }
+    }
+
+    #[test]
+    fn what_the_new_targets_take() {
+        assert_eq!(Target::from_ext("KEPUB"), Some(Target::Kepub));
+        assert_eq!(Target::from_ext("md"), Some(Target::Md));
+        assert_eq!(Target::from_ext("odt"), Some(Target::Odt));
+        assert_eq!(
+            (Target::Kepub.ext(), Target::Md.ext(), Target::Odt.ext()),
+            ("kepub.epub", "md", "odt")
+        );
+        assert!(!Target::Odt.takes(Source::Odt) && Target::Odt.takes(Source::Docx));
+        assert!(!Target::Md.takes(Source::Txt) && Target::Md.takes(Source::Epub));
+        assert!(Target::Kepub.takes(Source::Epub) && Target::Kepub.takes(Source::Kindle));
+        assert!(!Target::Kepub.takes(Source::Other) && !Target::Md.takes(Source::Other));
     }
 }

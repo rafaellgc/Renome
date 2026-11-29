@@ -5838,6 +5838,8 @@ mod tests {
                     device: Default::default(),
                     crop: false,
                     split: false,
+                    reduce: false,
+                    renumber: false,
                 },
             }]
         };
@@ -5864,6 +5866,75 @@ mod tests {
             ("a.epub".into(), false, Some(Format::Epub))
         );
         assert_eq!(named(false, ""), ("a.cbr".into(), false, None));
+    }
+
+    #[test]
+    fn a_comic_rule_that_reduces_or_renumbers_makes_a_cbz_through_the_ebook_path() {
+        use crate::comicbook::Format;
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.cbr");
+        fs::write(
+            &p,
+            include_bytes!("../../renome-archive/tests/data/rar4.rar"),
+        )
+        .unwrap();
+        let files = vec![FileEntry::from_path(&p, &fs::metadata(&p).unwrap()).unwrap()];
+        let named = |convert, ebook: &str, reduce, renumber| {
+            let steps = vec![Step {
+                enabled: true,
+                only: String::new(),
+                rule: Rule::Comic {
+                    template: "{series} {number}".into(),
+                    colon: " - ".into(),
+                    series: String::new(),
+                    source: "gcd".into(),
+                    folders: false,
+                    folder_template: String::new(),
+                    by_folder: false,
+                    missing: false,
+                    convert,
+                    draw_pages: true,
+                    page_size: 2400,
+                    clean_info: false,
+                    ebook: ebook.into(),
+                    device: Default::default(),
+                    crop: false,
+                    split: false,
+                    reduce,
+                    renumber,
+                },
+            }];
+            let p = preview(&files, &steps, &HashMap::new(), &View::default());
+            let i = &p.items[0];
+            (i.new_name.clone(), i.convert, i.comic_to)
+        };
+        // Reduced CBZ: the e-book path, whatever `convert` says.
+        assert_eq!(
+            named(false, "", true, false),
+            ("a.cbz".into(), false, Some(Format::Cbz))
+        );
+        assert_eq!(
+            named(true, "", true, false),
+            ("a.cbz".into(), false, Some(Format::Cbz))
+        );
+        // The lossless conversion with its pages renumbered: also.
+        assert_eq!(
+            named(true, "", false, true),
+            ("a.cbz".into(), true, Some(Format::Cbz))
+        );
+        // Renumbering means nothing without the conversion.
+        assert_eq!(named(false, "", false, true), ("a.cbr".into(), false, None));
+        // The plain conversion is as it was.
+        assert_eq!(named(true, "", false, false), ("a.cbz".into(), true, None));
+        // An e-book format named wins over all.
+        assert_eq!(
+            named(true, "kepub", true, true),
+            ("a.kepub.epub".into(), false, Some(Format::Kepub))
+        );
+        assert_eq!(
+            crate::rules::comic_target("", true, false, true),
+            Some(Format::Cbz)
+        );
     }
 
     #[test]
@@ -5909,6 +5980,8 @@ mod tests {
                     device: Default::default(),
                     crop: false,
                     split: false,
+                    reduce: false,
+                    renumber: false,
                 },
             }]
         };
@@ -5984,6 +6057,8 @@ mod tests {
                 device: Default::default(),
                 crop: false,
                 split: false,
+                reduce: false,
+                renumber: false,
             },
         }];
         let p = preview(&files, &steps, &HashMap::new(), &view);

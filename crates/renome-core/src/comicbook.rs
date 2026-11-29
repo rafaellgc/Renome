@@ -239,6 +239,32 @@ pub struct EbookOptions {
     pub join: bool,
     /// Books larger than this many megabytes made in parts (0: no limit).
     pub max_mb: u32,
+    /// Only the pages' names and, when asked, their size and format
+    /// change: a page nothing is asked of stays byte for byte as it was,
+    /// whatever its format (a CBZ, with no device). Used by the CBZ that
+    /// is only renumbered or made smaller.
+    pub plain: bool,
+    /// Pages whose longer side is larger than this many pixels are
+    /// reduced to it (0: not). Never enlarged.
+    pub max_side: u32,
+    /// The quality of the pictures made again (JPEG, WebP, AVIF), 1 to
+    /// 100; 0: the usual.
+    pub quality: u8,
+    /// The format the pages are made in (a CBZ only).
+    pub format: PageFormat,
+}
+
+/// The format of the pictures a CBZ's pages are made in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PageFormat {
+    /// As the page was (a JPEG stays a JPEG, a PNG a PNG), else JPEG.
+    #[default]
+    Keep,
+    /// WebP: smaller; not every reader opens it.
+    Webp,
+    /// AVIF: smaller still, and slow to make; fewer readers open it.
+    Avif,
 }
 
 impl EbookOptions {
@@ -266,6 +292,47 @@ struct Out {
     w: u32,
     h: u32,
     grey: bool,
+    /// The page of the comic it came from (`usize::MAX`: of none; its
+    /// marks in the `ComicInfo.xml` are not carried over).
+    src: usize,
+}
+
+/// What a picture is, by its first bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pic {
+    Jpeg,
+    Png,
+    Gif,
+    Webp,
+    Avif,
+    Other,
+}
+
+fn pic_of(d: &[u8]) -> Pic {
+    if d.starts_with(&[0xff, 0xd8]) {
+        Pic::Jpeg
+    } else if d.starts_with(b"\x89PNG") {
+        Pic::Png
+    } else if d.starts_with(b"GIF8") {
+        Pic::Gif
+    } else if d.len() > 12 && &d[..4] == b"RIFF" && &d[8..12] == b"WEBP" {
+        Pic::Webp
+    } else if d.len() > 12 && &d[4..8] == b"ftyp" && matches!(&d[8..12], b"avif" | b"avis") {
+        Pic::Avif
+    } else {
+        Pic::Other
+    }
+}
+
+/// The extension a page's picture is named with.
+fn page_ext(d: &[u8]) -> &'static str {
+    match pic_of(d) {
+        Pic::Png => "png",
+        Pic::Gif => "gif",
+        Pic::Webp => "webp",
+        Pic::Avif => "avif",
+        _ => "jpg",
+    }
 }
 
 /// The JPEG quality of the pages, and of those whose scan was saved
@@ -517,20 +584,50 @@ fn strips(img: DynamicImage, ratio: f32) -> Vec<DynamicImage> {
 /// cut, split or turned, fit to the screen, its tones stretched, and
 /// encoded. `first`: the cover. `rtl`: halves right first, and a cover's
 /// front on the left.
-fn prepare(data: &[u8], o: &EbookOptions, first: bool, rtl: bool) -> Result<Vec<Out>, String> {
-    let img = image::load_from_memory(data).map_err(|e| format!("pageUnreadable: {e}"))?;
+fn prepare(data: &[u8], o: &EbookOptions, index: usize, rtl: bool) -> Result<Vec<Out>, String> {
+    let first = index == 0;
+    let img = match image::load_from_memory(data) {
+        Ok(i) => i,
+        // A page only renumbered is not lost for a format this build
+        // cannot read (AVIF): it goes as it is.
+        Err(_)
+            if o.plain
+                && o.max_side == 0
+                && pic_of(data) != Pic::Other
+                && match o.format {
+                    PageFormat::Keep => true,
+                    PageFormat::Webp => pic_of(data) == Pic::Webp,
+                    PageFormat::Avif => pic_of(data) == Pic::Avif,
+                } =>
+        {
+            return Ok(vec![Out {
+                data: data.to_vec(),
+                w: 0,
+                h: 0,
+                grey: false,
+                src: index,
+            }]);
+        }
+        Err(e) => return Err(format!("pageUnreadable: {e}")),
+    };
     let (w0, h0) = img.dimensions();
     let source = Source {
         data,
         size: (w0, h0),
         grey: matches!(img.color(), image::ColorType::L8 | image::ColorType::L16),
+        pic: pic_of(data),
     };
     let screen = o.screen();
     let parts = parts_of(img, o, first, rtl, screen);
     let whole = parts.len() == 1;
     parts
         .into_iter()
-        .map(|p| finish_part(p, o, &source, screen, whole))
+        .map(|p| {
+            finish_part(p, o, &source, screen, whole).map(|mut out| {
+                out.src = index;
+                out
+            })
+        })
         .collect()
 }
 
@@ -539,6 +636,7 @@ struct Source<'a> {
     data: &'a [u8],
     size: (u32, u32),
     grey: bool,
+    pic: Pic,
 }
 
 /// Whether a picture is a double page (wider than tall by a margin).
@@ -620,6 +718,13 @@ fn finish_part(
         }
         _ => p,
     };
+    // A longer side over the limit: reduced to it, the shape kept.
+    let p = match o.max_side {
+        m if m >= 64 && p.width().max(p.height()) > m => {
+            p.resize(m, m, image::imageops::FilterType::Lanczos3)
+        }
+        _ => p,
+    };
     let (w, h) = p.dimensions();
     // Not cut, split, turned, resized nor retouched: a JPEG stays as it
     // was (no second loss), unless a grey screen wants a colour page grey.
@@ -628,12 +733,25 @@ fn finish_part(
         && !o.contrast
         && !(o.greys16 && grey && o.device.png_ok())
         && !(o.soften && o.device.colour_ink());
-    if same && source.data.starts_with(&[0xff, 0xd8]) && (source.grey || !grey) {
+    let wanted = match o.format {
+        PageFormat::Keep => None,
+        PageFormat::Webp => Some(Pic::Webp),
+        PageFormat::Avif => Some(Pic::Avif),
+    };
+    // Nothing asked of the page: a plain run keeps it in any format, the
+    // others a JPEG.
+    let kept = if o.plain {
+        source.pic != Pic::Other && wanted.is_none_or(|w| w == source.pic)
+    } else {
+        source.pic == Pic::Jpeg && wanted.is_none() && (source.grey || !grey)
+    };
+    if same && kept {
         return Ok(Out {
             data: source.data.to_vec(),
             w,
             h,
             grey: source.grey,
+            src: 0,
         });
     }
     let p = if grey {
@@ -651,6 +769,10 @@ fn finish_part(
     } else {
         p
     };
+    let quality = match o.quality {
+        0 => QUALITY,
+        q => q.clamp(1, 100),
+    };
     let encode = |q: u8| -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
         let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, q);
@@ -662,7 +784,48 @@ fn finish_part(
         r.map_err(|e| e.to_string())?;
         Ok(out)
     };
-    let mut out = encode(QUALITY)?;
+    // The format asked for; else, in a plain run, a PNG (or a GIF) stays
+    // lossless, and a picture with see-through parts keeps them.
+    match o.format {
+        PageFormat::Webp => {
+            return Ok(Out {
+                data: encode_webp(&p, quality)?,
+                w,
+                h,
+                grey,
+                src: 0,
+            });
+        }
+        PageFormat::Avif => {
+            return Ok(Out {
+                data: encode_avif(&p, quality)?,
+                w,
+                h,
+                grey,
+                src: 0,
+            });
+        }
+        PageFormat::Keep => {}
+    }
+    if o.plain && (matches!(source.pic, Pic::Png | Pic::Gif) || p.color().has_alpha()) {
+        return Ok(Out {
+            data: encode_png(&p)?,
+            w,
+            h,
+            grey,
+            src: 0,
+        });
+    }
+    if o.plain {
+        return Ok(Out {
+            data: encode(quality)?,
+            w,
+            h,
+            grey,
+            src: 0,
+        });
+    }
+    let mut out = encode(quality)?;
     // A scan saved small already would grow: its share of the original's
     // bytes (by area) is the budget, met with a lower quality when it can
     // be (its own detail is all there is).
@@ -688,7 +851,44 @@ fn finish_part(
         w,
         h,
         grey,
+        src: 0,
     })
+}
+
+/// A page as a lossless PNG.
+fn encode_png(p: &DynamicImage) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let enc = image::codecs::png::PngEncoder::new_with_quality(
+        &mut out,
+        image::codecs::png::CompressionType::Best,
+        image::codecs::png::FilterType::Adaptive,
+    );
+    p.write_with_encoder(enc).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// A page as a lossy WebP.
+fn encode_webp(p: &DynamicImage, quality: u8) -> Result<Vec<u8>, String> {
+    let (w, h) = p.dimensions();
+    let m = if p.color().has_alpha() {
+        webp::Encoder::from_rgba(&p.to_rgba8(), w, h).encode(f32::from(quality))
+    } else {
+        webp::Encoder::from_rgb(&p.to_rgb8(), w, h).encode(f32::from(quality))
+    };
+    Ok(m.to_vec())
+}
+
+/// A page as an AVIF (a middling speed: pages are many).
+fn encode_avif(p: &DynamicImage, quality: u8) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let enc = image::codecs::avif::AvifEncoder::new_with_speed_quality(&mut out, 8, quality);
+    if p.color().has_alpha() {
+        p.to_rgba8().write_with_encoder(enc)
+    } else {
+        p.to_rgb8().write_with_encoder(enc)
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 /// A grey page in 16 greys, as a 4-bit PNG.
@@ -771,6 +971,82 @@ fn field(values: &[(&'static str, String)], info: &str, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Whether a plain run (see [`EbookOptions::plain`]) would change nothing
+/// in the CBZ at `path`: its pages are already named `001…N` in the order
+/// readers use, nothing else is in it but its `ComicInfo.xml` (with a
+/// list of that many pages), no page is longer than `max_side` and every
+/// page is in the format asked for. Then the file is not written again.
+pub fn is_plain_done(path: &Path, o: &EbookOptions) -> bool {
+    if !o.plain || o.screen().is_some() {
+        return false;
+    }
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let Ok(mut z) = zip::ZipArchive::new(file) else {
+        return false;
+    };
+    let names: Vec<String> = z
+        .file_names()
+        .filter_map(Result::ok)
+        .map(|n| n.into_owned())
+        .collect();
+    let mut pages: Vec<&String> = names
+        .iter()
+        .filter(|n| crate::convert::is_page_name(n) && !n.contains("__MACOSX"))
+        .collect();
+    let others: Vec<&String> = names.iter().filter(|n| !pages.contains(n)).collect();
+    if pages.is_empty() || others.len() != 1 || !others[0].eq_ignore_ascii_case("ComicInfo.xml") {
+        return false;
+    }
+    pages.sort_by(|a, b| crate::files::natural_cmp(a, b));
+    let digits = pages.len().to_string().len().max(3);
+    let numbered = pages.iter().enumerate().all(|(i, n)| {
+        n.strip_prefix(&format!("{:0digits$}.", i + 1))
+            .is_some_and(|e| matches!(e, "jpg" | "png" | "gif" | "webp" | "avif"))
+    });
+    if !numbered {
+        return false;
+    }
+    // Its list of pages has them all.
+    let mut info = String::new();
+    if let Ok(f) = z.by_name(others[0]) {
+        let _ = f.take(8 << 20).read_to_string(&mut info);
+    }
+    let listed = roxmltree::Document::parse(info.trim_start_matches('\u{feff}'))
+        .map(|d| d.descendants().filter(|n| n.has_tag_name("Page")).count())
+        .unwrap_or(0);
+    if listed != pages.len() {
+        return false;
+    }
+    if o.max_side == 0 && o.format == PageFormat::Keep {
+        return true;
+    }
+    let wanted = match o.format {
+        PageFormat::Keep => None,
+        PageFormat::Webp => Some("webp"),
+        PageFormat::Avif => Some("avif"),
+    };
+    for n in pages {
+        if wanted.is_some_and(|w| !n.ends_with(&format!(".{w}"))) {
+            return false;
+        }
+        // The size is in the picture's first bytes.
+        let mut head = Vec::new();
+        if o.max_side > 0
+            && let Ok(f) = z.by_name(n)
+            && f.take(256 << 10).read_to_end(&mut head).is_ok()
+            && let Ok(r) =
+                image::ImageReader::new(std::io::Cursor::new(&head)).with_guessed_format()
+            && let Ok((w, h)) = r.into_dimensions()
+            && w.max(h) > o.max_side
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// The key of `values` for the language a book gets when the comic does
 /// not say its own (an e-book needs one; a Kindle refuses it without).
 pub const FALLBACK_LANGUAGE: &str = "FallbackLanguage";
@@ -823,6 +1099,14 @@ pub fn convert(
     let kind = crate::convert::kind(path).ok_or("comicUnsupported")?;
     if matches!(kind, Kind::Epub | Kind::Kindle | Kind::Folder) {
         return Err("comicUnsupported".into());
+    }
+    // Only a CBZ keeps pictures as they are, in a size and format of its
+    // own choosing.
+    let mut o = o;
+    if to != Format::Cbz {
+        o.plain = false;
+        o.max_side = 0;
+        o.format = PageFormat::Keep;
     }
     // Made again in the same kind (a CBZ to a CBZ, a PDF to a PDF): in
     // place, the old file kept for undo.
@@ -1050,7 +1334,11 @@ pub fn join(
         if pages.is_empty() {
             continue;
         }
-        let made = make(&issue.path, &pages, &info, &o, &issue.values, manga)?;
+        let mut made = make(&issue.path, &pages, &info, &o, &issue.values, manga)?;
+        // The pages of several comics: their old marks do not apply.
+        for p in &mut made.pages {
+            p.src = usize::MAX;
+        }
         if n == 0 {
             first_info = info;
         }
@@ -1126,7 +1414,7 @@ fn make(
                 s.spawn(move || {
                     part.iter()
                         .enumerate()
-                        .map(|(i, p)| prepare(p, o, c * chunk + i == 0, rtl))
+                        .map(|(i, p)| prepare(p, o, c * chunk + i, rtl))
                         .collect::<Vec<_>>()
                 })
             })
@@ -1229,6 +1517,72 @@ fn book_of(m: &Made) -> Book {
     book
 }
 
+/// The `<Pages>` element of a `ComicInfo.xml` for `pages`: each page's
+/// index, size in bytes and in pixels, with the marks (type, double page,
+/// bookmark…) the page had in `old`, and the cover marked when no page is.
+fn pages_xml(pages: &[Out], old: Option<&str>) -> String {
+    // The old marks by page index: every attribute but the sizes.
+    let mut marks: std::collections::HashMap<usize, Vec<(String, String)>> = Default::default();
+    if let Some(doc) =
+        old.and_then(|o| roxmltree::Document::parse(o.trim_start_matches('\u{feff}')).ok())
+    {
+        for n in doc.descendants().filter(|n| n.has_tag_name("Page")) {
+            let Some(i) = n.attribute("Image").and_then(|v| v.parse::<usize>().ok()) else {
+                continue;
+            };
+            let a: Vec<(String, String)> = n
+                .attributes()
+                .filter(|a| {
+                    !matches!(
+                        a.name(),
+                        "Image" | "ImageSize" | "ImageWidth" | "ImageHeight"
+                    )
+                })
+                .map(|a| (a.name().to_string(), a.value().to_string()))
+                .collect();
+            marks.insert(i, a);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut rows: Vec<Vec<(String, String)>> = Vec::new();
+    for (j, p) in pages.iter().enumerate() {
+        let mut a: Vec<(String, String)> = vec![("Image".into(), j.to_string())];
+        // A page split in two has its marks on the first half only.
+        if p.src != usize::MAX
+            && seen.insert(p.src)
+            && let Some(m) = marks.get(&p.src)
+        {
+            a.extend(m.iter().cloned());
+        }
+        a.push(("ImageSize".into(), p.data.len().to_string()));
+        if p.w > 0 && p.h > 0 {
+            a.push(("ImageWidth".into(), p.w.to_string()));
+            a.push(("ImageHeight".into(), p.h.to_string()));
+        }
+        rows.push(a);
+    }
+    let has_cover = rows
+        .iter()
+        .flatten()
+        .any(|(k, v)| k == "Type" && v == "FrontCover");
+    if let Some(first) = rows.first_mut()
+        && !has_cover
+        && !first.iter().any(|(k, _)| k == "Type")
+    {
+        first.insert(1, ("Type".into(), "FrontCover".into()));
+    }
+    let mut s = String::from("<Pages>");
+    for a in rows {
+        s.push_str("<Page");
+        for (k, v) in a {
+            s.push_str(&format!(" {k}=\"{}\"", crate::tmdb::xml(&v)));
+        }
+        s.push_str("/>");
+    }
+    s.push_str("</Pages>");
+    s
+}
+
 /// A CBZ of the pages made ready, with the comic's `ComicInfo.xml` (and
 /// `values` in it).
 fn write_cbz(
@@ -1242,11 +1596,7 @@ fn write_cbz(
     let mut z = zip::ZipWriter::new(std::io::BufWriter::new(file));
     let digits = m.pages.len().to_string().len().max(3);
     for (i, p) in m.pages.iter().enumerate() {
-        let ext = if p.data.starts_with(b"\x89PNG") {
-            "png"
-        } else {
-            "jpg"
-        };
+        let ext = page_ext(&p.data);
         // Pictures are compressed already.
         let o = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
@@ -1261,16 +1611,14 @@ fn write_cbz(
         .cloned()
         .collect();
     let values = values.as_slice();
-    let xml = if values.is_empty() {
-        old.map(str::to_string)
-    } else {
-        crate::inside::comic_xml(old, values).or_else(|| old.map(str::to_string))
-    };
-    if let Some(xml) = xml {
-        let o = zip::write::SimpleFileOptions::default();
-        z.start_file("ComicInfo.xml", o).map_err(err)?;
-        z.write_all(xml.as_bytes()).map_err(|e| e.to_string())?;
-    }
+    // The list of pages is made again: the pages were renumbered, and
+    // some may have been split, joined or left out; the marks the old list
+    // had (cover, double page…) go with their pages.
+    let pages = pages_xml(&m.pages, old);
+    let xml = crate::inside::comic_xml_pages(old, values, &pages);
+    let o = zip::write::SimpleFileOptions::default();
+    z.start_file("ComicInfo.xml", o).map_err(err)?;
+    z.write_all(xml.as_bytes()).map_err(|e| e.to_string())?;
     let w = z.finish().map_err(err)?;
     let f = w.into_inner().map_err(|e| e.error().to_string())?;
     f.sync_all().map_err(|e| e.to_string())
@@ -1595,7 +1943,7 @@ mod tests {
                     if !small && (first || rtl) {
                         continue;
                     }
-                    let r = prepare(data, o, first, rtl).map(|v| {
+                    let r = prepare(data, o, usize::from(!first), rtl).map(|v| {
                         v.into_iter()
                             .map(|p| {
                                 format!(
@@ -1625,31 +1973,24 @@ mod tests {
             ..opts(Device::Kindle)
         };
         let sizes = |v: Vec<Out>| v.iter().map(|p| (p.w > p.h, p.w)).collect::<Vec<_>>();
+        assert_eq!(prepare(&wide, &o(Spread::Keep), 1, false).unwrap().len(), 1);
         assert_eq!(
-            prepare(&wide, &o(Spread::Keep), false, false)
-                .unwrap()
-                .len(),
-            1
-        );
-        assert_eq!(
-            prepare(&wide, &o(Spread::Split), false, false)
-                .unwrap()
-                .len(),
+            prepare(&wide, &o(Spread::Split), 1, false).unwrap().len(),
             2
         );
-        let turned = prepare(&wide, &o(Spread::Rotate), false, false).unwrap();
+        let turned = prepare(&wide, &o(Spread::Rotate), 1, false).unwrap();
         assert_eq!(sizes(turned).len(), 1);
-        let both = prepare(&wide, &o(Spread::Both), false, false).unwrap();
+        let both = prepare(&wide, &o(Spread::Both), 1, false).unwrap();
         assert_eq!(both.len(), 3);
         assert!(both[0].h > both[0].w, "turned to stand");
         // A wide cover keeps its front: the right half (left in a manga).
         let cover = DynamicImage::ImageLuma8(GrayImage::from_fn(1600, 1000, |x, _| {
             image::Luma([if x < 800 { 0 } else { 255 }])
         }));
-        let c = prepare(&jpeg(cover.clone()), &o(Spread::Split), true, false).unwrap();
+        let c = prepare(&jpeg(cover.clone()), &o(Spread::Split), 0, false).unwrap();
         let px = image::load_from_memory(&c[0].data).unwrap().to_luma8();
         assert!(px.get_pixel(px.width() / 2, px.height() / 2)[0] > 200);
-        let c = prepare(&jpeg(cover), &o(Spread::Split), true, true).unwrap();
+        let c = prepare(&jpeg(cover), &o(Spread::Split), 0, true).unwrap();
         let px = image::load_from_memory(&c[0].data).unwrap().to_luma8();
         assert!(px.get_pixel(px.width() / 2, px.height() / 2)[0] < 50);
     }
@@ -1661,14 +2002,14 @@ mod tests {
             upscale: true,
             ..opts(Device::Kindle)
         };
-        let p = &prepare(&small, &o, false, false).unwrap()[0];
+        let p = &prepare(&small, &o, 1, false).unwrap()[0];
         assert!(p.h == 1448 || p.w == 1072, "{}x{}", p.w, p.h);
         let o = EbookOptions {
             width: 600,
             height: 800,
             ..opts(Device::Custom)
         };
-        let p = &prepare(&jpeg(page(1600, 2400)), &o, false, false).unwrap()[0];
+        let p = &prepare(&jpeg(page(1600, 2400)), &o, 1, false).unwrap()[0];
         assert!(p.w <= 600 && p.h <= 800);
         // A custom size too small to be one: pages as they are.
         let o = EbookOptions {
@@ -2126,5 +2467,274 @@ mod tests {
             )
             .unwrap();
         }
+    }
+    fn png_of(img: &DynamicImage) -> Vec<u8> {
+        let mut b = Vec::new();
+        img.write_with_encoder(image::codecs::png::PngEncoder::new(&mut b))
+            .unwrap();
+        b
+    }
+
+    /// The pages of a CBZ, in the order of the archive: (name, bytes).
+    fn zip_entries(path: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut z = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+        (0..z.len())
+            .map(|i| {
+                let mut f = z.by_index(i).unwrap();
+                let mut v = Vec::new();
+                f.read_to_end(&mut v).unwrap();
+                (f.name().unwrap().to_string(), v)
+            })
+            .collect()
+    }
+
+    fn plain() -> EbookOptions {
+        EbookOptions {
+            plain: true,
+            ..Default::default()
+        }
+    }
+
+    fn run(src: &Path, o: EbookOptions, store: &Path) -> Done {
+        convert(
+            src,
+            Format::Cbz,
+            o,
+            &[],
+            false,
+            Original::Keep,
+            PdfOptions::default(),
+            store,
+        )
+        .unwrap()
+    }
+
+    /// A CBZ with odd names, folders and extra files, the pages in several
+    /// formats.
+    fn messy(path: &Path) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let (a, b, c) = (
+            jpeg(page(300, 400)),
+            png_of(&page(200, 300)),
+            jpeg(page(120, 160)),
+        );
+        let mut z = zip::ZipWriter::new(File::create(path).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for (name, data) in [
+            ("https___site.example_cap10_pagina2.jpg", &a),
+            ("cap1/pagina10.png", &b),
+            ("cap1/pagina2.jpg", &c),
+            ("Thumbs.db", &vec![1u8, 2, 3]),
+            ("__MACOSX/._x.jpg", &vec![9u8]),
+        ] {
+            z.start_file(name, o).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.start_file("ComicInfo.xml", o).unwrap();
+        z.write_all(b"<?xml version=\"1.0\"?><ComicInfo><Series>Hero</Series><Pages><Page Image=\"0\" Type=\"Story\"/><Page Image=\"1\" DoublePage=\"true\"/><Page Image=\"2\" Type=\"FrontCover\"/></Pages></ComicInfo>").unwrap();
+        z.finish().unwrap();
+        (a, b, c)
+    }
+
+    #[test]
+    fn pages_renumbered_in_reading_order_and_untouched() {
+        let d = tempfile::tempdir().unwrap();
+        let store = d.path().join("store");
+        let src = d.path().join("Hero.cbz");
+        let (a, b, c) = messy(&src);
+        let old = fs::read(&src).unwrap();
+        let done = run(&src, plain(), &store);
+        assert_eq!(done.pages, 3);
+        let e = zip_entries(&src);
+        let names: Vec<&str> = e.iter().map(|(n, _)| n.as_str()).collect();
+        // Natural order of the old names: cap1/pagina2, cap1/pagina10,
+        // then the address (h…): flattened, three digits, own extensions.
+        assert_eq!(names[..3], ["001.jpg", "002.png", "003.jpg"], "{names:?}");
+        assert_eq!(names[3], "ComicInfo.xml");
+        assert_eq!(names.len(), 4, "junk files do not stay: {names:?}");
+        // Byte for byte, whatever the format.
+        assert_eq!(e[0].1, c);
+        assert_eq!(e[1].1, b);
+        assert_eq!(e[2].1, a);
+        // The list of pages is made again. Its old marks go by the order
+        // readers use (natural, by name): old 0 is `pagina2`, old 1
+        // `pagina10`, old 2 the address; each mark follows its page.
+        let info = String::from_utf8(e[3].1.clone()).unwrap();
+        assert!(info.contains("<Series>Hero</Series>"), "{info}");
+        let doc = roxmltree::Document::parse(&info).unwrap();
+        let pages: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("Page"))
+            .collect();
+        assert_eq!(pages.len(), 3);
+        assert_eq!(pages[0].attribute("Image"), Some("0"));
+        assert_eq!(pages[0].attribute("Type"), Some("Story"));
+        assert_eq!(pages[0].attribute("ImageWidth"), Some("120"));
+        assert_eq!(pages[0].attribute("ImageHeight"), Some("160"));
+        assert_eq!(
+            pages[0].attribute("ImageSize"),
+            Some(c.len().to_string().as_str())
+        );
+        assert_eq!(pages[1].attribute("DoublePage"), Some("true"));
+        // The cover was marked already: no other page gets the mark.
+        assert_eq!(pages[2].attribute("Type"), Some("FrontCover"));
+        // Undo: the old file back from the history.
+        let saved = done.backup.saved.clone().unwrap();
+        assert_eq!(fs::read(store.join(saved)).unwrap(), old);
+    }
+
+    #[test]
+    fn three_thousand_five_hundred_pages_get_four_digits() {
+        // Only the width of the numbers is looked at.
+        let m = Made {
+            pages: (0..3500)
+                .map(|i| Out {
+                    data: vec![0xff, 0xd8, i as u8],
+                    w: 0,
+                    h: 0,
+                    grey: false,
+                    src: i,
+                })
+                .collect(),
+            title: String::new(),
+            authors: Vec::new(),
+            publisher: String::new(),
+            language: String::new(),
+            series: String::new(),
+            number: String::new(),
+            year: String::new(),
+            rtl: false,
+            toc: Vec::new(),
+        };
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("big.cbz");
+        write_cbz(&m, "", &[], &p).unwrap();
+        let e = zip_entries(&p);
+        assert_eq!(e[0].0, "0001.jpg");
+        assert_eq!(e[3499].0, "3500.jpg");
+        assert_eq!(e[3500].0, "ComicInfo.xml");
+    }
+
+    #[test]
+    fn a_comic_with_no_info_gets_one_with_its_pages() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("A.cbz");
+        let mut z = zip::ZipWriter::new(File::create(&src).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("b.jpg", o).unwrap();
+        z.write_all(&jpeg(page(60, 90))).unwrap();
+        z.finish().unwrap();
+        run(&src, plain(), &d.path().join("store"));
+        let e = zip_entries(&src);
+        assert_eq!(e[1].0, "ComicInfo.xml");
+        let info = String::from_utf8(e[1].1.clone()).unwrap();
+        assert!(
+            info.contains("Type=\"FrontCover\"") && info.contains("ImageWidth=\"60\""),
+            "{info}"
+        );
+    }
+
+    #[test]
+    fn reduced_pages_keep_their_shape_and_format_and_small_ones_stay() {
+        let d = tempfile::tempdir().unwrap();
+        let store = d.path().join("store");
+        let src = d.path().join("R.cbz");
+        let small = jpeg(page(300, 400));
+        let big_jpeg = jpeg(page(1200, 1800));
+        let big_png = png_of(&page(1800, 1200));
+        let mut z = zip::ZipWriter::new(File::create(&src).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for (n, data) in [("1.jpg", &small), ("2.jpg", &big_jpeg), ("3.png", &big_png)] {
+            z.start_file(n, o).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+        let o = EbookOptions {
+            plain: true,
+            max_side: 600,
+            quality: 70,
+            ..Default::default()
+        };
+        run(&src, o, &store);
+        let e = zip_entries(&src);
+        // The small page is the very same bytes.
+        assert_eq!((e[0].0.as_str(), &e[0].1), ("001.jpg", &small));
+        // A JPEG stays a JPEG and a PNG a PNG; the longer side is 600.
+        assert_eq!(e[1].0, "002.jpg");
+        assert!(e[1].1.starts_with(&[0xff, 0xd8]) && e[1].1.len() < big_jpeg.len());
+        let img = image::load_from_memory(&e[1].1).unwrap();
+        assert_eq!(img.dimensions(), (400, 600));
+        assert_eq!(e[2].0, "003.png");
+        assert!(e[2].1.starts_with(b"\x89PNG"));
+        let img = image::load_from_memory(&e[2].1).unwrap();
+        assert_eq!(img.dimensions(), (600, 400));
+        // The sizes in the list of pages are the new ones.
+        let info = String::from_utf8(e[3].1.clone()).unwrap();
+        assert!(
+            info.contains("ImageWidth=\"400\" ImageHeight=\"600\""),
+            "{info}"
+        );
+    }
+
+    #[test]
+    fn pages_in_webp_and_avif() {
+        let d = tempfile::tempdir().unwrap();
+        for (format, ext, magic) in [
+            (PageFormat::Webp, "webp", pic_of_webp as fn(&[u8]) -> bool),
+            (PageFormat::Avif, "avif", pic_of_avif as fn(&[u8]) -> bool),
+        ] {
+            let src = d.path().join(format!("F-{ext}.cbz"));
+            let big = jpeg(page(200, 300));
+            let mut z = zip::ZipWriter::new(File::create(&src).unwrap());
+            z.start_file("1.jpg", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(&big).unwrap();
+            z.finish().unwrap();
+            let o = EbookOptions {
+                plain: true,
+                format,
+                quality: 60,
+                ..Default::default()
+            };
+            run(&src, o, &d.path().join("store"));
+            let e = zip_entries(&src);
+            assert_eq!(e[0].0, format!("001.{ext}"));
+            assert!(magic(&e[0].1), "{ext}");
+            if format == PageFormat::Webp {
+                // The WebP reads back (AVIF cannot be read in this build).
+                let img = image::load_from_memory(&e[0].1).unwrap();
+                assert_eq!(img.dimensions(), (200, 300));
+            }
+            // Made again in the same format: the page stays as it is.
+            let before = e[0].1.clone();
+            run(&src, o, &d.path().join("store2"));
+            assert_eq!(zip_entries(&src)[0].1, before);
+        }
+    }
+
+    fn pic_of_webp(d: &[u8]) -> bool {
+        pic_of(d) == Pic::Webp
+    }
+
+    fn pic_of_avif(d: &[u8]) -> bool {
+        pic_of(d) == Pic::Avif
+    }
+
+    #[test]
+    fn a_page_in_a_format_this_build_cannot_read_is_not_lost_when_only_renumbered() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("V.cbz");
+        // An AVIF made here (not readable back).
+        let avif = encode_avif(&page(64, 64), 50).unwrap();
+        let mut z = zip::ZipWriter::new(File::create(&src).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("x/b.avif", o).unwrap();
+        z.write_all(&avif).unwrap();
+        z.start_file("x/a.jpg", o).unwrap();
+        z.write_all(&jpeg(page(60, 90))).unwrap();
+        z.finish().unwrap();
+        run(&src, plain(), &d.path().join("store"));
+        let e = zip_entries(&src);
+        assert_eq!((e[0].0.as_str(), e[1].0.as_str()), ("001.jpg", "002.avif"));
+        assert_eq!(e[1].1, avif);
     }
 }

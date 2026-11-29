@@ -413,7 +413,8 @@ pub enum Rule {
         #[serde(default = "yes")]
         missing: bool,
         /// Converts the books (and Word, OpenDocument, text and HTML
-        /// documents) to this format: `epub`, `azw3`, `fb2`, `pdf`, `txt` or `docx`;
+        /// documents) to this format: `epub`, `kepub`, `azw3`, `fb2`, `pdf`, `txt`, `md`,
+        /// `docx` or `odt`;
         /// empty: no conversion. They are named with its extension here;
         /// the app converts them after renaming (see [`crate::bookconv`]).
         #[serde(default)]
@@ -485,6 +486,14 @@ pub enum Rule {
         /// Double pages split in two.
         #[serde(default)]
         split: bool,
+        /// A CBZ whose pictures are made smaller (longer side, quality
+        /// and format are the app's options, see [`crate::comicbook`]).
+        #[serde(default)]
+        reduce: bool,
+        /// With `convert`: the pages are renumbered (`001`, `002`…), the
+        /// pictures left as they are.
+        #[serde(default)]
+        renumber: bool,
     },
     /// Names photos and videos by when they were taken (see
     /// [`crate::photos`]); files without a date are left alone.
@@ -743,6 +752,7 @@ impl Pipeline {
                 convert: true,
                 draw_pages,
                 ebook,
+                reduce: false,
                 ..
             }) if ebook_target(ebook).is_none() => Some(*draw_pages),
             _ => None,
@@ -794,8 +804,13 @@ impl Pipeline {
     pub fn comic_ebook(&self) -> Option<(crate::comicbook::Format, bool)> {
         self.steps.iter().find_map(|s| match s {
             Compiled::Plain(Rule::Comic {
-                ebook, draw_pages, ..
-            }) => ebook_target(ebook).map(|t| (t, *draw_pages)),
+                ebook,
+                draw_pages,
+                convert,
+                reduce,
+                renumber,
+                ..
+            }) => comic_target(ebook, *convert, *reduce, *renumber).map(|t| (t, *draw_pages)),
             _ => None,
         })
     }
@@ -1590,14 +1605,18 @@ fn comic_rule(rule: &Rule, stem: &mut String, ext: &mut String, ctx: &Ctx) {
         convert,
         draw_pages,
         ebook,
+        reduce,
+        renumber,
         ..
     } = rule
     else {
         return;
     };
-    // One conversion at a time: a rule that names an e-book format makes
-    // e-books, whatever else it was saved with.
-    let convert = &(*convert && ebook_target(ebook).is_none());
+    let target = comic_target(ebook, *convert, *reduce, *renumber);
+    // One conversion at a time: a rule that names an e-book format (or
+    // makes the pictures smaller) makes that, whatever else it was saved
+    // with.
+    let convert = &(*convert && ebook_target(ebook).is_none() && !*reduce);
     // A folder only when it becomes a CBZ.
     let folder_ok = !ctx.file.is_dir || (*convert && converts(ctx.file, *draw_pages));
     if folder_ok && let Some(m) = comic_of(ctx, *by_folder, stem) {
@@ -1609,7 +1628,7 @@ fn comic_rule(rule: &Rule, stem: &mut String, ext: &mut String, ctx: &Ctx) {
     if *convert && converts(ctx.file, *draw_pages) {
         *ext = "cbz".into();
     }
-    if let Some(t) = ebook_target(ebook)
+    if let Some(t) = target
         && to_ebook(ctx.file, *draw_pages)
     {
         *ext = t.ext().into();
@@ -1735,6 +1754,20 @@ pub fn converts(file: &crate::files::FileEntry, draw: bool) -> bool {
 /// The e-book format a comic rule's `ebook` names.
 pub fn ebook_target(s: &str) -> Option<crate::comicbook::Format> {
     crate::comicbook::Format::from_name(s)
+}
+
+/// What a comic rule makes of the comics through the e-book path: the
+/// `ebook` format; else a CBZ with its pictures made smaller (`reduce`);
+/// else, with `convert`, a CBZ with its pages renumbered. `None`: the
+/// plain conversion (or nothing).
+pub fn comic_target(
+    ebook: &str,
+    convert: bool,
+    reduce: bool,
+    renumber: bool,
+) -> Option<crate::comicbook::Format> {
+    ebook_target(ebook)
+        .or_else(|| (reduce || (convert && renumber)).then_some(crate::comicbook::Format::Cbz))
 }
 
 /// A comic the comic rule can make an e-book: a CBZ, or anything it can

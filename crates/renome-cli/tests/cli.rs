@@ -8,6 +8,31 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
+/// A local server that answers every question with an empty result.
+fn empty_catalog() -> &'static str {
+    use std::io::{Read, Write};
+    static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    URL.get_or_init(|| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut c in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 8192];
+                    let _ = c.read(&mut buf);
+                    let body = r#"{"count":0,"next":null,"previous":null,"results":[]}"#;
+                    let _ = write!(
+                        c,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                });
+            }
+        });
+        format!("http://{addr}")
+    })
+}
+
 struct Place {
     root: PathBuf,
 }
@@ -49,6 +74,9 @@ impl Place {
             .args(args)
             .env("RENOME_DIR", self.root.join("profile"))
             .env("RENOME_SECRETS_SERVICE", "renome.clitest")
+            // The comic catalogue answers "nothing found" from here: the
+            // real one limits requests, and a test must not need it.
+            .env("RENOME_GCD_API", empty_catalog())
             .env("NO_COLOR", "1")
             .stdin(Stdio::null())
             .output()

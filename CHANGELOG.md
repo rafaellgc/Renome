@@ -6,6 +6,28 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- Book conversion: three more targets. KEPUB (`.kepub.epub`: the EPUB with
+  its text cut into the sentences Kobo's reader counts reading time and
+  marks words by), Markdown (headings, emphasis, lists, tables, links,
+  notes; the pictures go to a `Name.assets` folder beside the file, which
+  undo takes away) and ODT (the LibreOffice document, like the DOCX).
+  A KEPUB is not made again from a KEPUB, a Markdown file is not made from
+  plain text, an ODT not from an ODT.
+- Comic rule: "Convert to" gains "Reduced CBZ": the pictures larger than a
+  limit (longer side: 1200, 1600, 2048 or your own) are made smaller, the
+  smaller ones stay byte for byte, JPEG stays JPEG (quality 85 by default)
+  and PNG stays PNG; the pages can be written as WebP or AVIF (smaller, but
+  not every reader opens them), also in the CBZ of "E-book". "Lossless
+  CBZ" can rename the pages in sequence (`001.jpg`, `002.jpg`…, `0001` from
+  a thousand pages, in the readers' order, folders flattened,
+  `Thumbs.db` and the like dropped), so programs that show the picture
+  names as an index show something sensible. Every CBZ made this way gets
+  its `ComicInfo.xml` list of pages made again (sizes, cover, the old
+  marks following their pages). A CBZ already as asked is not written
+  again, and the work is done also for comics whose name does not change.
+  Undo gives the old file back. The command line has the options
+  (`comic:reduce=true,reduceSide=1600,pageQuality=85,pageFormat=webp`,
+  `comic:convert=true,renumber=true`).
 - Book conversion: two new targets, TXT (plain text, UTF-8) and DOCX (a
   Word document: headings with Word's heading styles, bold, italic, lists,
   tables, pictures, links, footnotes, the cover and the details). The

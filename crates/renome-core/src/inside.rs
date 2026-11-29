@@ -367,6 +367,27 @@ pub fn comic_xml_with(
     values: &[(&'static str, String)],
     fresh: bool,
 ) -> Option<String> {
+    comic_xml_inner(old, values, fresh, None)
+}
+
+/// The `ComicInfo.xml` with `values` in it (see [`comic_xml`]) and its
+/// `<Pages>` element replaced by `pages` (made when there is none): always
+/// a document, for a CBZ written whole.
+pub fn comic_xml_pages(
+    old: Option<&str>,
+    values: &[(&'static str, String)],
+    pages: &str,
+) -> String {
+    comic_xml_inner(old, values, false, Some(pages))
+        .unwrap_or_else(|| old.unwrap_or_default().to_string())
+}
+
+fn comic_xml_inner(
+    old: Option<&str>,
+    values: &[(&'static str, String)],
+    fresh: bool,
+    pages: Option<&str>,
+) -> Option<String> {
     let old = old.map(|o| o.trim_start_matches('\u{feff}'));
     let doc = old.and_then(|o| roxmltree::Document::parse(o).ok());
     let root = doc
@@ -410,6 +431,23 @@ pub fn comic_xml_with(
         {
             Some(c) => *c = (name.to_string(), new),
             None => children.push((name.to_string(), new)),
+        }
+    }
+    if let Some(p) = pages {
+        let current = children
+            .iter_mut()
+            .find(|(n, _)| n.eq_ignore_ascii_case("Pages"));
+        match current {
+            Some(c) => {
+                if c.1 != p {
+                    c.1 = p.to_string();
+                    changed = true;
+                }
+            }
+            None => {
+                children.push(("Pages".to_string(), p.to_string()));
+                changed = true;
+            }
         }
     }
     if !changed {

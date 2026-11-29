@@ -321,6 +321,8 @@ fn warn_reader_limits(rules_on: &[Value]) {
                 && rule["ebook"].as_str().is_some_and(|e| !e.is_empty())
             {
                 out::note(&out::yellow(&t("comicConvertAndEbook", &[])));
+            } else if rule["type"] == "comic" && rule["convert"] == true && rule["reduce"] == true {
+                out::note(&out::yellow(&t("comicConvertAndReduce", &[])));
             }
             if let Some(n) = renome_core::readers::reader(rule).not_opens {
                 let name = n

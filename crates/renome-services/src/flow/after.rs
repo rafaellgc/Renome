@@ -775,13 +775,21 @@ fn comic_job(rule: &Opts, chosen: &Chosen, p: &Pair) -> Option<InsideJob> {
         }
     };
     if let Some(format) = p.item.comic_to {
-        if !p.renamed {
+        // The CBZ that is only renumbered or made smaller (no e-book
+        // format named): done again with no harm, so also for a comic
+        // that was not renamed. An e-book is made once, with the name.
+        let plain = rule.text("ebook").is_empty();
+        if !p.renamed && !plain {
             return None;
         }
         details(&mut job);
         job.fresh = false;
         job.comic_to = Some(format);
         job.convert = original();
+        if plain {
+            job.ebook = plain_options(rule);
+            return Some(job);
+        }
         let mut ebook = json!({
             "device": rule.value("device"),
             "width": rule.number("width", 0),
@@ -807,6 +815,11 @@ fn comic_job(rule: &Opts, chosen: &Chosen, p: &Pair) -> Option<InsideJob> {
         if ebook["device"].is_null() {
             ebook["device"] = Value::from("kindle-pw");
         }
+        // A CBZ's pictures: the quality and format they are made in.
+        if rule.text("ebook") == "cbz" {
+            ebook["quality"] = Value::from(rule.number("pageQuality", 0));
+            ebook["format"] = Value::from(page_format(rule));
+        }
         job.ebook = serde_json::from_value(ebook).unwrap_or_default();
         return Some(job);
     }
@@ -823,6 +836,30 @@ fn comic_job(rule: &Opts, chosen: &Chosen, p: &Pair) -> Option<InsideJob> {
         job.convert = original();
     }
     Some(job)
+}
+
+/// The format of a CBZ's pages the rule asks for (`keep`, `webp`, `avif`).
+fn page_format(rule: &Opts) -> &'static str {
+    match rule.text("pageFormat").as_str() {
+        "webp" => "webp",
+        "avif" => "avif",
+        _ => "keep",
+    }
+}
+
+/// The options of the CBZ that is only renumbered or made smaller: the
+/// pages as they are but for what is asked.
+fn plain_options(rule: &Opts) -> renome_core::comicbook::EbookOptions {
+    let reduce = rule.bool("reduce");
+    serde_json::from_value(json!({
+        "device": "original",
+        "plain": true,
+        "spread": "keep",
+        "maxSide": if reduce { rule.number("reduceSide", 1600) } else { 0 },
+        "quality": if reduce { rule.number("pageQuality", 85) } else { 0 },
+        "format": if reduce { page_format(rule) } else { "keep" },
+    }))
+    .unwrap_or_default()
 }
 
 /// What the book rule writes into a book: its details, an EPUB polished,

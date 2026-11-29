@@ -921,8 +921,11 @@ fn work_on(
     if let Some(to) = job.book_to {
         let values = book_values(job);
         let original = job.convert.unwrap_or(renome_core::convert::Original::Keep);
-        return renome_core::bookconv::convert(&job.path, to, original, values.as_ref())
-            .map(|d| (Some(d.backup), d.not_trashed));
+        return renome_core::bookconv::convert(&job.path, to, original, values.as_ref()).map(|d| {
+            // A Markdown file's pictures (its folder) go with undo.
+            made.locked().extend(d.made);
+            (Some(d.backup), d.not_trashed)
+        });
     }
     details_in_place(job, store, pages)
 }
@@ -935,6 +938,11 @@ fn comic_to_ebook(
     made: &std::sync::Mutex<Vec<PathBuf>>,
 ) -> Result<Done, String> {
     use renome_core::comicbook;
+    // Already as asked (a CBZ renumbered, or with small pictures, before):
+    // not written again.
+    if to == comicbook::Format::Cbz && comicbook::is_plain_done(&job.path, &job.ebook) {
+        return Ok((None, None));
+    }
     let original = job.convert.unwrap_or(renome_core::convert::Original::Keep);
     // An e-book needs a language (a Kindle refuses one without); pictures
     // have none: the system's, unless the comic says its own.

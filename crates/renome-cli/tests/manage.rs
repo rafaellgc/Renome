@@ -9,6 +9,31 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
+/// A local server that answers every question with an empty result.
+fn catalog() -> &'static str {
+    use std::io::{Read, Write};
+    static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    URL.get_or_init(|| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut c in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 8192];
+                    let _ = c.read(&mut buf);
+                    let body = r#"{"numFound":0,"totalItems":0,"docs":[],"items":[],"count":0,"next":null,"previous":null,"results":[]}"#;
+                    let _ = write!(
+                        c,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                });
+            }
+        });
+        format!("http://{addr}")
+    })
+}
+
 struct Place {
     root: PathBuf,
 }
@@ -50,6 +75,12 @@ impl Place {
             .args(args)
             .env("RENOME_DIR", self.root.join("profile"))
             .env("RENOME_NO_KEYRING", "1")
+            // The catalogues answer "nothing found" from here, so a test
+            // does not depend on the network.
+            .env("RENOME_OL_API", catalog())
+            .env("RENOME_BRASILAPI", catalog())
+            .env("RENOME_GB_API", catalog())
+            .env("RENOME_GCD_API", catalog())
             .env("NO_COLOR", "1")
             .stdin(Stdio::null())
             .output()
@@ -455,4 +486,175 @@ fn old_word_is_not_a_target() {
     let (code, _, err) = w.run(&["preview", s(&w.files()), "-r", "book:convertTo=doc"]);
     assert_ne!(code, 0);
     assert!(err.contains("docx") && err.contains("txt"), "{err}");
+}
+
+#[test]
+fn books_are_converted_to_kepub_markdown_and_odt() {
+    let w = Place::new("bookconv-more");
+    w.touch("Lia Marta - Terra Seca.fb2", FB2_BOOK.as_bytes());
+    convert(&w, "md");
+    let t = std::fs::read_to_string(with_ext(&w, "md")).unwrap();
+    assert_eq!(
+        t,
+        "# Terra Seca\n\nLia Marta\n\n# Um\n\nTexto *fictício*.\n"
+    );
+    w.ok(&["undo"]);
+    assert!(
+        w.names().iter().all(|n| n.ends_with(".fb2")),
+        "{:?}",
+        w.names()
+    );
+
+    let w = Place::new("bookconv-odt");
+    w.touch("Lia Marta - Terra Seca.fb2", FB2_BOOK.as_bytes());
+    convert(&w, "odt");
+    let book = renome_core::bookconv::office::odt(&with_ext(&w, "odt")).unwrap();
+    assert_eq!(book.meta.title, "Terra Seca");
+    assert!(book.chapters.iter().any(|c| c.body.contains("fictício")));
+
+    // KEPUB: an EPUB named `.kepub.epub`, its original beside as `.epub`.
+    let w = Place::new("bookconv-kepub");
+    w.touch("Lia Marta - Terra Seca.fb2", FB2_BOOK.as_bytes());
+    convert(&w, "kepub");
+    let names = w.names();
+    let kepub = names
+        .iter()
+        .find(|n| n.ends_with(".kepub.epub"))
+        .unwrap_or_else(|| panic!("{names:?}"));
+    let book = renome_core::bookconv::epub_in::read(&w.files().join(kepub)).unwrap();
+    assert!(book.chapters.iter().any(|c| c.body.contains("koboSpan")));
+    // Run again: a KEPUB is not made again.
+    let before = w.names();
+    convert(&w, "kepub");
+    assert_eq!(w.names(), before);
+}
+
+/// A JPEG or PNG page of `w` × `h` pixels.
+fn page_bytes(w: u32, h: u32, png: bool) -> Vec<u8> {
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(w, h, |x, y| {
+        image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x + y) % 199) as u8])
+    }));
+    let mut out = Vec::new();
+    let fmt = if png {
+        image::ImageFormat::Png
+    } else {
+        image::ImageFormat::Jpeg
+    };
+    img.write_to(&mut std::io::Cursor::new(&mut out), fmt)
+        .unwrap();
+    out
+}
+
+/// A CBZ with these entries.
+fn cbz_of(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let o = zip::write::SimpleFileOptions::default();
+    for (n, d) in entries {
+        z.start_file(*n, o).unwrap();
+        z.write_all(d).unwrap();
+    }
+    z.finish().unwrap().into_inner()
+}
+
+/// The names inside a CBZ, in the archive's order.
+fn zip_names(p: &std::path::Path) -> Vec<String> {
+    let z = zip::ZipArchive::new(std::fs::File::open(p).unwrap()).unwrap();
+    z.file_names()
+        .filter_map(Result::ok)
+        .map(|n| n.into_owned())
+        .collect()
+}
+
+#[test]
+fn a_cbz_is_renumbered_and_made_smaller_through_the_comic_rule() {
+    // Renumbered: the names inside change, the pictures do not.
+    let w = Place::new("comic-renumber");
+    let (a, b) = (page_bytes(60, 80, false), page_bytes(40, 40, true));
+    let old = cbz_of(&[
+        ("https_site_example_p2.jpg", a.clone()),
+        ("cap1/pagina10.png", b.clone()),
+        ("Thumbs.db", vec![1, 2, 3]),
+    ]);
+    let path = w.touch("Hero #001.cbz", &old);
+    let rule = "comic:convert=true,renumber=true";
+    let (code, out, err) = w.run(&["apply", s(&w.files()), "-r", rule, "--yes"]);
+    assert!(code == 0 || code == 2, "{code}: {err}\n{out}");
+    assert!(path.exists(), "{:?}\n{out}\n{err}", w.names());
+    let names = zip_names(&path);
+    assert!(
+        names.contains(&"001.png".to_string()) && names.contains(&"002.jpg".to_string()),
+        "{names:?}"
+    );
+    assert!(!names.iter().any(|n| n == "Thumbs.db"), "{names:?}");
+    // Run again: nothing to do, the file is not written.
+    let first = std::fs::read(&path).unwrap();
+    let (code, _, err) = w.run(&["apply", s(&w.files()), "-r", rule, "--yes"]);
+    assert!(code == 0 || code == 2, "{code}: {err}");
+    assert_eq!(std::fs::read(&path).unwrap(), first);
+    // Undo puts the old file back.
+    w.ok(&["undo"]);
+    w.ok(&["undo"]);
+    assert_eq!(std::fs::read(&path).unwrap(), old);
+
+    // Reduced: the longer side limited, a small page stays as it is.
+    let w = Place::new("comic-reduce");
+    let big = page_bytes(300, 450, false);
+    let small = page_bytes(50, 60, false);
+    let path = w.touch(
+        "Hero #002.cbz",
+        &cbz_of(&[("1.jpg", big.clone()), ("2.jpg", small.clone())]),
+    );
+    let rule = "comic:reduce=true,reduceSide=200,pageQuality=70";
+    let (code, out, err) = w.run(&["apply", s(&w.files()), "-r", rule, "--yes"]);
+    assert!(code == 0 || code == 2, "{code}: {err}\n{out}");
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let read = |z: &mut zip::ZipArchive<std::fs::File>, n: &str| {
+        let mut v = Vec::new();
+        std::io::Read::read_to_end(&mut z.by_name(n).unwrap(), &mut v).unwrap();
+        v
+    };
+    let first = image::load_from_memory(&read(&mut z, "001.jpg")).unwrap();
+    assert_eq!((first.width(), first.height()), (133, 200));
+    assert_eq!(read(&mut z, "002.jpg"), small);
+    // With both conversions on, the reduced CBZ is the only one made.
+    let (_, _, err) = w.run(&[
+        "preview",
+        s(&w.files()),
+        "-r",
+        "comic:convert=true,reduce=true",
+    ]);
+    assert!(err.contains("only the reduced CBZ is made"), "{err}");
+}
+
+#[test]
+fn a_comic_becomes_a_kepub_for_kobo() {
+    let w = Place::new("comic-kepub");
+    w.touch(
+        "Hero #003.cbz",
+        &cbz_of(&[
+            ("1.jpg", page_bytes(80, 120, false)),
+            ("2.jpg", page_bytes(80, 120, false)),
+        ]),
+    );
+    let (code, out, err) = w.run(&[
+        "apply",
+        s(&w.files()),
+        "-r",
+        "comic:ebook=kepub,device=kobo",
+        "--yes",
+    ]);
+    assert!(code == 0 || code == 2, "{code}: {err}\n{out}");
+    let names = w.names();
+    // The e-book is named for Kobo's reader, and the CBZ stays beside.
+    assert!(
+        names.contains(&"Hero #003.kepub.epub".to_string()),
+        "{names:?}"
+    );
+    assert!(names.contains(&"Hero #003.cbz".to_string()), "{names:?}");
+    let book =
+        renome_core::bookconv::epub_in::read(&w.files().join("Hero #003.kepub.epub")).unwrap();
+    assert!(book.fixed || !book.chapters.is_empty());
+    w.ok(&["undo"]);
+    assert_eq!(w.names(), ["Hero #003.cbz"]);
 }

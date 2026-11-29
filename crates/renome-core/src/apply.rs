@@ -1832,9 +1832,17 @@ impl History {
 
 /// Files the rename created go first (already gone is fine).
 fn remove_created(j: &mut Journal) {
-    j.extra_files.retain(|p| match fs::remove_file(p) {
-        Ok(()) => false,
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    j.extra_files.retain(|p| {
+        // A folder made along (the pictures of a Markdown file) goes when
+        // empty; with something of the user's in it, it stays.
+        if p.is_dir() {
+            let _ = fs::remove_dir(p);
+            return false;
+        }
+        match fs::remove_file(p) {
+            Ok(()) => false,
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        }
     });
 }
 
@@ -2430,6 +2438,26 @@ mod tests {
         let id = h.record_files(&[p.join("c.nfo")]).unwrap();
         h.undo(&id).unwrap();
         assert!(!p.join("c.nfo").exists());
+
+        // A folder made along (a Markdown file's pictures) goes with its
+        // files, when it holds nothing else.
+        fs::create_dir(p.join("m.assets")).unwrap();
+        fs::write(p.join("m.assets").join("i1.png"), "x").unwrap();
+        let id = h
+            .record_files(&[p.join("m.assets").join("i1.png"), p.join("m.assets")])
+            .unwrap();
+        h.undo(&id).unwrap();
+        assert!(!p.join("m.assets").exists());
+        // With a file of the user's in it, the folder stays.
+        fs::create_dir(p.join("n.assets")).unwrap();
+        fs::write(p.join("n.assets").join("i1.png"), "x").unwrap();
+        fs::write(p.join("n.assets").join("mine.txt"), "x").unwrap();
+        let id = h
+            .record_files(&[p.join("n.assets").join("i1.png"), p.join("n.assets")])
+            .unwrap();
+        h.undo(&id).unwrap();
+        assert!(p.join("n.assets").join("mine.txt").exists());
+        assert!(!p.join("n.assets").join("i1.png").exists());
     }
 
     #[test]

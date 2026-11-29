@@ -30,6 +30,11 @@ base64 = "0.22"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+# The tests make small CBZ files.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
 [build-dependencies]
 # The Visual C++ runtime inside the program, as the window has it (Windows
 # without the VC++ Redistributable could not start renome-cli.exe).

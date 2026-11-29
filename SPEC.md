@@ -140,7 +140,7 @@ before it is read. The preview sends that name to the app
 | Movie (TMDB) | template with `{title}`, `{original}`, `{year}`, `{id}`, `{resolution}`, `{video codec}` (default `{title} ({year}) [tmdbid-{id}]`); what `:` becomes (default ` - `); a folder for each movie; save `.nfo` and poster (optionally fanart and logo) next to renamed videos; show the collection's missing movies. See 2.1 |
 | TV show (TMDB, AniList) | the source (TMDB, or AniList for anime); the show (name, TMDB or AniList id or link; empty: from the files); template with `{show}`, `{original}`, `{year}`, `{season}`, `{episode}`, `{title}`, `{id}`, `{resolution}`, `{video codec}` (as for movies, see 2.1; not in the show folder) (default `{show} ({year}) - S{season}E{episode} - {title}`); what `:` becomes; show and season folders (show folder template, default `{show} ({year}) [tmdbid-{id}]`); save `.nfo` files and images (optionally fanart and logo); show the missing episodes. See 2.2 |
 | Music (tags) | template with `{track}`, `{title}`, `{artist}`, `{album artist}`, `{album}`, `{year}`, `{disc}`, `{genre}`, `{composer}`, `{total tracks}`, `{total discs}`, `{original year}`, `{label}`, `{catalog}`, `{artist sort}`, `{album artist sort}`, `{initial}`, `{format}`, `{bitrate}`, `{sample rate}`, `{bits}` (default `{track} - {title}`); what `:` becomes; disc number in the track on multi-disc albums; fill in from the file name; artist and album folders (default `{album artist}/{album} ({year})`); show the missing tracks. See 2.3 |
-| Book (Open Library) | template with `{author}`, `{authors}`, `{author sort}`, `{initial}`, `{title}`, `{original}`, `{year}`, `{edition year}`, `{publisher}`, `{isbn}`, `{series}`, `{volume}`, `{narrator}`, `{part}`, `{id}` (default `{author} - {title} ({year})`); what `:` becomes; author and book folders (default `{author}/{title}`); save the cover and `metadata.opf`; write the details inside EPUBs; show the series' missing volumes; convert books and documents to EPUB, AZW3, FB2, PDF, TXT or DOCX (original kept beside or trashed); audiobooks too (on). See 2.4, 2.4a and 2.4b |
+| Book (Open Library) | template with `{author}`, `{authors}`, `{author sort}`, `{initial}`, `{title}`, `{original}`, `{year}`, `{edition year}`, `{publisher}`, `{isbn}`, `{series}`, `{volume}`, `{narrator}`, `{part}`, `{id}` (default `{author} - {title} ({year})`); what `:` becomes; author and book folders (default `{author}/{title}`); save the cover and `metadata.opf`; write the details inside EPUBs; show the series' missing volumes; convert books and documents to EPUB, KEPUB, AZW3, FB2, PDF, TXT, Markdown, DOCX or ODT (original kept beside or trashed); audiobooks too (on). See 2.4, 2.4a and 2.4b |
 | Comic (ComicInfo.xml, GCD, Metron, Comic Vine, MangaDex, AniList, MangaUpdates) | template with `{series}`, `{series year}`, `{number}`, `{volume}`, `{chapter}`, `{title}`, `{year}`, `{count}`, `{publisher}`, `{writer}`, `{artist}`, `{id}` (default `{series} v{volume} #{number} c{chapter} - {title} ({year})`); what `:` becomes; the series (empty: from the files); the catalogue; series folders (default `{series} ({series year})`); series from the folder; write `ComicInfo.xml` into CBZs (or clear it); publishers to leave out; details typed by hand; convert CBR, CB7, CBT and PDF to CBZ (the original kept beside or deleted); show the missing issues. See 2.5 |
 
 Positions count **visible characters** (Unicode graphemes), starting at 1.
@@ -1223,7 +1223,7 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
 
 ### 2.4b Book conversion (`bookconv`)
 
-- Rule option `convertTo` (`epub`, `azw3`, `fb2`, `pdf`, `txt`, `docx`; empty: none) and
+- Rule option `convertTo` (`epub`, `kepub`, `azw3`, `fb2`, `pdf`, `txt`, `md`, `docx`, `odt`; empty: none) and
   `original` (`keep` | `delete`, app side). Optional `model` (window
   only, "Any" by default): the reader the books are for, from the comic
   rule's list (`readers.ts`, without sizes); formats it does not open as
@@ -1237,9 +1237,10 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   not made AZW3 again). The plan names such files with the target's
   extension (`PreviewItem.book_to`); locked ones get `drm: true` (tag
   "DRM") and keep their extension. `model` and `otherReaderApps` are
-  hidden for `txt` and `docx` (a reader's screen means nothing to them);
-  the window shows what each loses instead (`bookTxtLoses`,
-  `bookDocxLoses`).
+  hidden for `txt`, `docx`, `odt` and `md` (a reader's screen means
+  nothing to them); the window shows what each loses instead
+  (`bookTxtLoses`, `bookDocxLoses`, `bookOdtLoses`, `bookMdLoses`; for
+  KEPUB, what it is, `bookKepubHint`).
 - After renaming, `write_inside` jobs with `bookTo` convert in place:
   `bookconv::convert` reads the file into a `Book` (chapters of clean
   XHTML, resources, CSS, table of contents, cover, details, fixed-layout
@@ -1366,6 +1367,37 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   (EPUB→DOCX→EPUB keeps text and chapters), by opening it in LibreOffice
   (PDF export, with lists, table, footnote, picture and links) and by
   Calibre's reader.
+- ODT, Markdown and KEPUB are written from the same reading.
+  `odt_out.rs`: `mimetype` first and stored, `content.xml` (automatic
+  text styles `T1…`, nested `text:list` per list with the styles `LB` and
+  `LN`, `text:note` footnotes where they are mentioned, `draw:frame`
+  pictures as `Pictures/imageN.*` at 96 dpi shrunk to 17 × 24 cm,
+  `text:bookmark` and `text:a`), `styles.xml` (A4, 2 cm margins, Times New
+  Roman 12 pt, Title, Subtitle, Heading 1–6 with the page break before
+  Heading 1, Quotations, Preformatted Text, Footnote), `meta.xml` and
+  `META-INF/manifest.xml`; read back by the app's own ODT reader and
+  opened in LibreOffice. `md_out.rs`: UTF-8, `#` headings, `**`/`*`/`~~`,
+  `<u>`/`<sup>`/`<sub>`, `-` and numbered lists (three spaces per level),
+  `>` quotes, fenced preformatted blocks, GitHub pipe tables, `---`,
+  `[^n]` notes defined after the text, a break as a backslash and a line
+  end; characters Markdown reads (`\ ` * _ [ ] < > ~ |`) are escaped, as
+  are a block's first `#`, `+`, `-`, `=` or `1.`. Pictures go to
+  `Name.assets/` beside the file (the links percent-encode spaces and
+  parentheses); `bookconv::Done.made` lists them (files first, then the
+  folder) and the services add them to the History entry's created files,
+  so undo removes them (`apply::remove_created` removes a listed folder
+  when empty, leaving one that holds something else); a taken
+  `Name.assets` is `convertTaken`. `kepub_out.rs`: the EPUB writer with
+  each chapter body inside `div#book-columns > div#book-inner` and its
+  text cut into sentences, each in
+  `<span class="koboSpan" id="kobo.P.S">` (P: the paragraph's number, S:
+  the sentence's in it; `pre`, `code`, `script`, `style` and `svg` are not
+  cut; fixed-layout pages are left as they are). The file is named
+  `.kepub.epub`: the converted book's original takes `Name.epub`
+  (`bookconv::left_of`), and a file already named so is not made again
+  (`takes_file`; the convert step looks only at the content, the path
+  being the new name). `Target::takes` refuses ODT from ODT and Markdown
+  from plain text.
 - Measured on copies of real files (not in the repo): 145 EPUB/DOCX/ODT/
   MOBI, 38 PDFs, 21 MOBI convert to EPUB, FB2 and AZW3 with every link and
   id resolving and the same words read back.
@@ -1615,7 +1647,32 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   command line says so (`comicConvertAndEbook`). A hint tells that fitting
   the pictures to a device is the e-book conversion with the format CBZ.
   The PDF options below (original file, drawn pages, their size) are
-  offered with either conversion. The lossless conversion is:
+  offered with either conversion.
+  Two more choices go through the e-book path with the pictures kept
+  (`EbookOptions.plain`: a page nothing is asked of stays byte for byte,
+  in any format; the device is "Original"): "Reduced CBZ" (`reduce` on:
+  `reduceSide` the longer side, 1600 by default, never enlarging;
+  `pageQuality`, 85; `pageFormat` as is, `webp` or `avif`) and, under
+  "Lossless CBZ", `renumber` (pages named `001…N`, `0001…` from a
+  thousand, natural order of the old names, folders flattened,
+  `Thumbs.db`, `.DS_Store` and `__MACOSX` dropped). `rules::comic_target`
+  decides: the `ebook` format; else a CBZ when `reduce`; else a CBZ when
+  `convert` and `renumber`. The e-book CBZ of a device takes `pageQuality`
+  and `pageFormat` too. A reduced picture stays a JPEG (at the quality)
+  or a PNG (lossless; a GIF too, and any with see-through parts), other
+  formats become JPEG; WebP is lossy (libwebp), AVIF is made by ravif at
+  speed 8 and cannot be read back here (a page already in the format
+  asked for, or only renumbered, goes as it is when it cannot be read).
+  Every CBZ the e-book path writes gets its `ComicInfo.xml` `<Pages>`
+  made again (`Image`, `ImageSize`, `ImageWidth`, `ImageHeight`, the old
+  marks by the old page index in natural order, `Type="FrontCover"` on
+  the first when no page has it; none carried over for joined volumes)
+  and the file is made when it had none. A plain run is done also for a
+  comic the rule does not rename, and skipped when
+  `comicbook::is_plain_done` finds the CBZ as asked (pages numbered, only
+  `ComicInfo.xml` besides, a list of that many pages, none over the
+  limit, all in the format). The command line says when `convert` and
+  `reduce` are both on (`comicConvertAndReduce`). The lossless conversion is:
   "Convert CBR, CB7, CBT, PDF, EPUB, MOBI/AZW3 and picture folders to CBZ"
   (`convert`, off by default), with "The
   original file": keep beside (default) or delete; "PDF pages that are

@@ -6,7 +6,7 @@ export type Anchor = "start" | "end" | "index" | "fromEnd";
 export type Bound = "start" | "end" | "position" | "text";
 
 /** The formats the book rule converts to (empty: none). */
-export type BookTarget = "" | "epub" | "azw3" | "fb2" | "pdf" | "txt" | "docx";
+export type BookTarget = "" | "epub" | "kepub" | "azw3" | "fb2" | "pdf" | "txt" | "md" | "docx" | "odt";
 
 export type Rule =
   | { type: "replace"; find: string; replace: string; caseSensitive: boolean; firstOnly: boolean; target: Target }
@@ -72,6 +72,8 @@ export type Rule =
       audioTags: boolean; audioClean: boolean;
     }
   | { type: "comic"; template: string; colonAs: string; series: string; source: ComicSource; folders: boolean; folderTemplate: string; seriesByFolder: boolean; writeInfo: boolean; cleanInfo: boolean; convert: boolean; original: "keep" | "delete"; drawPdfPages: boolean; pageSize: number; missing: boolean; barcode: boolean; skipPublishers: string; ebook: ComicFormat; device: ComicDevice; model: string;
+      /** CBZ with the pictures made smaller (longer side `reduceSide`, `pageQuality`, `pageFormat`); `renumber`: pages named 001, 002… with the lossless CBZ. */
+      reduce: boolean; renumber: boolean; reduceSide: number; pageQuality: number; pageFormat: "" | "webp" | "avif";
       /** The reader opens more formats with another reading program on it (KOReader, an app). */
       otherReaderApps: boolean; crop: boolean;
       /** Screen of a custom reader. */

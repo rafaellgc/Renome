@@ -20,10 +20,12 @@
   /** What a comic rule converts to: one choice (the rule keeps `convert`
    *  for the lossless CBZ and `ebook` for the e-book; rules saved with both
    *  on make the e-book, as before). */
-  type ComicRule = { convert: boolean; ebook: string };
-  const comicMode = (r: ComicRule): "none" | "cbz" | "ebook" => (r.ebook ? "ebook" : r.convert ? "cbz" : "none");
+  type ComicRule = { convert: boolean; ebook: string; reduce: boolean };
+  const comicMode = (r: ComicRule): "none" | "cbz" | "reduced" | "ebook" =>
+    r.ebook ? "ebook" : r.reduce ? "reduced" : r.convert ? "cbz" : "none";
   function setComicMode(r: ComicRule, mode: string) {
     r.convert = mode === "cbz";
+    r.reduce = mode === "reduced";
     if (mode !== "ebook") r.ebook = "";
     else if (!r.ebook) r.ebook = menuOf("comic", "ebook").find((c) => c.value)?.value ?? "epub";
   }
@@ -92,6 +94,14 @@
   } = $props();
 
   /** What each comic catalogue is, under the choice. */
+  /** What each book format that loses or changes much tells the user. */
+  const BOOK_TARGET_HINT: Record<string, Key> = {
+    txt: "bookTxtLoses",
+    docx: "bookDocxLoses",
+    odt: "bookOdtLoses",
+    md: "bookMdLoses",
+    kepub: "bookKepubHint",
+  };
   const SOURCE_HINT: Record<string, Key> = {
     gcd: "gcdHint",
     comicvine: "cvHint",
@@ -646,8 +656,8 @@
           {/if}
           <p class="hint sub">{t(r.convertTo === "pdf" ? (bookDev ? "bookPdfScreen" : "bookPdfA5") : "bookReaderHint")}</p>
         {/if}
-        {#if r.convertTo === "txt" || r.convertTo === "docx"}
-          <p class="hint sub">{t(r.convertTo === "txt" ? "bookTxtLoses" : "bookDocxLoses")}</p>
+        {#if BOOK_TARGET_HINT[r.convertTo]}
+          <p class="hint sub">{t(BOOK_TARGET_HINT[r.convertTo])}</p>
         {/if}
         {#if applies("original")}
           <label class="sub">{label("original")}
@@ -705,10 +715,30 @@
           <select value={comicMode(r)} onchange={(e) => setComicMode(r, (e.currentTarget as HTMLSelectElement).value)}>
             <option value="none">{t("comicConvertNone")}</option>
             <option value="cbz">{t("comicConvertCbz")}</option>
+            <option value="reduced">{t("comicConvertReduced")}</option>
             <option value="ebook">{t("comicConvertEbook")}</option>
           </select>
         </label>
         <p class="hint">{t("comicConvertToHint")}</p>
+        {#if applies("renumber")}
+          <label class="check sub"><input type="checkbox" bind:checked={r.renumber} /> <span>{label("renumber")}<small>{optHint("renumber")}</small></span></label>
+        {/if}
+        {#if applies("reduceSide")}
+          <label class="sub" title={t("comicReduceSideHint")}>{label("reduceSide")}
+            <input type="number" list="reduce-sides" {...lim("reduceSide")} bind:value={r.reduceSide} />
+            <datalist id="reduce-sides"><option value="1200"></option><option value="1600"></option><option value="2048"></option></datalist>
+          </label>
+          <p class="hint sub">{t("comicReduceSideHint")}</p>
+        {/if}
+        {#if applies("pageFormat")}
+          <label class="sub" title={t("comicPageFormatHint")}>{label("pageFormat")}
+            <select bind:value={r.pageFormat}>
+              {@render options("pageFormat")}
+            </select>
+          </label>
+          <p class="hint sub">{t("comicPageFormatHint")}</p>
+          <label class="sub" title={t("comicPageQualityHint")}>{label("pageQuality")} <input type="number" {...lim("pageQuality")} bind:value={r.pageQuality} /></label>
+        {/if}
         {#if applies("drawPdfPages")}
           <label class="sub">{label("original")}
             <select bind:value={r.original}>

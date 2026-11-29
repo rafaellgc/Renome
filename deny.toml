@@ -107,6 +107,9 @@ exceptions = [
     # Each entry is the crate and version constraint, and its specific allow
     # list
     #{ allow = ["Zlib"], crate = "adler32" },
+    # rav1e (the AVIF encoder) names it for `cfg(fuzzing)` only: it is never
+    # built here. Its NCSA part is a permissive, OSI approved licence.
+    { allow = ["MIT", "Apache-2.0", "NCSA"], crate = "libfuzzer-sys" },
 ]
 
 # Some crates don't have (easily) machine readable licensing information,

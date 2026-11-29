@@ -851,6 +851,9 @@ pub const RULES: &[RuleSpec] = &[
                     c("pdf", "comicEbookPdf"),
                     c("txt", "bookConvertTxt"),
                     c("docx", "bookConvertDocx"),
+                    c("odt", "bookConvertOdt"),
+                    c("kepub", "bookConvertKepub"),
+                    c("md", "bookConvertMd"),
                 ]),
                 EMPTY,
                 "bookConvert",
@@ -1015,6 +1018,48 @@ pub const RULES: &[RuleSpec] = &[
                 EMPTY,
                 "comicEbook",
                 Some("comicEbookHint"),
+            ),
+            o(
+                "renumber",
+                Kind::Bool,
+                NO,
+                "comicRenumber",
+                Some("comicRenumberHint"),
+            ),
+            o(
+                "reduce",
+                Kind::Bool,
+                NO,
+                "comicReduce",
+                Some("comicReduceHint"),
+            ),
+            o(
+                "reduceSide",
+                Kind::Int {
+                    min: 64,
+                    max: 20_000,
+                },
+                Default::Int(1600),
+                "comicReduceSide",
+                Some("comicReduceSideHint"),
+            ),
+            o(
+                "pageQuality",
+                Kind::Int { min: 1, max: 100 },
+                Default::Int(85),
+                "comicPageQuality",
+                Some("comicPageQualityHint"),
+            ),
+            o(
+                "pageFormat",
+                Kind::Choice(&[
+                    cw("", "no", "comicPagesKeep"),
+                    c("webp", "comicPagesWebp"),
+                    c("avif", "comicPagesAvif"),
+                ]),
+                EMPTY,
+                "comicPageFormat",
+                Some("comicPageFormatHint"),
             ),
             o(
                 "device",
@@ -1376,19 +1421,33 @@ pub fn hidden(rule: &Value) -> Vec<&'static str> {
             unless(on("folders"), &["folderTemplate"]);
             unless(on("audiobooks"), &["audioTags", "audioClean"]);
             unless(on("audioTags"), &["audioClean"]);
-            // A reader's screen means nothing to a text or Word file.
-            let word = matches!(text("convertTo").as_str(), "txt" | "docx");
+            // A reader's screen means nothing to a text, Word or Markdown file.
+            let word = matches!(text("convertTo").as_str(), "txt" | "docx" | "odt" | "md");
             unless(on("convertTo"), &["original"]);
             unless(on("convertTo") && !word, &["model", "otherReaderApps"]);
             unless(on("model"), &["otherReaderApps"]);
         }
         "comic" => {
             let ebook = on("ebook");
+            let reduce = on("reduce");
             unless(on("folders"), &["folderTemplate"]);
             // A PDF is drawn page by page for a CBZ or for an e-book.
-            unless(on("convert") || ebook, &["drawPdfPages", "pageSize"]);
+            unless(
+                on("convert") || ebook || reduce,
+                &["drawPdfPages", "pageSize"],
+            );
             unless(on("drawPdfPages"), &["pageSize"]);
-            unless(on("convert") || ebook, &["original"]);
+            unless(on("convert") || ebook || reduce, &["original"]);
+            // Only the plain conversion has pages to renumber by choice
+            // (the CBZ the others make is numbered), and only the CBZ
+            // that is made smaller, or the e-book CBZ, has a quality and
+            // a format of pictures.
+            unless(on("convert") && !ebook && !reduce, &["renumber"]);
+            unless(reduce && !ebook, &["reduceSide"]);
+            unless(
+                (reduce && !ebook) || text("ebook") == "cbz",
+                &["pageQuality", "pageFormat"],
+            );
             unless(
                 ebook,
                 &[
