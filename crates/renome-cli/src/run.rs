@@ -135,6 +135,7 @@ fn build_view(m: &ArgMatches, settings: Option<&Value>, files: &mut [FileEntry])
                 dir: std::path::absolute(dir).unwrap_or_else(|_| dir.clone()),
                 copy: m.get_flag("copy"),
             }),
+        move_all_unidentified: m.get_flag("move-unidentified"),
         descending: m.get_flag("desc"),
         ..View::default()
     };
@@ -314,6 +315,13 @@ fn count_doubtful(found: &Option<crate::lookup::Found>, preview: &Preview) -> us
 fn warn_reader_limits(rules_on: &[Value]) {
     if !out::json() {
         for rule in rules_on {
+            // Both conversions on: the e-book is made, the plain CBZ is not.
+            if rule["type"] == "comic"
+                && rule["convert"] == true
+                && rule["ebook"].as_str().is_some_and(|e| !e.is_empty())
+            {
+                out::note(&out::yellow(&t("comicConvertAndEbook", &[])));
+            }
             if let Some(n) = renome_core::readers::reader(rule).not_opens {
                 let name = n
                     .name
@@ -493,6 +501,9 @@ fn finish(
         for line in crate::lookup::planned(&said) {
             out::note(&line);
         }
+    } else if !out::json() && preview.unidentified > 0 {
+        // Told even with --yes: they stay where they are.
+        out::note(&t("confirmUnidentified", &[("n", &preview.unidentified)]));
     }
     if !m.get_flag("yes") {
         if !std::io::stdin().is_terminal() {
@@ -742,7 +753,7 @@ fn show_json(
         "{}",
         serde_json::to_string_pretty(&json!({
             "items": items,
-            "totals": { "files": p.total, "changed": p.changed, "conflicts": p.real_conflicts(), "sameThere": p.same_there, "leftFolders": p.left_folders.len() },
+            "totals": { "files": p.total, "changed": p.changed, "conflicts": p.real_conflicts(), "sameThere": p.same_there, "unidentified": p.unidentified, "leftFolders": p.left_folders.len() },
             "trash": p.trash,
             "trashFolders": p.trash_folders,
             "notes": notes,

@@ -128,6 +128,13 @@ fn list_edit(c: Command) -> Command {
             .requires("to")
             .action(ArgAction::SetTrue),
     )
+    .arg(
+        Arg::new("move-unidentified")
+            .long("move-unidentified")
+            .help(t("argMoveUnidentified", &[]))
+            .requires("to")
+            .action(ArgAction::SetTrue),
+    )
 }
 
 /// What is looked up, how doubts are settled, and the lists written.

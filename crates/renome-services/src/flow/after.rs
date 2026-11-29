@@ -293,6 +293,7 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
     said.extend(lines(&[
         ("confirmConflicts", preview.real_conflicts()),
         ("confirmSameThere", preview.same_there),
+        ("confirmUnidentified", preview.unidentified),
     ]));
     if ads > 0 {
         said.push(Line {
@@ -1312,6 +1313,25 @@ impl Work<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unidentified_files_left_in_place_are_said_before_renaming() {
+        let preview = Preview {
+            changed: 2,
+            unidentified: 1,
+            ..Preview::default()
+        };
+        let a = ask(
+            &preview,
+            &Counts::default(),
+            Some((Path::new("/out"), false)),
+        );
+        let keys: Vec<(&str, usize)> = a.lines.iter().map(|l| (l.key, l.n)).collect();
+        assert_eq!(keys, [("confirmUnidentified", 1)]);
+        // Nothing left behind: nothing said.
+        let none = ask(&Preview::default(), &Counts::default(), None);
+        assert!(none.lines.is_empty());
+    }
 
     #[test]
     fn the_question_and_the_result_say_the_same_in_both() {

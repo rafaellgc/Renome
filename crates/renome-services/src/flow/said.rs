@@ -369,6 +369,7 @@ pub fn totals(p: &Preview) -> Vec<Line> {
     for (key, n) in [
         ("conflicts", p.real_conflicts()),
         ("sameThereN", p.same_there),
+        ("unidentifiedN", p.unidentified),
         ("leftoverCount", p.left_folders.len()),
     ] {
         if n > 0 {
@@ -527,6 +528,14 @@ pub fn tags(i: &PreviewItem, warn_windows: bool) -> Vec<Tag> {
             ("junkRowTrash", "junkRowTrashTip")
         } else {
             ("junkRow", "junkRowTip")
+        };
+        out.push(tag("name", line(text, 1), line(tip, 1)));
+    }
+    if i.unidentified || i.unidentified_ok {
+        let (text, tip) = if i.unidentified_ok {
+            ("unidentifiedOkRow", "unidentifiedOkTip")
+        } else {
+            ("unidentifiedRow", "unidentifiedTip")
         };
         out.push(tag("name", line(text, 1), line(tip, 1)));
     }

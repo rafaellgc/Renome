@@ -735,13 +735,16 @@ pub struct Pipeline {
 
 impl Pipeline {
     /// A comic rule converts comics to CBZ: whether it draws PDF pages.
+    /// A rule that names an e-book format makes e-books instead (rules
+    /// saved with both on keep working: the e-book wins).
     pub fn converts_comics(&self) -> Option<bool> {
         self.steps.iter().find_map(|s| match s {
             Compiled::Plain(Rule::Comic {
                 convert: true,
                 draw_pages,
+                ebook,
                 ..
-            }) => Some(*draw_pages),
+            }) if ebook_target(ebook).is_none() => Some(*draw_pages),
             _ => None,
         })
     }
@@ -1592,6 +1595,9 @@ fn comic_rule(rule: &Rule, stem: &mut String, ext: &mut String, ctx: &Ctx) {
     else {
         return;
     };
+    // One conversion at a time: a rule that names an e-book format makes
+    // e-books, whatever else it was saved with.
+    let convert = &(*convert && ebook_target(ebook).is_none());
     // A folder only when it becomes a CBZ.
     let folder_ok = !ctx.file.is_dir || (*convert && converts(ctx.file, *draw_pages));
     if folder_ok && let Some(m) = comic_of(ctx, *by_folder, stem) {

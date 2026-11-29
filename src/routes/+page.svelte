@@ -45,7 +45,7 @@
   let ready = $state(false);
   let steps = $state<Step[]>([]);
   let overrides = $state<Record<string, string>>({});
-  let preview = $state<Preview>({ items: [], ruleErrors: [], filterError: null, total: 0, changed: 0, conflicts: 0, sameThere: 0, leftFolders: [], trash: [], trashFolders: [], totals: [], left: [], tags: {}, summaries: [], hints: { sample: "", files: 0, pairs: 0, names: [], pairNames: [], steps: [] } });
+  let preview = $state<Preview>({ items: [], ruleErrors: [], filterError: null, total: 0, changed: 0, conflicts: 0, sameThere: 0, unidentified: 0, leftFolders: [], trash: [], trashFolders: [], totals: [], left: [], tags: {}, summaries: [], hints: { sample: "", files: 0, pairs: 0, names: [], pairNames: [], steps: [] } });
   let selected = $state(new Set<string>());
   let filter = $state("");
   let sortKey = $state<ViewSort>("newName");
@@ -306,6 +306,13 @@
   let addMenu = $state(false);
   /** Another folder the files go to (moved or copied); for this session only. */
   let sendTo = $state<{ dir: string; copy: boolean } | null>(null);
+  /** Files TMDB did not identify that the person said to send anyway. */
+  let sendUnidentified = $state<Set<string>>(new Set());
+  function toggleUnidentified(path: string) {
+    const next = new Set(sendUnidentified);
+    if (!next.delete(path)) next.add(path);
+    sendUnidentified = next;
+  }
   let sendMenu = $state(false);
   /** How far an undo is: songs whose tags are back, then bytes moved
    *  back from another disk. */
@@ -314,7 +321,7 @@
   let ruleMenu = $state(false);
   let table = $state<FileTable>();
 
-  const view = $derived<View>({ filter, sortByNewName: sortKey === "newName", descending: sortDesc, identicalOnly, alikeOnly, similarOnly, movies: movies.matches, episodes: tv.matches, songs: music.matches, books: books.matches, comics: comics.matches, dates: photos.dates, leftoverSuffix: t("leftoverSuffix"), lang: settings.lang, numberClashes: settings.numberClashes, sendTo });
+  const view = $derived<View>({ filter, sortByNewName: sortKey === "newName", descending: sortDesc, identicalOnly, alikeOnly, similarOnly, movies: movies.matches, episodes: tv.matches, songs: music.matches, books: books.matches, comics: comics.matches, dates: photos.dates, leftoverSuffix: t("leftoverSuffix"), lang: settings.lang, numberClashes: settings.numberClashes, sendTo, moveUnidentified: [...sendUnidentified] });
   /** The lookup rule in the stack (on or off): the others wait until it
    *  is removed. */
   const lookupType = $derived(steps.find((s) => isKindRule(s.rule.type))?.rule.type ?? null);
@@ -671,7 +678,10 @@
       if (settings.disableRulesAfterApply) for (const s of steps) s.enabled = false;
       // The list now holds what was sent: sending it again would send it
       // once more, so the files stay where they are until chosen again.
-      if (preview.changed) sendTo = null;
+      if (preview.changed) {
+        sendTo = null;
+        sendUnidentified = new Set();
+      }
       overrides = {};
       // The renames, as the shared flow says them (the command line's
       // lines too), then the work besides them.
@@ -1412,6 +1422,7 @@
           {matches}
           ghosts={settings.showMissing ? ghosts : []}
           tags={preview.tags}
+          onsendunidentified={toggleUnidentified}
           available={availableColumns}
           onmatch={(p) => {
             if (tv.rule && tv.state[p]) tv.openReview(p);

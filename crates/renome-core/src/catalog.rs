@@ -1380,7 +1380,8 @@ pub fn hidden(rule: &Value) -> Vec<&'static str> {
         "comic" => {
             let ebook = on("ebook");
             unless(on("folders"), &["folderTemplate"]);
-            unless(on("convert"), &["drawPdfPages", "pageSize"]);
+            // A PDF is drawn page by page for a CBZ or for an e-book.
+            unless(on("convert") || ebook, &["drawPdfPages", "pageSize"]);
             unless(on("drawPdfPages"), &["pageSize"]);
             unless(on("convert") || ebook, &["original"]);
             unless(

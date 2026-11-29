@@ -1573,8 +1573,18 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   `Pages` (`comic_xml_with(fresh)`); unmatched ones are left alone (their
   details name them). Only `ComicInfo.xml` goes (`MetronInfo.xml` and the
   zip comment stay); a comic converted to CBZ is not cleared.
-- "Convert CBR, CB7, CBT, PDF, EPUB, MOBI/AZW3 and picture folders to CBZ"
-  (off by default), with "The
+- "Convert to" (window only; one choice over the rule's two fields):
+  "Do not convert" (`convert` off, `ebook` empty), "Lossless CBZ"
+  (`convert` on, `ebook` empty) or "E-book" (`convert` off, `ebook` a
+  format: "E-book format" shows only then). A rule saved or typed with
+  both on makes the e-book only (`Pipeline::converts_comics` is none when
+  `ebook` names a format, and `comic_rule` ignores `convert` then); the
+  command line says so (`comicConvertAndEbook`). A hint tells that fitting
+  the pictures to a device is the e-book conversion with the format CBZ.
+  The PDF options below (original file, drawn pages, their size) are
+  offered with either conversion. The lossless conversion is:
+  "Convert CBR, CB7, CBT, PDF, EPUB, MOBI/AZW3 and picture folders to CBZ"
+  (`convert`, off by default), with "The
   original file": keep beside (default) or delete; "PDF pages that are
   not just a picture": draw them (default) or leave such PDFs as they are
   (`drawPdfPages`; then only PDFs with no page to draw are offered, and one
@@ -2398,6 +2408,20 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   whole copies in an entry, and, for a move to another disk whose
   original was still under its temporary name, deletes its copy when
   identical (size and date) and gives the original its name back.
+  With the movie rule, a video or subtitle TMDB did not identify (no
+  match in `View.movies`, not an extra, not a release advert, not a folder)
+  is not sent: `send_rest` leaves it where it is, with `unidentified` on
+  its row (tag "not identified", counted in `Preview.unidentified`, said by
+  `said::totals` and, before renaming, by `after::ask` as
+  `confirmUnidentified`). The person sends it anyway by clicking the tag
+  (`View.moveUnidentified`: its path; the row then has `unidentifiedOk`,
+  tag "not identified · send"; clicking again undoes it); the command
+  line's `--move-unidentified` (`View.move_all_unidentified`, needs
+  `--to`) sends all. One already where it would go (its folder is the
+  target) is no operation and asks nothing; subtitles and other files that
+  go with an identified movie follow it as before. The choices are not
+  saved and are forgotten after each send. Only the movie rule does this;
+  the series rule does not.
 - Renaming, undoing, adding folders and the preview run away from the
   window's thread; a preview that comes back after a newer one is dropped.
 - Names are compared without case where the file system ignores it:
@@ -2896,7 +2920,10 @@ English in every language; messages, help and descriptions follow
 - `apply PATHS… RULES`: preview, then renames after a confirmation
   (`-y/--yes` skips it; required when stdin is not a terminal), with
   progress on stderr and the same notice as the window's footer.
-  `--to DIR` moves into another folder, `--to DIR --copy` copies.
+  `--to DIR` moves into another folder, `--to DIR --copy` copies; with
+  the movie rule, videos TMDB did not identify stay where they are (the
+  output says how many, also with `--yes`; JSON `totals.unidentified`)
+  unless `--move-unidentified` is given.
   Everything after the renames runs as in the window (sidecars, covers,
   playlists, tags, details inside files, conversions, subtitles, the
   Trash for adverts, the media servers). Conflicts are skipped as in the

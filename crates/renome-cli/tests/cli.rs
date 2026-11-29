@@ -275,3 +275,23 @@ fn the_manual_and_help_are_there_in_each_language() {
         assert!(String::from_utf8_lossy(&out.stdout).contains("--edit"));
     }
 }
+
+#[test]
+fn a_comic_rule_with_both_conversions_says_only_the_ebook_is_made() {
+    let w = Place::new("comic-both");
+    w.touch(
+        "a.cbr",
+        include_bytes!("../../renome-archive/tests/data/rar4.rar"),
+    );
+    for (rule, warned) in [
+        ("comic:convert=true,ebook=epub", true),
+        ("comic:ebook=epub", false),
+    ] {
+        let (code, out, err) = w.run(&["preview", s(&w.files()), "-r", rule]);
+        assert!(code == 0 || code == 2, "{code}: {err}");
+        assert!(out.contains("a.epub"), "{out}\n{err}");
+        assert_eq!(err.contains("only the e-book is made"), warned, "{err}");
+    }
+    // Nothing was renamed by a preview.
+    assert_eq!(w.names(), ["a.cbr"]);
+}

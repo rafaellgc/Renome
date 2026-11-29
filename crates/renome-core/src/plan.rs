@@ -118,6 +118,14 @@ pub struct View {
     /// in it (not when copying).
     #[serde(default)]
     pub trash_ads: bool,
+    /// With the movie rule and another folder to send to: a video (or
+    /// subtitle) TMDB did not identify stays where it is, unless its path
+    /// is here (the person said to send it anyway).
+    #[serde(default)]
+    pub move_unidentified: HashSet<PathBuf>,
+    /// The same for all of them (the command line's `--move-unidentified`).
+    #[serde(default)]
+    pub move_all_unidentified: bool,
 }
 
 /// Two files given the same name, or a name another file has and keeps:
@@ -282,6 +290,14 @@ pub struct PreviewItem {
     /// old folder, with what else does not go with the movie.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub release_junk: bool,
+    /// With the movie rule and a folder to send to, a video or subtitle
+    /// TMDB did not identify: it stays where it is until the person says
+    /// to send it anyway (see [`View::move_unidentified`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unidentified: bool,
+    /// The same, sent anyway because the person said so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unidentified_ok: bool,
     /// A release's advertisement that goes to the trash (see
     /// [`View::trash_ads`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -392,6 +408,10 @@ pub struct Preview {
     /// Of the conflicts, the files that stay because the same file is
     /// already where they go (nothing is wrong with those).
     pub same_there: usize,
+    /// Files TMDB did not identify that stay where they are instead of
+    /// going to the folder files are sent to (see
+    /// [`PreviewItem::unidentified`]).
+    pub unidentified: usize,
     /// Old folders renamed for what stays in them.
     pub left_folders: Vec<LeftFolder>,
     /// The release's advertisements to send to the trash after the moves,
@@ -1017,7 +1037,14 @@ fn place_own_folders(
 
 /// Sent elsewhere: the files no rule (or song) gave a folder keep the
 /// subfolders below the folder they were added with.
-fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo) {
+fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo, view: &View) {
+    // What goes with a work, or stays behind, is not "unidentified".
+    for i in items
+        .iter_mut()
+        .filter(|i| i.dest.is_some() || i.stays_behind)
+    {
+        i.unidentified = false;
+    }
     let base: HashMap<&Path, &Path> = files
         .iter()
         .map(|f| (f.path.as_path(), f.base.as_path()))
@@ -1034,7 +1061,18 @@ fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo) {
             .unwrap_or(Path::new(""));
         let dest = to.dir.join(rel);
         if dest == i.dir {
+            // Already where it goes: nothing to do, nothing to ask.
+            i.unidentified = false;
             continue;
+        }
+        if i.unidentified {
+            // TMDB did not identify it: it goes only when the person says.
+            if view.move_all_unidentified || view.move_unidentified.contains(&i.path) {
+                i.unidentified = false;
+                i.unidentified_ok = true;
+            } else {
+                continue;
+            }
         }
         let levels: Vec<String> = rel
             .components()
@@ -1848,7 +1886,7 @@ fn place_folders(
     }
     follow_works(items, files, view);
     if let Some(s) = &view.send_to {
-        send_rest(items, files, s);
+        send_rest(items, files, s, view);
     }
     if photos_named {
         number_shots(items, photos, photo_groups, &view.identical);
@@ -2644,6 +2682,14 @@ impl<'a> Batch<'a> {
             companion: false,
             with_folder: None,
             stays_behind: false,
+            unidentified: self.movie_rule
+                && view.send_to.is_some()
+                && !file.is_dir
+                && crate::tmdb::is_screen(&file.ext.to_lowercase())
+                && extra.is_none()
+                && !release_junk
+                && !view.movies.contains_key(&file.path),
+            unidentified_ok: false,
             extra,
             release_junk,
             to_trash: release_junk
@@ -2755,6 +2801,7 @@ pub fn preview(
         .iter()
         .filter(|i| i.problem == Some(Problem::SameThere))
         .count();
+    let unidentified = items.iter().filter(|i| i.unidentified).count();
     let (left_folders, trash_folders, emptied) = left_folders(&items, view);
     // A folder that was added and holds nothing but the release is no
     // longer a root to keep: it goes once empty.
@@ -2790,6 +2837,7 @@ pub fn preview(
         changed,
         conflicts,
         same_there,
+        unidentified,
         left_folders,
         trash,
         trash_folders,
@@ -5102,6 +5150,107 @@ mod tests {
         ));
     }
 
+    fn movie_steps() -> Vec<Step> {
+        vec![Step {
+            enabled: true,
+            only: String::new(),
+            rule: Rule::Movie {
+                template: "{title} ({year})".into(),
+                colon: " - ".into(),
+                sidecar: false,
+                fanart: false,
+                folder: true,
+                missing: false,
+                subtitles: false,
+                sub_langs: String::new(),
+                video_tags: false,
+            },
+        }]
+    }
+
+    #[test]
+    fn a_video_tmdb_did_not_identify_is_not_sent_without_a_yes() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("baixando").join("Lancamento");
+        let library = d.path().join("Filmes");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(
+            &old,
+            &["Os.Jardins.de.Cinza.2017.mkv", "Cena Solta Qualquer.mp4"],
+        );
+        let steps = movie_steps();
+        let mut view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        view.movies.insert(
+            files[0].path.clone(),
+            MovieMatch {
+                extra: Default::default(),
+                id: 7,
+                title: "Os Jardins de Cinza".into(),
+                original_title: "Os Jardins de Cinza".into(),
+                year: Some(2017),
+            },
+        );
+
+        // Outside the library and not identified: it stays, and is marked.
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        let (found, lost) = (&p.items[0], &p.items[1]);
+        assert!(found.dest.is_some() && !found.unidentified);
+        assert!(lost.unidentified && !lost.unidentified_ok);
+        assert_eq!(lost.status, Status::Unchanged);
+        assert_eq!(lost.target(), files[1].path);
+        assert_eq!((p.unidentified, p.changed), (1, 1));
+
+        // Said yes for that one: it goes, with its own name.
+        view.move_unidentified.insert(files[1].path.clone());
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        let lost = &p.items[1];
+        assert!(!lost.unidentified && lost.unidentified_ok);
+        assert_eq!(lost.status, Status::Ok);
+        assert_eq!(lost.target(), library.join("Cena Solta Qualquer.mp4"));
+        assert_eq!((p.unidentified, p.changed), (0, 2));
+
+        // Said yes to all of them (the command line).
+        view.move_unidentified.clear();
+        view.move_all_unidentified = true;
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert_eq!(p.items[1].target(), library.join("Cena Solta Qualquer.mp4"));
+        assert_eq!(p.unidentified, 0);
+
+        // Not sent anywhere, there is nothing to ask: it is no operation.
+        view.send_to = None;
+        view.move_all_unidentified = false;
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert!(p.items.iter().all(|i| !i.unidentified));
+        assert_eq!(p.items[1].status, Status::Unchanged);
+        assert_eq!(p.unidentified, 0);
+    }
+
+    #[test]
+    fn an_unidentified_video_already_in_the_library_asks_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let library = d.path().join("Filmes");
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(&library, &["Cena Solta Qualquer.mp4"]);
+        let view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        let p = preview(&files, &movie_steps(), &HashMap::new(), &view);
+        assert!(!p.items[0].unidentified && !p.items[0].unidentified_ok);
+        assert_eq!(p.items[0].status, Status::Unchanged);
+        assert_eq!((p.unidentified, p.changed), (0, 0));
+    }
+
     #[test]
     fn sent_movie_leaves_its_advertisements_behind() {
         let d = tempfile::tempdir().unwrap();
@@ -5575,6 +5724,65 @@ mod tests {
         assert_eq!(to("cover.jpg"), beside.join("cover.jpg"));
         assert_eq!(to("c.flac"), mixed.join("A-Ha/Analogue (2005)/c.flac"));
         assert_eq!(to("e.flac"), mixed.join("A-Ha/Other (2005)/e.flac"));
+    }
+
+    #[test]
+    fn a_comic_rule_with_both_conversions_makes_the_ebook_only() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.cbr");
+        fs::write(
+            &p,
+            include_bytes!("../../renome-archive/tests/data/rar4.rar"),
+        )
+        .unwrap();
+        let files = vec![FileEntry::from_path(&p, &fs::metadata(&p).unwrap()).unwrap()];
+        let comic = |convert, ebook: &str| {
+            vec![Step {
+                enabled: true,
+                only: String::new(),
+                rule: Rule::Comic {
+                    template: "{series} {number}".into(),
+                    colon: " - ".into(),
+                    series: String::new(),
+                    source: "gcd".into(),
+                    folders: false,
+                    folder_template: String::new(),
+                    by_folder: false,
+                    missing: false,
+                    convert,
+                    draw_pages: true,
+                    page_size: 2400,
+                    clean_info: false,
+                    ebook: ebook.into(),
+                    device: Default::default(),
+                    crop: false,
+                    split: false,
+                },
+            }]
+        };
+        let named = |convert, ebook: &str| {
+            let p = preview(
+                &files,
+                &comic(convert, ebook),
+                &HashMap::new(),
+                &View::default(),
+            );
+            let i = &p.items[0];
+            (i.new_name.clone(), i.convert, i.comic_to)
+        };
+        use crate::comicbook::Format;
+        assert_eq!(named(true, ""), ("a.cbz".into(), true, None));
+        assert_eq!(
+            named(false, "epub"),
+            ("a.epub".into(), false, Some(Format::Epub))
+        );
+        // Saved with both on (the old two fields): the e-book wins, and the
+        // plain conversion is not left half-on.
+        assert_eq!(
+            named(true, "epub"),
+            ("a.epub".into(), false, Some(Format::Epub))
+        );
+        assert_eq!(named(false, ""), ("a.cbr".into(), false, None));
     }
 
     #[test]

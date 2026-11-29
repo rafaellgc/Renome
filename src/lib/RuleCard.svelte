@@ -17,6 +17,17 @@
   import { api } from "./api";
   import { OTHER_DEVICES, POPULAR, READERS, SCREENS, isColourInk, type Reader } from "./readers";
 
+  /** What a comic rule converts to: one choice (the rule keeps `convert`
+   *  for the lossless CBZ and `ebook` for the e-book; rules saved with both
+   *  on make the e-book, as before). */
+  type ComicRule = { convert: boolean; ebook: string };
+  const comicMode = (r: ComicRule): "none" | "cbz" | "ebook" => (r.ebook ? "ebook" : r.convert ? "cbz" : "none");
+  function setComicMode(r: ComicRule, mode: string) {
+    r.convert = mode === "cbz";
+    if (mode !== "ebook") r.ebook = "";
+    else if (!r.ebook) r.ebook = menuOf("comic", "ebook").find((c) => c.value)?.value ?? "epub";
+  }
+
   /** Whether this system can print books to PDF (asked once). */
   let canPrint = $state(false);
   api.pdfPrintAvailable().then((v) => (canPrint = v)).catch(() => {});
@@ -685,7 +696,14 @@
         <label class="check"><input type="checkbox" bind:checked={r.writeInfo} /> <span>{label("writeInfo")}<small>{optHint("writeInfo")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.cleanInfo} /> <span>{label("cleanInfo")}<small>{optHint("cleanInfo")}</small></span></label>
         <h4 class="sect">{t("sectConvert")}</h4>
-        <label class="check"><input type="checkbox" bind:checked={r.convert} /> <span>{label("convert")}<small>{optHint("convert")}</small></span></label>
+        <label>{t("comicConvertTo")}
+          <select value={comicMode(r)} onchange={(e) => setComicMode(r, (e.currentTarget as HTMLSelectElement).value)}>
+            <option value="none">{t("comicConvertNone")}</option>
+            <option value="cbz">{t("comicConvertCbz")}</option>
+            <option value="ebook">{t("comicConvertEbook")}</option>
+          </select>
+        </label>
+        <p class="hint">{t("comicConvertToHint")}</p>
         {#if applies("drawPdfPages")}
           <label class="sub">{label("original")}
             <select bind:value={r.original}>
@@ -706,13 +724,14 @@
             </label>
           {/if}
         {/if}
-        <h4 class="sect">{t("sectEbook")}</h4>
-        <label>{label("ebook")}
-          <select bind:value={r.ebook}>
-            {#each menuOf("comic", "ebook") as c (c.value)}<option value={c.value}>{c.value ? formatOption(t(c.label as Key), c.value) : t(c.label as Key)}</option>{/each}
-          </select>
-        </label>
-        <p class="hint">{t("comicEbookHint")}</p>
+        {#if comicMode(r) === "ebook"}
+          <label class="sub">{t("comicEbookFormat")}
+            <select bind:value={r.ebook}>
+              {#each menuOf("comic", "ebook").filter((c) => c.value) as c (c.value)}<option value={c.value}>{formatOption(t(c.label as Key), c.value)}</option>{/each}
+            </select>
+          </label>
+          <p class="hint sub">{t("comicEbookHint")}</p>
+        {/if}
         {#if applies("device")}
           <label class="sub">{label("device")}
             <select
@@ -767,13 +786,6 @@
             </select>
           </label>
           {#if r.maxMb}<p class="hint sub">{t("comicMaxMbHint")}</p>{/if}
-          {#if !r.convert}
-            <label class="sub">{label("original")}
-              <select bind:value={r.original}>
-                {@render options("original")}
-              </select>
-            </label>
-          {/if}
         {/if}
         <h4 class="sect">{t("sectList")}</h4>
         <label class="check"><input type="checkbox" bind:checked={r.missing} /> <span>{label("missing")}<small>{optHint("missing")}</small></span></label>

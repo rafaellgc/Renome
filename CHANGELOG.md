@@ -5,6 +5,20 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+### Changes
+- Movie rule with "Move to / Copy to another folder": a video or subtitle
+  TMDB did not identify is no longer sent to the target folder with its
+  own name. It stays where it is, marked "not identified" (a click on the
+  tag sends it anyway), and the question before renaming and the bar below
+  the list say how many stay. A file already in the target folder asks
+  nothing. The command line has `--move-unidentified` to send them all and
+  says how many stayed, also with `--yes`.
+- Comic rule: "Convert to" is one choice (do not convert, lossless CBZ,
+  e-book) instead of two options that could be on together and silently
+  cancel one another. Rules saved with both on make the e-book, as they
+  did; the command line warns about them. The PDF options (original file,
+  drawn pages) show with either conversion.
+
 ### Fixes
 - PDF to e-book: pictures read from a page and then dropped (a background
   under a text layer, pages shown as a picture) no longer stay in the book

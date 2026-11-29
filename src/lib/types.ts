@@ -191,6 +191,10 @@ export interface PreviewItem {
   releaseJunk?: boolean;
   /** An advertisement that goes to the trash after the moves. */
   toTrash?: boolean;
+  /** TMDB did not identify it: it stays where it is, not sent to the other
+   *  folder, until the person says so (`unidentifiedOk`: said). */
+  unidentified?: boolean;
+  unidentifiedOk?: boolean;
   /** With a photo rule, where a photo's date came from ("none": it has none). */
   photoDate?: "typed" | "inside" | "name" | "modified" | "none";
   /** The name the lookups read, when the rules above the first lookup rule
@@ -207,6 +211,8 @@ export interface Preview {
   conflicts: number;
   /** Of the conflicts, files already where they go (the same file is there). */
   sameThere: number;
+  /** Files TMDB did not identify that stay where they are, not sent. */
+  unidentified: number;
   /** A show's old folders renamed for the files that stay in them. */
   leftFolders: { from: string; to: string; files: number }[];
   /** Advertisements sent to the trash after the moves (where they are
@@ -267,6 +273,8 @@ export interface View {
   numberClashes?: boolean;
   /** Another folder the files go to, moved or copied. */
   sendTo: { dir: string; copy: boolean } | null;
+  /** Videos TMDB did not identify that are sent anyway (otherwise they stay). */
+  moveUnidentified?: string[];
 }
 
 /** A MusicBrainz release offered for an album, best first. */

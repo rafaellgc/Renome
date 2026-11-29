@@ -19,6 +19,7 @@ fn answer(path: &str, query: &str) -> Option<Value> {
             {"id": 2, "title": "Os Gemeos", "original_title": "The Twins",
              "release_date": "2001-06-01", "popularity": 10.0}]}),
         "/configuration" => json!({"images": {}}),
+        "/search/movie" if query.contains("Zzyzx") => json!({"results": []}),
         "/search/movie" => json!({"results": [
             {"id": 4242, "title": "A Casa do Farol", "original_title": "The Lighthouse House",
              "release_date": "2019-05-01", "popularity": 30.0}]}),
@@ -306,4 +307,55 @@ fn without_a_key_the_lookup_says_so() {
     w.touch("a.casa.do.farol.2019.mkv");
     let (code, _, err) = w.run(&["preview", s(&w.files()), "-r", "movie:", "--choose", "auto"]);
     assert_ne!(code, 0, "{err}");
+}
+
+#[test]
+fn a_video_the_catalogue_did_not_identify_is_not_sent_unless_told() {
+    let w = Place::new("unidentified");
+    w.touch("a.casa.do.farol.2019.mkv");
+    w.touch("Zzyzx.Cena.Solta.mp4");
+    let library = w.root.join("library");
+    let files = w.files();
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "apply",
+            s(&files),
+            "-r",
+            "movie:",
+            "--choose",
+            "auto",
+            "--to",
+            s(&library),
+            "--yes",
+        ];
+        args.extend_from_slice(extra);
+        w.run(&args)
+    };
+    // The movie goes; the video nothing matched stays where it is, and the
+    // output says so.
+    let (code, out, err) = run(&[]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    assert!(
+        library
+            .join("A Casa do Farol (2019) [tmdbid-4242].mkv")
+            .is_file(),
+        "{out}\n{err}"
+    );
+    assert!(
+        w.files().join("Zzyzx.Cena.Solta.mp4").is_file(),
+        "{:?}",
+        w.names()
+    );
+    assert!(!library.join("Zzyzx.Cena.Solta.mp4").exists());
+    assert!(
+        format!("{out}{err}").contains("did not identify"),
+        "{out}\n{err}"
+    );
+    // With the flag, it goes too, under its own name.
+    let (code, out, err) = run(&["--move-unidentified"]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    assert!(
+        library.join("Zzyzx.Cena.Solta.mp4").is_file(),
+        "{out}\n{err}"
+    );
 }
