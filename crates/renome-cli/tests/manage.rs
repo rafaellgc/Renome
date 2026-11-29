@@ -382,7 +382,8 @@ fn no_files_and_missing_paths_are_told() {
     let (code, _, err) = w.run(&["preview", s(&w.root.join("not-there")), "-r", UNDERSCORE]);
     assert_eq!(code, 0, "{err}");
     assert!(
-        err.contains("No such file") && err.contains("No files"),
+        // The system's own words differ (Windows: "cannot find the file").
+        err.contains("not-there") && err.contains("No files"),
         "{err}"
     );
     let empty = w.run(&["preview", s(&w.files()), "-r", UNDERSCORE]);
