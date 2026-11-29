@@ -1,0 +1,544 @@
+# Plano do módulo de ROMs e discos
+
+Estado (2026-11-29, revisado com um segundo material de referência): **só
+plano**. Nenhum código foi escrito e nada aqui está prometido para uma versão. Antes de qualquer fase vem uma especificação em
+`SPEC.md` para o usuário aprovar, como foi feito com a linha de comando.
+
+Regra de todas as fases, a mesma do restante do projeto: a lógica mora em
+`renome-core` / `renome-services`; a janela e o `renome-cli` só chamam. Nada
+é duplicado em TypeScript nem no CLI. Um commit por passo; fmt, clippy
+`-D warnings` e testes passam antes de cada commit.
+
+## 0. Como este plano foi feito (sala limpa)
+
+- As fontes sobre programas de gerenciamento de ROMs foram duas, ambas
+  públicas e lidas como descrição de **comportamento**: a documentação de um
+  gerenciador de referência (versão atual, enxuta e voltada a conjuntos de
+  arcade) e, depois, um tutorial de usuário de 2003, de terceiros, sobre a
+  versão clássica do mesmo tipo de programa (datado, vago em vários pontos
+  e sem cobertura de consoles). As notas foram escritas em palavras próprias
+  e ficam fora do repositório (uma por fonte). Nenhuma frase, nome de opção, nome interno, estrutura
+  ou texto dessa documentação foi copiado, e o programa de referência não é
+  citado no código, na interface nem no manual do Renome.
+- Os termos "pai", "clone", "dividido", "mesclado", "não mesclado" e "autônomo"
+  são vocabulário comum da comunidade de conjuntos de ROMs, não de um
+  programa. Os formatos de DAT são abertos e documentados por seus projetos.
+- **Nenhum dado de jogos entra no repositório**: nem DATs, nem nomes de
+  jogos, nem hashes reais, nem imagens de disco. O programa é genérico; os
+  DATs são do usuário. Exemplos no código, na interface e no manual usam
+  nomes inventados. Os testes usam DATs e arquivos sintéticos criados na hora
+  (ver §9).
+- Cada dependência nova segue `renome-dependency-policy`: licença MIT,
+  Apache-2.0, BSD, ISC, Zlib ou 0BSD (MPL-2.0 aceitável), mantida e
+  amplamente usada, em formato grande em que erro custa caro.
+
+## 1. Objetivo e princípios
+
+Identificar arquivos de ROM e de imagens de disco **por conteúdo** (tamanho
+e hash), compará-los com DATs que o usuário fornece, e então renomear,
+organizar, reconstruir conjuntos e relatar o que falta, com mais segurança e
+clareza do que as ferramentas antigas:
+
+1. **Prévia e desfazer em tudo.** Nada muda sem o usuário ver o plano antes;
+   tudo que o programa faz é registrado no Histórico e pode ser desfeito.
+   Mover e apagar são exceções que exigem escolha explícita.
+2. **Copiar por padrão** ao reconstruir. Mover (remover da origem) é uma
+   opção separada, com confirmação que diz quantos arquivos e quantos GB.
+   Nada fora das pastas escolhidas é tocado; o que "sobra" vai para uma
+   pasta de quarentena que o usuário define, nunca direto para a lixeira
+   sem aviso.
+3. **Janela e CLI com a mesma lógica**, com as mesmas regras de saída
+   (`--json`, códigos de saída) já definidas no SPEC §8.
+4. **Hash paralelo, com cache e botão Parar**, pensados desde o começo.
+   Cache por caminho enquanto tamanho e data não mudam (já existe para
+   duplicados). Parar pode ser pedido a qualquer momento e deixa tudo
+   consistente.
+5. **Mensagens claras**: cada arquivo desconhecido, ruim ou duplicado diz o
+   motivo em palavras de uso comum; a terminologia técnica fica em detalhe.
+6. **Identificação por fatos.** Só o conteúdo (tamanho e hash) identifica.
+   Nome do arquivo nunca decide sozinho; serve só de pista para ordenar a
+   lista. Sem correspondência, o arquivo fica de fora e é relatado.
+7. **Nenhuma obra ou jogo real no programa**: os nomes vêm do DAT do
+   usuário em tempo de execução.
+8. **Mesma política de falhas do projeto**: erro de leitura de um arquivo
+   não derruba o lote; o relatório lista o que não pôde ser lido.
+
+## 2. O que o Renome já tem e será reaproveitado
+
+| Necessidade | O que existe | Observação |
+|---|---|---|
+| Hash de arquivo grande, em estágios, com cache por caminho | `identical.rs` (`HashCache`, `find_identical`, hash parcial e total, progresso, cancelamento) | Usa xxHash3-128, que serve para duplicados mas **não** para DAT: é preciso CRC32, MD5, SHA1 (e SHA256 quando o DAT trouxer). O cache passa a guardar vários algoritmos. |
+| CRC32 | `crc32fast` já está na árvore de dependências | Falta SHA1/MD5 (crates `sha1`, `md5`, `sha2` do RustCrypto, MIT/Apache; a confirmar). |
+| Ler zip, 7z, rar e outros | `renome-archive` (libarchive) e `sevenz-rust2` | Para ler o conteúdo de compactados, inclusive o CRC32 guardado no cabeçalho do zip, que evita descompactar. |
+| Escrever zip | crate `zip` já usada em `convert.rs`, `docx_out.rs` etc. | Falta zip **canônico** (§5, fase 4). |
+| Ler XML | `roxmltree` | Já serve para DAT pequeno; DATs grandes (dezenas de MB) pedem um leitor em fluxo (`quick-xml`, MIT) para não carregar tudo. A medir. |
+| Modelo de nome (templates) | motor de modelos de `rules.rs`/`plan.rs` e `catalog.rs` | Nomes a partir dos campos do DAT (título, região, idiomas, revisão, marcas). |
+| Prévia, aplicar, conflitos, nomes iguais | `plan.rs`, `apply.rs` (`Operation`, `execute_with`, `Hooks`), SPEC §3 e §4 | O módulo gera `Operation`s como as outras regras. |
+| Histórico e desfazer | `apply.rs` (`HistoryEntry`, `Recovered`), backups em `tagwrite.rs` | Reconstruir cria muitos arquivos: o desfazer remove o que foi criado e devolve o que foi substituído. |
+| Cópia grande, com progresso e Parar | `sync.rs` (`copy_file_range` em pedaços, sincronização por lote) | Reconstrução de coleções de centenas de GB. |
+| Varredura de pastas | `scan.rs` (`ScanOptions`, `ScanResult`, itens ignorados) | Com filtros e extensões. |
+| Pastas que sobram | tratamento de "arquivos adicionais" e pastas vazias | Para limpar entradas depois de mover. |
+| Lixeira do sistema | crate `trash` | Quando o usuário escolher apagar. |
+| Segredos, configurações, perfis | `renome-services` (`options.rs`, predefinições) | Perfis (§5, fase 5) reaproveitam as predefinições. |
+| CLI | `renome-cli` (SPEC §8) | Subcomandos novos no mesmo padrão. |
+| Robustez de parsers | testes de mutação (`robustness.rs`) | Todo leitor novo (DAT, cabeçalhos, CHD) entra nessa bateria. |
+
+Não existe hoje: leitor de DAT, índice de hashes em memória, cálculo de
+MD5/SHA1, zip canônico, leitor de cabeçalho de CHD, noção de pai/clone, relatório
+de faltantes e a janela do módulo.
+
+## 3. Formatos e convenções de que o plano depende
+
+Fonte: conhecimento geral dos formatos abertos. **Nada abaixo foi verificado
+contra os documentos oficiais**; cada item vira uma tarefa de conferência no
+início da fase em que é usado.
+
+- **DAT Logiqx (XML)**: raiz `datafile`, `header` (nome, descrição, versão,
+  data, autor, URL, e um elemento opcional de preferências de mesclagem,
+  de empacotamento e de itens sem dump, que existe em DATs reais e deve ser
+  lido e respeitado ou ignorado com segurança), e uma lista de `game`/`machine` com `name`, `cloneof`,
+  `romof`, `sampleof`, `description`, `year`, `manufacturer`; dentro, `rom`
+  (`name`, `size`, `crc`, `md5`, `sha1`, `sha256`, `status` = `good`,
+  `baddump`, `nodump`, `verified`, `merge`, `bios`, `offset`), `disk` (`name`,
+  `sha1`, `md5`, `status`, `merge`) e `sample`. **A conferir**: `release`,
+  `biosset`, `device_ref`, `archive`, `serial`, `header` por sistema.
+- **DAT em formato de texto com chaves**, ainda comum em
+  DATs antigos e do TOSEC. **A conferir** a gramática. Entra como segunda
+  fase de leitura, depois do XML.
+- **Listas de software e saída de listagem de MAME**: variantes do XML acima
+  com `softwarelist`/`software`/`part`/`dataarea`/`diskarea`. **A conferir.**
+- **Convenções de nomes**: projetos de preservação seguem padrões
+  próprios (título, região entre parênteses, idiomas, revisão, marcas de
+  dump). Cada projeto tem o seu; o Renome **não** codifica nenhuma delas: o
+  nome final vem do DAT. As convenções só importam para dar nome de
+  campos ao modelo (região, idiomas, versão) e para o relatório. **A
+  conferir** com a documentação de cada projeto no momento de escrever o manual.
+- **Cabeçalhos de ROM**: alguns sistemas têm cabeçalho de copiador ou de
+  formato que os DATs ignoram no hash (ex.: o formato iNES; cabeçalhos de
+  dispositivos de cópia). A convenção é a existência de regras por sistema que
+  dizem quantos bytes pular e como reconhecer o cabeçalho. **A conferir**
+  quais sistemas e como as regras vêm descritas (no DAT, em arquivo à parte).
+- **CHD**: contêiner de imagem de disco com cabeçalho que guarda hashes
+  (SHA1 do conteúdo, do bruto e dos metadados; versões diferentes
+  guardam coisas diferentes). Ler o cabeçalho **sem** descompactar o conteúdo
+  permite casar por hash. **A conferir** a estrutura por versão. Escrever
+  CHD está fora de escopo (§10).
+- **Imagens de disco em várias faixas** (arquivo de folha de faixas mais
+  vários arquivos de dados): a identidade é do **conjunto**; cada faixa tem o
+  seu hash no DAT. Renomear o conjunto exige mudar também as referências
+  dentro do arquivo de folha de faixas. **A conferir** a sintaxe das folhas
+  (cue e variantes).
+- **zip canônico** (para que o mesmo conjunto produza sempre o mesmo zip):
+  ordem fixa dos arquivos, datas fixas, sem campos extras, nível fixo.
+  **A conferir** o que as comunidades consideram o padrão.
+- **Pontos datados ou vagos do segundo material** (todos **a conferir**
+  antes de virarem requisito): (a) uma verificação que conta como ruim um
+  CRC "invertido" (provavelmente um erro conhecido de ferramentas antigas
+  de cópia); (b) uma diretiva em DATs antigos que manda reconstruir para
+  um destino próprio; (c) DATs de itens que **não são ROM** (cartazes,
+  manuais, painéis), em que o tamanho pode faltar ou ser ignorado;
+  (d) itens de hash zero ou sem dump, tratados em algumas ferramentas pela
+  criação de arquivos de enchimento do tamanho certo (§10, questão 14);
+  (e) exportar o DAT para o formato de outros gerenciadores, que usa texto
+  (ligado ao item de formato de texto acima).
+
+## 4. Modelo de dados
+
+Tudo em `renome-core`, serializável com `serde` e com versão, para ser
+guardado entre execuções. Nomes provisórios:
+
+- `Dat` — cabeçalho (nome, versão, data, autor, URL, sistema, convenções de
+  mesclagem declaradas) e `Vec<Entry>`.
+- `Entry` — um jogo ou máquina: `name`, `description`, `year`, `maker`,
+  `parent` (pai), `bios_of`, `sample_of`, lista de `Item` e metadados livres
+  (região, idiomas, revisão) que viram campos do modelo de nome.
+- `Item` — um arquivo esperado: tipo (`Rom`, `Disk`, `Sample`), `name`,
+  `size`, hashes presentes (`crc32`, `md5`, `sha1`, `sha256`), `status`
+  (boa, ruim, sem dump, verificada), `merge` (nome no pai), `bios`,
+  `offset`.
+- `DatIndex` — índices em memória: por (tamanho, CRC32), por SHA1, por MD5,
+  por SHA256, e `Entry` por nome e por pai. Construído uma vez por DAT,
+  cacheado em disco quando grande.
+- `Found` — um arquivo de entrada identificado: caminho, onde está (solto ou
+  dentro de compactado: caminho do compactado + caminho interno), tamanho,
+  hashes calculados, quais `Item`s ele satisfaz (pode ser mais de um, de
+  jogos diferentes) e o cabeçalho pulado.
+- `Verdict` por `Entry`: `Completa`, `Parcial` (com lista de itens
+  faltando, com nome errado ou sobrando), `Ausente`, `Vazia`.
+- `Plan` — lista de operações do módulo: renomear, mover, copiar, criar
+  compactado, recompactar, e itens do relatório. É convertido em
+  `Operation`s do `apply.rs`, para reaproveitar prévia, conflitos,
+  Histórico e desfazer.
+- `Profile` — configuração nomeada do módulo (DAT, pastas, modo de
+  mesclagem, compactação, modelo de nome, filtros). Guardada como as
+  predefinições atuais.
+
+Cache em disco (pasta de dados do programa, não nas pastas do usuário): hash
+por caminho com tamanho e data, e índice do DAT por (caminho, tamanho, data).
+
+## 5. Fases
+
+Cada fase termina com testes, manual em pt/en/es, SPEC, CHANGELOG, janela e
+CLI funcionando e verificação em Linux, Windows e macOS. Uma fase só
+começa depois da anterior estar aprovada pelo usuário.
+
+### Fase 1 — Identificar, renomear e relatar
+
+Menor módulo útil e base de tudo.
+
+- **Entrada**: DAT (XML Logiqx) ou pasta de DATs; pastas de ROMs; opção de
+  recursivo; filtro por extensão.
+- **Identificação**: varre os arquivos, calcula tamanho e CRC32 (e SHA1 sob
+  demanda ou quando o DAT só tem SHA1); casa com o `DatIndex`; confirma por
+  um segundo hash quando houver ambiguidade (mesmo CRC32 com tamanhos ou SHA1
+  diferentes). Arquivos dentro de zip, 7z e rar são lidos (o CRC32 do
+  cabeçalho do zip evita descompactar; para os outros, lê-se o fluxo).
+- **Renomear**: o arquivo recebe o nome que o DAT dá ao item; um compactado
+  que contém um conjunto completo recebe o nome do jogo; um arquivo solto
+  recebe o nome do item. Modelo de nome configurável para a parte que o DAT
+  não fixa (por exemplo, para onde vai a região). Colisões seguem a política
+  atual de conflitos (SPEC §3).
+- **Relatório** (tela e arquivo, com `--json` no CLI): identificados;
+  desconhecidos (sem correspondência); duplicados (mesmo conteúdo em mais de
+  um lugar); com nome certo e lugar errado; nomes que só diferem em
+  maiúsculas; dumps ruins e sem dump (por `status`); itens do DAT que não
+  foram encontrados (faltantes).
+- **Verificações ligáveis uma a uma**: faltando, nome, maiúsculas e
+  minúsculas do nome, tamanho, hash (quais algoritmos) e arquivos
+  desnecessários. Cada uma tem dois estados independentes: **verificar**
+  (só relatar) e **corrigir** (entra no plano). O padrão é só verificar; o
+  plano de correção sempre passa pela prévia (substitui a pergunta "confirmar
+  antes de corrigir" das ferramentas antigas).
+- **Varredura completa e rápida**: a rápida reexamina só os conjuntos que
+  tinham problema na última varredura, enquanto o DAT e a configuração não
+  mudarem. Duas saídas curtas, "lista dos presentes" e "lista dos faltantes",
+  com descrição opcional.
+- **Itens ruins e sem dump**: o relatório oferece mostrar, ocultar ou mostrar
+  só os faltantes entre os itens sem dump (eles não podem ser achados).
+- **Desnecessários**: filtro por extensão e por nome para ignorar o que não
+  pertence ao conjunto (textos, miniaturas, créditos) sem tratá-lo como erro.
+- **Filtro por sistema**: varrer só um sistema de uma coleção com vários
+  (o sistema vem do DAT ou da pasta). Detecção automática de pastas por
+  sistema (separadas ou todas juntas).
+- **Resultado**: árvore com "conjunto ausente" e "conjunto com problema",
+  expansível até o item, estatísticas finais e arquivo de log; a janela
+  guarda o resultado da última varredura enquanto o perfil não mudar.
+- **Segurança**: só renomeia dentro da pasta de origem, ou envia para o destino
+  escolhido (copiar ou mover); nunca apaga. Desconhecidos ficam onde estão.
+- **Hash**: pool de threads com número escolhido pelo tipo de mídia
+  (poucos para arquivos soltos grandes, mais para compactados, onde só se lê
+  o cabeçalho). Progresso por bytes. Parar. Cache.
+- Critério de pronto: pasta sintética de 10 mil arquivos identificada e
+  renomeada, desfeita e refeita com resultado idêntico; relatório igual na
+  janela e no CLI.
+
+### Fase 2 — Faltantes, DATs novos e atualização
+
+- **DAT de faltantes**: gera um DAT só com o que não foi achado, para o
+  usuário buscar em outras fontes e para reusar no próprio programa.
+- **DAT a partir de pasta**: lê uma pasta (recursiva ou não) e escreve um
+  DAT com nomes, tamanhos e hashes (CRC32, MD5, SHA1 opcionais); modos para
+  compactados (conteúdo ou arquivo inteiro), pasta como jogo, arquivo solto
+  como jogo, cabeçalho preenchível, reaproveitar descrição/ano/fabricante de um
+  DAT existente.
+- **DAT de pasta, opções extras** (a partir do segundo material): nomes em
+  minúsculas; "arquivo único" (cada arquivo solto vira o seu próprio conjunto,
+  em vez de agrupar por pasta); deduzir pai e clone pela hierarquia de pastas
+  (clones em subpastas do pai); ignorar o tamanho para itens que não são
+  ROM; campos do cabeçalho (nome, descrição, versão, autor) preenchidos na
+  hora; lista de fabricante e ano vazios ou herdados de um DAT existente.
+  O DAT gerado deve sair **pronto para usar**, e não "bruto, para retocar
+  à mão" como nas ferramentas antigas.
+- **DATs de itens que não são ROM**: aceitar itens sem tamanho ou com tamanho
+  ignorado (arte, manuais), guardados em um arquivo compactado único.
+- **Exportar o DAT** também em um formato de texto de outros gerenciadores
+  (**a conferir** a gramática; ligado à questão 6).
+- **Importar e atualizar DATs**: carregar vários DATs, ver versão e data,
+  trocar um DAT por uma versão nova e mostrar **o que mudou na coleção**:
+  jogos renomeados no DAT (o programa reconhece pelo hash e propõe renomear
+  os arquivos), jogos novos, removidos, itens com hash corrigido.
+  Ao trocar um DAT, o perfil **herda as configurações** do anterior (pastas,
+  modo, compactação, filtros), com a escolha de começar do zero ou da
+  configuração padrão do usuário (§5, fase 5).
+- **Varredura incremental**: depois da primeira varredura, só reexaminar o que
+  mudou (cache por caminho, tamanho e data) e os jogos que tinham problema.
+- **Filtros**: por nome (texto e expressão regular), por região, por
+  idiomas, por status, por lista em arquivo e "só o que existe na coleção".
+- Critério de pronto: atualizar um DAT sintético com jogos renomeados,
+  removidos e acrescentados produz o plano esperado, e desfaz.
+
+### Fase 3 — Reconstrutor e modos de conjunto
+
+A parte de maior risco: copia ou move muito dado.
+
+- **Reconstrução**: lê as pastas de entrada (inclusive o conteúdo dos
+  compactados e compactados dentro de compactados, com pasta temporária
+  configurável), identifica cada arquivo e o coloca no destino com o nome e o
+  conjunto certos. Um arquivo pode servir a vários conjuntos; um conjunto
+  pode vir de vários lugares. Se o destino já tem o arquivo certo, não
+  duplica; se tem um arquivo de mesmo nome e hash errado, o antigo vai para a
+  pasta de substituídos (nada se perde). Compactados inteiros que já batem
+  são copiados direto, sem recompactar.
+- **Modos de conjunto** (cada um é uma "visão" calculada a partir do DAT):
+  - *dividido*: o clone guarda só o que difere do pai; o compartilhado fica
+    no pai; clone idêntico ao pai não existe;
+  - *mesclado*: o pai guarda tudo, com o clone em subpasta dentro dele
+    (no destino sem compactar, a estrutura é plana);
+  - *autônomo*: cada conjunto traz tudo o que precisa, inclusive BIOS e
+    dispositivos, em subpastas;
+  - *não mesclado*: cada conjunto traz todos os seus itens, sem depender do pai
+    nem de BIOS.
+  Colisão de nomes com hash diferente dentro de um mesmo pai: o
+  programa avisa e não escolhe sozinho no modo mesclado (§10).
+- **Converter uma coleção existente entre modos** (de não mesclado para
+  dividido, de dividido para mesclado e assim por diante): é uma
+  reconstrução cuja origem é a própria coleção. Por segurança o programa
+  grava numa **pasta nova**, confere o resultado contra o DAT e só então
+  oferece (com prévia do volume) enviar a coleção antiga à quarentena. As
+  ferramentas antigas convertiam no lugar e usavam uma passagem por "não
+  mesclado" seguida de limpeza; aqui a limpeza é uma etapa separada e
+  desfazível.
+- **Pasta de saída por sistema**: destino diferente por sistema, com a
+  detecção automática das pastas já existentes e a opção de "pasta única".
+- **Fontes extras**: pastas adicionais lidas como origem (nunca apagadas, a
+  menos que o usuário peça "mover") e a pasta de sobras do próprio programa
+  como origem opcional de faltantes.
+- **Sem dump e hash zero**: itens que o DAT marca como sem dump não podem
+  ser reconstruídos; o relatório os separa dos faltantes de verdade. Criar
+  arquivos de enchimento para eles é opcional e desligado por padrão
+  (questão 14).
+- **BIOS**: opção de separar os BIOS em conjuntos próprios; sem ela, cada
+  jogo leva os seus (ou não leva, no modo dividido, conforme o DAT).
+- **Padrões de pasta de saída** por campo do DAT (primeira letra, ano,
+  fabricante, sistema, tipo, BIOS). Mesma sintaxe de chaves dos modelos de
+  nome do Renome, sem inventar outra.
+- **Copiar por padrão**; mover e criar links físicos ou simbólicos como
+  opções explícitas. A prévia mostra o volume total (arquivos e GB), o espaço
+  livre no destino e o aviso de cópia no mesmo disco. Saída nunca dentro
+  da entrada quando recursivo.
+- **Parar e retomar**: a reconstrução se interrompe a qualquer momento e,
+  ao repetir, continua de onde estava (arquivos já corretos são pulados).
+- **Relatório da reconstrução**: por jogo, completo, parcial ou ausente, e
+  o que foi criado, pulado ou substituído.
+- Critério de pronto: coleção sintética com pais, clones, BIOS e
+  dispositivos reconstruída nos quatro modos, com a mesma lista de itens
+  que um cálculo independente (teste) espera, e desfeita sem restos.
+
+### Fase 4 — Compactados, cabeçalhos e CHD
+
+- **Escrever zip** com compressão deflate (e, opcionalmente, zstd quando os
+  leitores comuns o suportarem; **a conferir**) e 7z (se houver crate que
+  escreva com licença aceitável; hoje só lemos). Níveis: armazenar, rápido,
+  normal, máximo.
+- **Zip canônico**: saída determinística para o mesmo conjunto (§3).
+- **Recompactar** coleções existentes para outro formato (soltos, zip, 7z),
+  com o desfazer guardando o original até o usuário limpar. Escolhas: nível,
+  "regravar sempre" ou só quando o conteúdo mudar, e **conservar datas e
+  horas** dos arquivos e dos compactados.
+- **Integridade e limpeza de zip**: verificação completa opcional (lenta),
+  remoção de pastas internas inúteis dentro do zip, e detecção de zip
+  com entradas fora de ordem, duplicadas ou com nomes de caminho suspeitos.
+- **Cabeçalhos**: tabela de regras por sistema (reconhecer cabeçalho e
+  quantos bytes pular), editável pelo usuário e incluída como dado genérico
+  (sem nomes de jogos), para identificar ROMs com e sem cabeçalho. Renomear
+  nunca altera o conteúdo; remover cabeçalho é uma operação à parte, com
+  prévia e cópia de segurança.
+- **CHD**: ler o cabeçalho (versões suportadas), casar por SHA1 sem
+  descompactar, avisar versão antiga ou não suportada. Escrever ou
+  converter CHD fica fora (§10).
+- **Imagens em várias faixas**: tratar o conjunto como um jogo; renomear
+  as faixas e atualizar a folha de faixas junto, com prévia.
+- Critério de pronto: ida e volta (soltos → zip canônico → soltos) mantém os
+  hashes; dois zips do mesmo conjunto são idênticos byte a byte.
+
+### Fase 5 — Perfis, lote e segurança dos dados
+
+- **Perfis** por DAT/sistema, com todas as escolhas da §4 guardadas e
+  reutilizáveis na janela e no CLI (`--profile`). Copiar opções entre a
+  verificação e a reconstrução. Cada perfil tem as suas pastas (ROMs,
+  amostras, adicionais, desnecessários, destino), sistema(s) e modo.
+- **Configuração padrão do usuário**: salvar e restaurar um conjunto de
+  escolhas que novos perfis usam ao começar; perfil novo vindo de uma
+  atualização de DAT herda do anterior (fase 2).
+- **Uso de CPU e disco**: número de threads e uma prioridade baixa
+  ("modo suave") para não pesar no resto do computador.
+- **Registro por operação**: arquivo de log e estatísticas finais (contagens
+  e volume) por varredura, reconstrução e conversão, ao lado do Histórico.
+- **Lote**: rodar vários perfis em sequência (CLI e janela), com relatório
+  final único e códigos de saída (SPEC §8).
+- **Backup e quarentena**: pasta de substituídos e de sobras, com limite de
+  espaço e limpeza assistida; relatório do que está lá e de onde veio.
+- **Arquivo de configuração** do CLI (já previsto no SPEC §8).
+- **Verificação de integridade** periódica (bit rot): compara a coleção com
+  o último hash conhecido e avisa de mudanças inesperadas.
+- Critério de pronto: um perfil roda igual na janela e no CLI e repete o
+  mesmo resultado.
+
+## 6. Janela e linha de comando
+
+- Novo módulo na janela (aba/regra) com: DATs carregados, pastas, escolhas de
+  modo e compactação, botão de prévia, árvore de resultado filtrável
+  (mostrar completos, parciais, ausentes), e a mesma área de relatório do CLI.
+  Segue as convenções da interface (SPEC §5).
+- CLI: subcomandos novos no padrão atual (`renome rom scan|rename|rebuild|dat|
+  fixdat|profile`), `--json`, `--dry-run` por padrão para operações de
+  reconstrução e de movimentação, `--yes` para confirmar, Ctrl+C como o
+  restante. Nomes finais ficam para a especificação.
+- Mensagens dos dois lados vêm da mesma tabela de textos (`i18n`).
+
+## 7. Dependências a avaliar (nada adicionado ainda)
+
+| Uso | Candidatos | Observação |
+|---|---|---|
+| SHA1, MD5, SHA256 | `sha1`, `md5`, `sha2` (RustCrypto, MIT/Apache) | Pequenos e maduros. |
+| CRC32 | `crc32fast` (já presente) | |
+| DAT grande, em fluxo | `quick-xml` (MIT) | Comparar com `roxmltree` em tempo e memória. |
+| Zip | `zip` (já presente) | Zip canônico exige controle fino de datas e campos extras; verificar se a API permite. |
+| 7z escrita | `sevenz-rust2` escreve? | **A conferir**; se não, só ler 7z e escrever zip. |
+| zstd | `zstd` (MIT/Apache, usa C) | Só se o zip com zstd for realmente desejado; custo de compilar C nos 3 sistemas. |
+| Threads | `rayon` (MIT/Apache) | Hoje o projeto usa threads próprias; decidir na fase 1. |
+| CHD (leitura de cabeçalho) | escrever o leitor do cabeçalho; avaliar crates | Formato pequeno no cabeçalho; ler o conteúdo é outro problema. |
+
+Seguir a política: propor o crate e pedir confirmação antes de adicionar
+quando mudar muito.
+
+## 8. Riscos
+
+| Risco | Efeito | Mitigação |
+|---|---|---|
+| Reconstruir ou mover apaga ou corrompe coleção grande | Perda de dados do usuário | Copiar por padrão; pasta de substituídos; prévia com volume e espaço livre; desfazer; testes com falhas injetadas (disco cheio, Parar no meio). |
+| Hash de muitos GB lento | Programa parece travado | Cache; estágios; paralelismo ajustado por mídia; progresso por bytes; Parar. |
+| DAT enorme (centenas de MB) | Memória alta | Leitor em fluxo; índice compacto; medir antes de decidir o formato do cache. |
+| Colisões (mesmo CRC32, SHA1 diferente) | Identificação errada | Confirmar com segundo hash quando o DAT tiver; relatar ambiguidades. |
+| Cabeçalhos mal tratados | ROM boa vista como desconhecida | Tabela de regras por sistema; testes com cabeçalhos sintéticos. |
+| Zips não canônicos | Coleções divergentes entre pessoas | Zip canônico; teste de igualdade byte a byte. |
+| Nomes inválidos no sistema de arquivos | Falha em Windows/macOS | Reaproveitar a limpeza de nomes e o tratamento de caracteres proibidos já existentes; caminhos longos no Windows. |
+| Folhas de faixas quebradas ao renomear | Imagem de disco não abre | Atualizar as referências junto; prévia mostra a mudança; teste. |
+| Escopo (conjuntos de máquinas de arcade) | Fase 3 vira projeto à parte | Entregar primeiro DATs simples (sem BIOS/dispositivos); modos completos em etapas. |
+| Apagar a origem depois de reconstruir (ferramentas antigas apagam de vez, sem backup) | Perda de arquivos que ainda serviriam | Nunca apagar direto: "remover da origem" envia à quarentena com limite e limpeza assistida; confirmação com volume. |
+| Converter coleção no lugar | Coleção inteira num estado intermediário se falhar no meio | Sempre gravar numa pasta nova, conferir contra o DAT e só então oferecer limpar a antiga. |
+| Arquivos de enchimento para itens sem dump | Coleção com arquivos falsos tomados por verdadeiros | Desligado por padrão; marcar claramente (nome e relatório) e nunca contar como "completo". |
+| Material de referência datado (2003) | Requisitos que já não valem | Cada ponto vindo dele fica "a conferir" (§3) e só vira requisito na especificação, depois de confirmado. |
+| Uso para pirataria | Percepção e responsabilidade | O programa não traz DAT nem ROM; só organiza arquivos que o usuário já possui. O manual diz isso. |
+| Cópia das ideias de outro programa | Questão de licença | Sala limpa (§0). |
+
+## 9. Testes (sem obras reais)
+
+- **DATs sintéticos** gerados por funções de teste: poucos jogos com nomes
+  inventados, pais e clones, BIOS, itens ruins e sem dump, hashes calculados
+  sobre bytes gerados (aleatórios com semente fixa).
+- **Arquivos sintéticos**: soltos, em zip, 7z, rar (dentro de compactado),
+  com e sem cabeçalho, truncados, corrompidos, com nomes de maiúsculas
+  trocadas.
+- **Cabeçalho de CHD sintético** com hashes conhecidos, por versão.
+- Propriedades: renomear → desfazer devolve a árvore original; reconstruir é
+  idempotente (segunda execução não muda nada); os quatro modos produzem
+  exatamente a lista de itens esperada (calculada por um segundo método no
+  próprio teste); Parar em qualquer ponto deixa a coleção consistente.
+- Robustez: DAT, cabeçalhos e CHD entram na bateria de mutação
+  (`robustness.rs`): erro, nunca pânico.
+- CLI pelo binário real, no mesmo molde dos testes atuais; asserções sem
+  depender de mensagens de erro do sistema operacional (falhou no CI do
+  Windows uma vez).
+- Cobertura mantida acima do piso do CI.
+- Desempenho: benchmark com pasta sintética grande (muitos arquivos
+  pequenos e poucos arquivos de vários GB) registrado em `PERFORMANCE.md`.
+
+## 10. Questões em aberto
+
+1. **Escopo de MAME**: incluir conjuntos de máquinas com BIOS e
+   dispositivos desde a fase 3, ou só jogos simples e deixar MAME para depois?
+2. **Colisão de nomes no modo mesclado**: o programa deve escolher uma
+   regra (ex.: prefixar com o nome do clone) ou sempre pedir ao usuário?
+3. **Escrita de CHD** (compactar, recompactar, converter versão): fica fora?
+   Hoje não há crate madura e licença aceitável conhecida.
+4. **Escrever 7z e zstd**: vale a dependência, ou só zip deflate?
+5. **Onde guardar o cache de hashes e DATs** e como invalidar: por
+   (caminho, tamanho, data) como em duplicados, ou também por inode?
+6. **DATs no formato de texto com chaves**: ler também ou só XML?
+7. **Pasta de substituídos e de sobras**: padrão (dentro da coleção ou na
+   pasta de dados), política de limpeza, e se a lixeira do sistema pode ser
+   usada.
+8. **Verificação de integridade periódica**: automática ou só sob pedido?
+9. **Nomes na interface**: "ROM" e "DAT" são termos próprios da comunidade;
+   usar assim, com ajuda curta, ou adotar palavras mais gerais?
+10. **Uma ou várias regras**: o módulo é uma regra "ROMs" dentro do
+    pipeline atual (lista → regra → prévia) ou uma tela própria, já que
+    reconstruir organiza muitos arquivos entre pastas (como "Enviar para
+    outra pasta")?
+11. **Licença dos dados de regras de cabeçalho** que formos incluir:
+    escritas por nós, a partir da descrição pública dos formatos.
+12. **Herança de configurações ao trocar de DAT**: sempre herdar, perguntar,
+    ou deixar uma opção por perfil?
+13. **DAT gerado pelo próprio emulador**: algumas ferramentas montam o DAT a
+    partir da listagem de um emulador instalado. Vale suportar (só como
+    leitura da saída em XML, sem executar o emulador), ou o usuário sempre
+    traz o DAT pronto?
+14. **Arquivos de enchimento para itens sem dump**: oferecer ou não? Ajuda
+    quem exige "todos os arquivos presentes" para o emulador abrir, mas cria
+    arquivos falsos. Minha inclinação é não oferecer na primeira entrega.
+15. **Converter coleção entre modos**: só por reconstrução em pasta nova
+    (mais seguro, usa mais espaço), ou também no lugar quando o usuário
+    escolher explicitamente?
+16. **Sistemas**: de onde vem o "sistema" usado nos filtros e nas pastas por
+    sistema (campo do DAT, nome da pasta, escolha do usuário)?
+17. **Verificações ligáveis uma a uma**: manter todas na interface, ou um
+    modo simples (tudo ligado) e um avançado (liga e desliga)?
+
+## 11. Lacunas: o que a documentação lida ainda não cobriu
+
+Duas fontes foram lidas: a documentação de um gerenciador de referência
+(versão atual, enxuta, focada em conjuntos de arcade) e um tutorial de
+usuário de 2003 sobre a versão clássica. O segundo preencheu bastante da
+parte de **uso** (veja §5), mas é curto, datado e vago em vários pontos.
+
+**O que o tutorial acrescentou ao plano:** perfis por DAT com configurações
+herdadas ao atualizar e uma configuração padrão salvável; verificações
+ligáveis uma a uma, com "verificar" separado de "corrigir"; varredura
+completa e rápida, listas de presentes e de faltantes, tratamento de itens
+sem dump, filtro e pastas por sistema; conversão de conjuntos existentes
+entre os modos; opções do DAT de pasta; conservar datas; log e estatísticas;
+e os avisos sobre perda de dados que justificam copiar por padrão e
+quarentena.
+
+**O que continua sem cobertura (para o manual antigo e mais completo, ou
+para as fontes oficiais de cada formato):**
+
+- **Projetos de preservação de consoles e discos**: convenções de nomes,
+  como tratam região, idiomas, revisões, versões e marcas de dump; formato
+  de DAT por projeto; cabeçalhos; folhas de faixas.
+- **Cabeçalhos de ROM**: regras, sistemas e como isso aparece nos DATs.
+  Nenhuma das duas fontes fala disso.
+- **Renomeação sem reorganizar conjuntos**: o caso mais comum para jogos de
+  consoles (um arquivo = um jogo) não é tratado por nenhuma delas.
+- **Atualização de DAT com detecção de renomeados**: o tutorial só fala em
+  reaproveitar configurações; a comparação entre versões é ideia nossa.
+- **Desfazer**: não existe nas duas; aqui é requisito.
+- **Zip canônico e compatibilidade entre leitores** de zip e 7z.
+- **CHD em detalhe**: versões, o que cada hash do cabeçalho cobre.
+- **Formato de DAT em texto com chaves** (a gramática) e as preferências de
+  mesclagem forçada do cabeçalho; o formato exportado para outros
+  gerenciadores.
+- **Casos de borda dos modos**: BIOS compartilhada por vários jogos,
+  dispositivos, amostras, itens sem dump, colisão de nomes no mesclado. O
+  tutorial os descreve só em frases curtas.
+- **Significado exato de opções vagas** do tutorial: CRC "invertido", a
+  diretiva de reconstrução de DATs antigos, "verificação mais funda para
+  corrigíveis", "otimizar caminho". Ficam fora até esclarecer.
+- **Fluxo de primeiro uso** moderno (como o usuário monta DATs e pastas).
+
+O manual antigo e mais completo, que o usuário pretende obter, deve ser lido
+da mesma forma (comportamento, em palavras próprias) para preencher
+principalmente: casos de borda dos modos, formato de texto de DAT, regras de
+cabeçalho, opções de limpeza e backup, e o significado das opções vagas
+acima. Este plano será revisado depois dessa leitura.
+
+## 12. Ordem sugerida e próximo passo
+
+1. Revisar este plano com o usuário (questões da §10).
+2. Ler o manual antigo (quando disponível) e atualizar §3, §5 e §11; resolver as questões 12 a 17 da §10 junto com o usuário.
+3. Escrever a especificação (SPEC, novo capítulo) com telas, comandos e
+   mensagens, e obter aprovação.
+4. Verificar os formatos da §3 em fontes oficiais; escolher dependências (§7).
+5. Fase 1, com a primeira entrega testável no AppImage.
+6. Cada fase seguinte só depois de o usuário testar a anterior.
