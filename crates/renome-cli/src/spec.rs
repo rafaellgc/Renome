@@ -420,6 +420,139 @@ fn servers() -> Command {
         .subcommand(Command::new("test").about(t("srvTest", &[])).arg(id()))
 }
 
+/// The options `rom scan` and `rom rename` share.
+fn rom_options(c: Command) -> Command {
+    c.arg(paths())
+        .arg(
+            Arg::new("dat")
+                .long("dat")
+                .help(t("argRomDat", &[]))
+                .action(ArgAction::Append)
+                .value_name("DAT")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .value_hint(clap::ValueHint::AnyPath),
+        )
+        .arg(
+            Arg::new("system")
+                .long("system")
+                .help(t("argRomSystem", &[]))
+                .value_name("TEXT"),
+        )
+        .arg(
+            Arg::new("ignore")
+                .long("ignore")
+                .help(t("argRomIgnore", &[]))
+                .action(ArgAction::Append)
+                .value_name("GLOB"),
+        )
+        .arg(
+            Arg::new("ext")
+                .long("ext")
+                .help(t("argRomExt", &[]))
+                .action(ArgAction::Append)
+                .value_name("EXT"),
+        )
+        .arg(
+            Arg::new("check")
+                .long("check")
+                .help(t("argRomCheck", &[]))
+                .action(ArgAction::Append)
+                .value_name("NAME=MODE"),
+        )
+        .arg(
+            Arg::new("fresh")
+                .long("fresh")
+                .help(t("argRomFresh", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("threads")
+                .long("threads")
+                .help(t("argRomThreads", &[]))
+                .value_name("N")
+                .value_parser(clap::value_parser!(usize)),
+        )
+        .arg(
+            Arg::new("no-nodump")
+                .long("no-nodump")
+                .help(t("argRomNoNodump", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("name")
+                .long("name")
+                .help(t("argRomName", &[]))
+                .value_name("TEMPLATE"),
+        )
+        .arg(
+            Arg::new("archive-name")
+                .long("archive-name")
+                .help(t("argRomArchiveName", &[]))
+                .value_name("TEMPLATE"),
+        )
+}
+
+fn rom() -> Command {
+    Command::new("rom")
+        .about(t("cmdRom", &[]))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            rom_options(Command::new("scan").about(t("cmdRomScan", &[])))
+                .arg(
+                    Arg::new("list")
+                        .long("list")
+                        .help(t("argRomList", &[]))
+                        .value_parser(["present", "missing"]),
+                )
+                .arg(
+                    Arg::new("description")
+                        .long("description")
+                        .help(t("argRomDescription", &[]))
+                        .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("show")
+                        .long("show")
+                        .help(t("argRomShow", &[]))
+                        .value_name("LIST")
+                        .default_value("partial"),
+                ),
+        )
+        .subcommand(
+            rom_options(Command::new("rename").about(t("cmdRomRename", &[])))
+                .arg(
+                    Arg::new("to")
+                        .long("to")
+                        .help(t("argRomTo", &[]))
+                        .value_name("DIR")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("copy")
+                        .long("copy")
+                        .help(t("argRomCopy", &[]))
+                        .action(ArgAction::SetTrue)
+                        .requires("to"),
+                )
+                .arg(
+                    Arg::new("by-dat")
+                        .long("by-dat")
+                        .help(t("argRomByDat", &[]))
+                        .action(ArgAction::SetTrue)
+                        .requires("to"),
+                )
+                .arg(
+                    Arg::new("yes")
+                        .short('y')
+                        .long("yes")
+                        .help(t("argYes", &[]))
+                        .action(ArgAction::SetTrue),
+                ),
+        )
+}
+
 fn duplicates() -> Command {
     Command::new("duplicates")
         .about(t("cmdDuplicates", &[]))
@@ -570,6 +703,7 @@ pub fn commands() -> Command {
         .subcommand(keys())
         .subcommand(servers())
         .subcommand(duplicates())
+        .subcommand(rom())
         .subcommand(update())
         .subcommand(manual())
         .subcommand(cache())

@@ -202,6 +202,11 @@ pub static ANSWERS: std::sync::LazyLock<renome_core::answers::Store> =
 /// itself in `%LOCALAPPDATA%\Renome`, the same folder there, so clearing
 /// the cache would take the program with it. The app's own data folder is
 /// used instead, which the uninstaller offers to delete.
+/// The hashes of ROM files kept between runs (in the cache folder).
+pub fn rom_hashes() -> renome_core::rom::HashStore {
+    renome_core::rom::HashStore::open(&cache_root().join("roms").join("hashes.json"))
+}
+
 pub fn cache_root() -> PathBuf {
     if let Some(dir) = own_dir() {
         return dir.join("cache");

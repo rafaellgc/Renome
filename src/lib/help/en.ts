@@ -927,6 +927,20 @@ ${ex("Movie.en.ass", "Movie.en.srt")}
 <p><b>Limitations:</b> sending to the Trash is not in the History: to bring a file back, use the system's Trash (on macOS, drag it from the Trash to a folder: the Finder's <b>Put Back</b> does not show for it). Files that are not pictures (identical copies of videos, songs) show without a picture, only their details. On a disk without a Trash (some USB sticks and network disks), the file stays where it is and the program says so.</p>`,
   },
   {
+    id: "roms",
+    title: "ROMs and disc images",
+    html: `
+<p>The disc button in the top bar opens a window to <b>identify ROMs and disc images by their content</b> and give each file the name its preservation project gives it. It works with <b>DATs</b>: .dat or .xml files (Logiqx format) that list a system's games with the size and codes (CRC32, MD5 and SHA-1) of each file. Renome <b>ships no DATs and no games</b>: you download the DATs of the project you use and point it to the folders with your files. It is for organizing files you already have.</p>
+<h4>How it identifies</h4>
+<p>Only <b>content</b> identifies: a file's size and codes are compared with the DAT's. The file's name never decides (it only hints that an unknown file is named like an item but has another size or content). Files inside <b>zip, 7z and RAR</b> archives are read inside; an archive that holds <b>all</b> the files of a game gets the game's name. Only what can match is read: a file whose size no item has is not even opened. What was read is kept while the file's size and date do not change; <b>Read everything again</b> ignores what was kept.</p>
+<h4>Checks</h4>
+<p>Each one can be <b>off</b>, <b>verify only</b> (counts and shows) or <b>fix</b> (goes into the plan; only <b>names</b> and <b>capitals</b> can be fixed): missing items, names, capitals, sizes, content and unneeded files (the names in the ignore list, like <code>*.nfo</code>, are not errors). Items nobody managed to copy (<b>no dump</b>) never count as missing. A file that matches an item marked <b>bad dump</b> is flagged. You can filter by <b>system</b> (part of the DAT's name) and by extension.</p>
+<h4>Result and plan</h4>
+<p>After <b>Scan</b>, the tabs show the <b>games</b> (complete, partial, absent; each opens down to its items), the <b>unknown</b>, the <b>repeated</b> (the same content in more than one place), the <b>plan</b> of renames and <b>other</b> (those that fit more than one game, those that could not be read, the ignored). <b>Stop</b> interrupts the reading and nothing is changed. The lists of games present and missing can be saved as text, with or without the description.</p>
+<p>The <b>plan</b> shows each rename before it happens. It only renames inside the folders chosen, or, if you choose a <b>destination</b>, copies or moves the identified files there (with the DAT's name, and in a folder named for the DAT if you like). Nothing is deleted. A name already used by another file, or by an equal copy, is left out and explained. Everything goes into the <b>History</b> and can be undone.</p>
+<p><b>Limitations</b>: only XML DATs; it does not yet rebuild sets (split, merged…), recompress, skip ROM headers or read CHD (the module's next stages); the names of files <i>inside</i> an archive are only checked, not changed; a file that serves several games with different names is not renamed (it shows under <b>other</b>). The window does not use the main window's file list.</p>`,
+  },
+  {
     id: "apply",
     title: "Renaming and undoing",
     html: `
@@ -1059,7 +1073,7 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 f
 <p>That is it: you know the essentials. The rest of the chapter explains every rule, every option and every command.</p>
 <h4>Tips for beginners</h4>
 <ul>
-  <li><b>Only three commands touch your files</b>: <code>apply</code>, <code>undo</code> and <code>duplicates --trash</code> (which sends to the Trash). All the others only read or change Renome's own settings. <code>preview</code> is always safe: use it freely until the list looks the way you want.</li>
+  <li><b>Only four commands touch your files</b>: <code>apply</code>, <code>undo</code>, <code>rom rename</code> and <code>duplicates --trash</code> (which sends to the Trash). All the others only read or change Renome's own settings. <code>preview</code> is always safe: use it freely until the list looks the way you want.</li>
   <li>Typed something wrong? The program says what, and nothing is renamed. See <b>When the command gives an error</b>, in the "renaming" part.</li>
   <li><code>renome-cli --help</code> lists the commands; <code>renome-cli COMMAND --help</code> (for example <code>renome-cli history --help</code>) lists the command's options; <code>renome-cli history show --help</code> those of the subcommand.</li>
   <li><kbd>Ctrl</kbd>+<kbd>C</kbd> stops whatever is running (see "Online searches" in the next part).</li>
@@ -1076,6 +1090,7 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 f
   <tr><td><code>keys</code></td><td>the services' keys and accounts, in the password store: <code>list</code>, <code>set</code>, <code>delete</code>, <code>test</code></td></tr>
   <tr><td><code>servers</code></td><td>media servers: <code>list</code>, <code>add</code>, <code>remove</code>, <code>libraries</code>, <code>pair</code>, <code>on</code>, <code>off</code>, <code>test</code></td></tr>
   <tr><td><code>duplicates FOLDERS</code></td><td>identical copies, the same song or work repeated, similar photos</td></tr>
+  <tr><td><code>rom scan|rename FOLDERS</code></td><td>ROMs and disc images: identifies by content with your DATs and renames</td></tr>
   <tr><td><code>update</code></td><td>looks for the new version (<code>check</code>) or installs it (<code>install</code>)</td></tr>
   <tr><td><code>manual [CHAPTER]</code></td><td>this manual, in the terminal</td></tr>
   <tr><td><code>cache</code></td><td>size (<code>size</code>) and cleaning (<code>clear</code>) of the stored answers</td></tr>
@@ -1327,6 +1342,19 @@ ${cmd("renome-cli duplicates . --identical", "2 files with an identical copy\n  
 <p>The groups are numbered, and the program does not choose for you (only <code>--repeated</code> marks the best with ★). To keep just one of each, send the others to the <b>Trash</b> with <code>--trash FILE…</code>, which takes the files to send and <b>searches nothing</b>. The program lists the files and asks first (<code>--yes</code> does not ask). This <b>cannot</b> be undone from the History, but the system's Trash keeps the files and you can restore them from there:</p>
 <p><code>renome-cli duplicates --trash "copy of photo2.jpg"</code></p>
 <p>They also take <code>--hidden</code> (includes hidden files) and <code>--no-recursive</code> (no subfolders).</p>
+<h4>rom: ROMs and disc images</h4>
+<p><code>renome-cli rom scan FOLDERS --dat DAT</code> scans the folders and tells what is complete, partial, absent or unknown, <b>changing nothing</b>; <code>renome-cli rom rename FOLDERS --dat DAT</code> gives the identified files the DAT's names: it shows the plan and asks first (<code>--yes</code> does not ask). It is the window's module (see <b>ROMs and disc images</b>).</p>
+<ul>
+  <li><code>--dat DAT</code> (required; may be repeated): a DAT file or a folder of DATs. <code>--system TEXT</code>: only the DATs whose name has the text.</li>
+  <li><code>--ignore GLOB</code>, <code>--ext EXT</code>: ignore names (<code>*</code> and <code>?</code> work) or keep only these extensions; may be repeated.</li>
+  <li><code>--check NAME=off|verify|fix</code>: each check (<code>missing</code>, <code>name</code>, <code>case</code>, <code>size</code>, <code>hash</code>, <code>unneeded</code>). In <code>rename</code>, names and capitals already fix.</li>
+  <li><code>--name TEMPLATE</code> and <code>--archive-name TEMPLATE</code>: the name of a loose file (default <code>{file}</code>) and of an archive with a whole game (default <code>{game}</code>); fields <code>{file} {item} {ext} {game} {description} {year} {maker} {parent} {system}</code>.</li>
+  <li><code>--fresh</code> reads everything again; <code>--threads N</code>; <code>--no-nodump</code>.</li>
+  <li><code>scan --list present|missing [--description]</code>: only the list of games, one per line; <code>scan --show complete,partial,absent</code>: which games to detail (default: partial).</li>
+  <li><code>rename --to FOLDER [--copy] [--by-dat]</code>: sends the identified files to the folder, copying or moving, with the DAT's name.</li>
+</ul>
+${cmd("renome-cli rom scan ~/roms --dat system.dat --show partial", "24 files scanned · 20 identified · 4 unknown · 18 complete games · 2 partial · 5 absent · 7 items missing")}
+<p>Only <code>rom rename</code> touches the files, and it goes into the History (<code>renome-cli undo</code> undoes it). Stopping with <kbd>Ctrl</kbd>+<kbd>C</kbd> leaves everything consistent.</p>
 <h4>update: the new version</h4>
 <ul>
   <li><code>renome-cli update check</code>: only looks, and says whether there is a new version and the address of its page. (<code>renome-cli update</code> alone only shows the help.)</li>

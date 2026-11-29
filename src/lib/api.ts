@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
-import type { RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
+import type { RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDat, RomOptions, RomReport, RomShow, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
 
@@ -99,6 +99,19 @@ export const api = {
   exportRows: (columns: string[], lang: string) => invoke<Cell[][]>("export_rows", { columns, lang }),
   /** The missing items as CSV: where, under what name, the rows. */
   exportMissing: () => invoke<{ dir: string | null; group: string | null; nameKey: string; rows: Cell[][] }>("export_missing"),
+  /** The DATs in these files and folders (the files that are not DATs, with the text key of why). */
+  romDats: (paths: string[]) =>
+    invoke<{ dats: { name: string; description: string; version: string; games: number }[]; errors: [string, string][] }>("rom_dats", { paths }),
+  /** Examines the folders against the DATs (`rom-progress` as it reads); null when stopped. */
+  romScan: (dats: string[], roots: string[], options: RomOptions, show: RomShow) =>
+    invoke<RomReport | null>("rom_scan", { dats, roots, options, show }),
+  /** The games of the last scan by verdict, at most `limit` of each DAT. */
+  romGames: (show: RomShow, limit: number) => invoke<RomDat[]>("rom_games", { show, limit }),
+  /** Does the plan's renames or sends, in the History. */
+  romApply: (operations: RomReport["operations"]) => invoke<ApplyReport>("rom_apply", { operations }),
+  /** Writes the list of the games present or missing; returns how many. */
+  romExport: (which: "present" | "missing", description: boolean, path: string) =>
+    invoke<number>("rom_export", { which, description, path }),
   /** Stops the searches under way; they keep what they found. */
   stopSearch: () => invoke<void>("stop_search"),
   /** Identical files, and songs that are the same music; null when a

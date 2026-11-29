@@ -1353,6 +1353,214 @@ const CLI: &[(&str, [&str; 3])] = &[
             "{n} archivo(s) con duda [quedó|quedaron] como [estaba|estaban] (use --choose ask o --pick).",
         ],
     ),
+    (
+        "cmdRom",
+        [
+            "ROMs e imagens de disco: identifica por tamanho e hash com os seus DATs, renomeia e relata",
+            "ROMs and disc images: identifies by size and hash with your DATs, renames and reports",
+            "ROMs e imágenes de disco: identifica por tamaño y hash con tus DAT, renombra e informa",
+        ],
+    ),
+    (
+        "cmdRomScan",
+        [
+            "Examina as pastas e conta o que está completo, parcial, ausente ou desconhecido (nada é alterado)",
+            "Scans the folders and tells what is complete, partial, absent or unknown (nothing is changed)",
+            "Examina las carpetas e informa lo completo, parcial, ausente o desconocido (no se cambia nada)",
+        ],
+    ),
+    (
+        "cmdRomRename",
+        [
+            "Dá aos arquivos identificados os nomes do DAT (mostra o plano e pergunta antes)",
+            "Gives the identified files the DAT's names (shows the plan and asks first)",
+            "Da a los archivos identificados los nombres del DAT (muestra el plan y pregunta antes)",
+        ],
+    ),
+    (
+        "argRomDat",
+        [
+            "Arquivo DAT (XML) ou pasta de DATs; pode repetir",
+            "DAT file (XML) or folder of DATs; may be repeated",
+            "Archivo DAT (XML) o carpeta de DAT; se puede repetir",
+        ],
+    ),
+    (
+        "argRomSystem",
+        [
+            "Só os DATs cujo nome tem este texto",
+            "Only the DATs whose name has this text",
+            "Solo los DAT cuyo nombre tiene este texto",
+        ],
+    ),
+    (
+        "argRomIgnore",
+        [
+            "Ignora arquivos com este nome (* e ? valem); pode repetir",
+            "Ignores files with this name (* and ? work); may be repeated",
+            "Ignora archivos con este nombre (* y ? valen); se puede repetir",
+        ],
+    ),
+    (
+        "argRomExt",
+        [
+            "Só arquivos com esta extensão; pode repetir",
+            "Only files with this extension; may be repeated",
+            "Solo archivos con esta extensión; se puede repetir",
+        ],
+    ),
+    (
+        "argRomCheck",
+        [
+            "Liga, desliga ou faz corrigir uma verificação: NOME=off|verify|fix (missing, name, case, size, hash, unneeded); pode repetir",
+            "Turns a check on, off or to fix: NAME=off|verify|fix (missing, name, case, size, hash, unneeded); may be repeated",
+            "Enciende, apaga o hace corregir una verificación: NOMBRE=off|verify|fix (missing, name, case, size, hash, unneeded); se puede repetir",
+        ],
+    ),
+    (
+        "argRomFresh",
+        [
+            "Lê tudo de novo, sem usar o que ficou guardado",
+            "Reads everything again, not using what was kept",
+            "Lee todo de nuevo, sin usar lo guardado",
+        ],
+    ),
+    (
+        "argRomThreads",
+        [
+            "Quantos arquivos ler ao mesmo tempo (0: pelos núcleos, até 4)",
+            "How many files to read at once (0: by the cores, up to 4)",
+            "Cuántos archivos leer a la vez (0: por los núcleos, hasta 4)",
+        ],
+    ),
+    (
+        "argRomNoNodump",
+        [
+            "Não lista os itens sem dump",
+            "Does not list the items without a dump",
+            "No lista los elementos sin dump",
+        ],
+    ),
+    (
+        "argRomList",
+        [
+            "Só a lista dos jogos: present (completos) ou missing (não completos), um por linha",
+            "Only the list of games: present (complete) or missing (not complete), one per line",
+            "Solo la lista de juegos: present (completos) o missing (no completos), uno por línea",
+        ],
+    ),
+    (
+        "argRomDescription",
+        [
+            "Com a descrição de cada jogo, nas listas",
+            "With each game's description, in the lists",
+            "Con la descripción de cada juego, en las listas",
+        ],
+    ),
+    (
+        "argRomShow",
+        [
+            "Quais jogos detalhar: complete, partial, absent (separados por vírgula; padrão: partial)",
+            "Which games to detail: complete, partial, absent (comma separated; default: partial)",
+            "Qué juegos detallar: complete, partial, absent (separados por coma; por defecto: partial)",
+        ],
+    ),
+    (
+        "argRomName",
+        [
+            "Nome de um arquivo solto, com campos entre chaves (padrão: {file})",
+            "Name of a loose file, with fields in braces (default: {file})",
+            "Nombre de un archivo suelto, con campos entre llaves (por defecto: {file})",
+        ],
+    ),
+    (
+        "argRomArchiveName",
+        [
+            "Nome de um compactado com um jogo inteiro (padrão: {game})",
+            "Name of an archive with a whole game (default: {game})",
+            "Nombre de un comprimido con un juego entero (por defecto: {game})",
+        ],
+    ),
+    (
+        "argRomTo",
+        [
+            "Manda os arquivos identificados para esta pasta, com o nome do DAT",
+            "Sends the identified files to this folder, with the DAT's name",
+            "Envía los archivos identificados a esta carpeta, con el nombre del DAT",
+        ],
+    ),
+    (
+        "argRomCopy",
+        [
+            "Com --to: copia em vez de mover",
+            "With --to: copies instead of moving",
+            "Con --to: copia en vez de mover",
+        ],
+    ),
+    (
+        "argRomByDat",
+        [
+            "Com --to: numa pasta com o nome do DAT",
+            "With --to: in a folder named for the DAT",
+            "Con --to: en una carpeta con el nombre del DAT",
+        ],
+    ),
+    (
+        "romNeedDat",
+        [
+            "Informe pelo menos um DAT com --dat",
+            "Give at least one DAT with --dat",
+            "Indica al menos un DAT con --dat",
+        ],
+    ),
+    (
+        "romBadCheck",
+        [
+            "Verificação inválida: {name} (use NOME=off|verify|fix)",
+            "Invalid check: {name} (use NAME=off|verify|fix)",
+            "Verificación no válida: {name} (usa NOMBRE=off|verify|fix)",
+        ],
+    ),
+    (
+        "romNoDatLoaded",
+        [
+            "Nenhum DAT pôde ser lido",
+            "No DAT could be read",
+            "No se pudo leer ningún DAT",
+        ],
+    ),
+    (
+        "romLeftHeading",
+        [
+            "Não serão renomeados:",
+            "Will not be renamed:",
+            "No se renombrarán:",
+        ],
+    ),
+    (
+        "romSection",
+        [
+            "── {name} ({n}) ──",
+            "── {name} ({n}) ──",
+            "── {name} ({n}) ──",
+        ],
+    ),
+    (
+        "romAsk",
+        [
+            "Aplicar {n} renomeação(ões)?",
+            "Apply {n} rename(s)?",
+            "¿Aplicar {n} renombrado(s)?",
+        ],
+    ),
+    (
+        "romBadShow",
+        [
+            "Valor inválido em --show: {name} (use complete, partial, absent ou all)",
+            "Invalid value in --show: {name} (use complete, partial, absent or all)",
+            "Valor no válido en --show: {name} (usa complete, partial, absent o all)",
+        ],
+    ),
 ];
 
 /// A text by its key: the command line's own, else the page's, in the

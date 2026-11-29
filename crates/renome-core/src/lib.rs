@@ -63,6 +63,7 @@ pub mod plan;
 pub mod playlists;
 pub mod readers;
 pub mod repeated;
+pub mod rom;
 pub mod rules;
 pub mod scan;
 pub mod similar;

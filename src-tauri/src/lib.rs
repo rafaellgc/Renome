@@ -22,6 +22,7 @@ mod files;
 mod find;
 mod lookups;
 mod rename;
+mod rom;
 mod rules;
 mod settings;
 mod update;
@@ -29,6 +30,7 @@ use files::*;
 use find::*;
 use lookups::*;
 use rename::*;
+use rom::*;
 use rules::*;
 use settings::*;
 
@@ -60,6 +62,8 @@ struct AppState {
     session: Mutex<Session>,
     history: History,
     hashes: Mutex<HashCache>,
+    /// The last ROM scan's report, for the lists written from it.
+    rom_report: Mutex<Option<renome_core::rom::Report>>,
     /// Fingerprints of the catalogues' covers, by address (`None`: could
     /// not be read).
     covers: renome_services::covers::Covers,
@@ -305,6 +309,7 @@ fn app_state(session: Session, history_dir: PathBuf) -> AppState {
         session: Mutex::new(session),
         history: History::new(history_dir),
         hashes: Mutex::default(),
+        rom_report: Mutex::default(),
         covers: renome_services::covers::Covers::default(),
         pictures: Mutex::new(renome_core::similar::PictureCache::in_file(
             cache_root().join("pictures"),
@@ -344,6 +349,11 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         add_paths,
         remove_files,
         stop_search,
+        rom_dats,
+        rom_scan,
+        rom_apply,
+        rom_export,
+        rom_games,
         find_similar,
         picture_cards,
         picture_picks,

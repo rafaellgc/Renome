@@ -110,7 +110,7 @@ pub(crate) struct Applied {
 }
 
 impl Applied {
-    fn new(report: ApplyReport, said: Vec<renome_services::flow::after::Line>) -> Self {
+    pub(crate) fn new(report: ApplyReport, said: Vec<renome_services::flow::after::Line>) -> Self {
         let failed = report
             .errors
             .iter()

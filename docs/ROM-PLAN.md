@@ -1,8 +1,9 @@
 # Plano do módulo de ROMs e discos
 
-Estado (2026-11-29, revisado com um segundo material de referência): **só
-plano**. Nenhum código foi escrito e nada aqui está prometido para uma versão. Antes de qualquer fase vem uma especificação em
-`SPEC.md` para o usuário aprovar, como foi feito com a linha de comando.
+Estado (2026-11-29): **fase 1 implementada** (módulo `renome_core::rom`, janela
+e `renome-cli rom scan|rename`; especificação em `SPEC.md` §2.7 e §8.5; as
+decisões tomadas estão na §13). As fases 2 a 5 continuam só como plano.
+Nada aqui está prometido para uma versão.
 
 Regra de todas as fases, a mesma do restante do projeto: a lógica mora em
 `renome-core` / `renome-services`; a janela e o `renome-cli` só chamam. Nada
@@ -542,3 +543,45 @@ acima. Este plano será revisado depois dessa leitura.
 4. Verificar os formatos da §3 em fontes oficiais; escolher dependências (§7).
 5. Fase 1, com a primeira entrega testável no AppImage.
 6. Cada fase seguinte só depois de o usuário testar a anterior.
+
+## 13. Fase 1: o que foi feito e as decisões tomadas
+
+**Feito** (`crates/renome-core/src/rom/`): leitor de DAT em XML (`dat.rs`),
+leitura e hash de arquivos soltos e de zip, 7z e RAR, em paralelo, com
+cache em disco, progresso e Parar (`hash.rs`), e o casamento, o relatório
+e o plano de renomeações (`scan.rs`). A janela (`RomDialog.svelte`) e o CLI
+(`rom scan`, `rom rename`) só chamam esse módulo. O plano sai como
+`Operation`s de `apply.rs`: Histórico e desfazer são os de sempre.
+Verificado com uma pasta sintética de 10 mil arquivos, renomeada, desfeita
+e renomeada de novo com o mesmo resultado (`tests/rom.rs`), arquivos 7z e
+RAR de teste e a bateria de robustez.
+
+**Decisões** (para revisão; todas seguem a sugestão do plano ou a opção mais
+conservadora):
+
+| Questão | Decisão na fase 1 |
+|---|---|
+| Q5 cache | Por caminho, tamanho e data de modificação, em `roms/hashes.json` na pasta de cache; sem inode. "Ler tudo de novo" ignora o guardado. |
+| Q6 DAT em texto | Só XML nesta fase. |
+| Q9 nomes | "ROM" e "DAT" ficam como na comunidade, com explicação curta no manual. |
+| Q10 uma regra ou tela | Janela própria (como a comparação de imagens) e subcomando próprio no CLI; não é uma regra do pipeline. A lista da janela principal não é usada. |
+| Q16 sistema | O nome do DAT (cabeçalho, ou o do arquivo quando falta); o filtro "sistema" é um texto contido nesse nome. |
+| Q17 verificações | Todas ficam na interface, cada uma desligada, só verificar ou corrigir; só nomes e maiúsculas têm correção. |
+| Varredura rápida | O cache de hash faz o papel: só se relê o que mudou (tamanho ou data). Os conjuntos com problema não são guardados à parte. |
+| Itens sem dump | Nunca contam como faltantes; aparecem numa categoria própria, que dá para ocultar. (O plano falava em "mostrar só os faltantes entre eles": como não têm hash, nenhum pode ser achado.) |
+| "Nome certo, lugar errado" | Só existe com destino: arquivo com o nome certo que não está no destino é listado como fora do lugar. |
+| Desnecessários | Lista de nomes (com `*` e `?`) e de extensões que ficam fora e são contados; nunca são apagados nem erro. |
+| Cópias idênticas | Só a primeira recebe o nome; as outras são listadas como repetidas e ficam como estão. |
+| Nome de compactado | Só quando ele guarda todos os itens de um jogo e nada que os DATs não conheçam; entre clones, o que tem menos arquivos é o jogo. Os nomes **dentro** do compactado só são verificados (reescrever zip é a fase 4). |
+| Arquivo em vários jogos | Se nenhum nome decide, não é renomeado e aparece como ambíguo. |
+| Pastas ocultas | Não são percorridas. Links simbólicos não são seguidos. |
+| Threads | Até 4 arquivos lidos ao mesmo tempo (`--threads` muda); ainda sem escolha por tipo de mídia. |
+| DAT grande | `roxmltree` (carrega a árvore) com limite de 700 MB; o leitor em fluxo e o índice em disco ficam para quando houver medida. |
+| Dependências | `crc32fast` (já na árvore), `sha1` e `md-5` (RustCrypto, MIT/Apache). |
+
+**Ficou para as próximas fases**: cabeçalhos de ROM, CHD, escrever zip e
+7z, reconstrução e modos de conjunto, DAT de faltantes e de pasta,
+atualização de DATs, perfis e lote. **A conferir ainda**: as convenções de
+cada projeto de preservação (nenhuma é codificada: o nome vem do DAT), o
+significado de campos raros do DAT (`release`, `biosset`, `device_ref`) e o
+comportamento com DATs gigantes de arcade.

@@ -6,6 +6,17 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- ROMs and disc images (new, phase 1 of `docs/ROM-PLAN.md`): a window (the
+  disc button) and `renome-cli rom scan|rename` identify files by size and
+  hash (CRC-32, MD5, SHA-1) against DAT files you bring (XML, Logiqx
+  form), also inside zip, 7z and RAR archives, and report what is
+  complete, partial, absent, unknown or repeated, with checks that can be
+  turned on, off or to fix one by one. Names and capitals can be put
+  right (an archive with a whole game takes the game's name); the plan is
+  shown first, goes into the History and can be undone, and the files can
+  be copied or moved to a folder instead. Nothing is deleted. What was
+  read is kept between runs. Rebuilding sets, recompressing, headers and
+  CHD come in later phases. No DAT or game data is included.
 - Book conversion: three more targets. KEPUB (`.kepub.epub`: the EPUB with
   its text cut into the sentences Kobo's reader counts reading time and
   marks words by), Markdown (headings, emphasis, lists, tables, links,

@@ -2278,6 +2278,83 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   `.nfo` and images, the subtitles fixed and taken out of videos, the
   subtitles downloaded.
 
+### 2.7 ROMs and disc images (`rom`)
+
+Identifies files by **content** against DAT files the user brings, names
+them as the DAT does and reports what is complete, partial, absent or
+unknown. The program ships no DAT and no game data: every name comes from
+the user's DATs at run time. Examples here and in the manual use made-up
+names. Phase 1 of `docs/ROM-PLAN.md`; the same code (`renome_core::rom`)
+serves the window and `renome-cli rom` (8.5).
+
+- **DATs**: XML in the Logiqx form (`datafile`, `header`, `game` /
+  `machine` / `resource`, `rom` / `disk` / `sample` with `size`, `crc`,
+  `md5`, `sha1`, `status`, `merge`, `bios`; `cloneof`, `romof`). A folder
+  of DATs is every `.dat` and `.xml` in it, with its subfolders. A file
+  that is not XML is `datBroken`, XML of another kind `datNotDat`, a DAT
+  over 700 MB `datTooBig`; the others are read. A file of the DAT with no
+  hash (and not marked as without dump) is left out of it.
+- **Which files**: the folders given, with their subfolders (hidden files
+  and folders are not entered). Names matching the ignore list (`*`, `?`,
+  case does not matter) and, when given, extensions outside the list are
+  left out and counted as ignored.
+- **Reading**: a file whose size no item of the DATs has is not opened.
+  CRC-32 is always worked out; MD5 and SHA-1 only when the DAT has items
+  with no CRC, or when two candidates differ only in them (then those
+  files are read again). zip: the size and CRC come from the header (no
+  unpacking); 7z and RAR: the content is read. Several files are read at
+  once (up to 4, or `--threads`), with progress by bytes and Stop. What
+  was read is kept in the cache folder (`roms/hashes.json`) while a file's
+  size and modification time are the same; `--fresh` / "Read everything
+  again" ignores it. A renaming done by the module moves what was kept to the
+  new names, so the next scan does not read everything again. A file or
+  archive that cannot be read is listed apart.
+- **Matching**: size and CRC (or SHA-1, MD5 when the item has no CRC),
+  confirmed by the other hashes when both sides have them. The name never
+  matches; it only gives a hint to an unknown file named as an item: of
+  another size (`size` check) or of its size with other content (`hash`
+  check).
+- **Per game** (`DatReport`): *complete* (every item that can be found,
+  found), *partial*, *absent*, or *nothing to find* (all without dump).
+  Items without dump never count as missing (listed, or hidden with
+  `show_nodump` off); a found file that matches a bad dump is counted and
+  flagged; per item: right name, other name, capitals only, bad dump,
+  missing, no dump.
+- **Checks**: `missing`, `name`, `case`, `size`, `hash`, `unneeded`, each
+  *off*, *verify* (default: tells) or *fix* (tells, and goes into the
+  plan). Only `name` and `case` have a fix; `rom rename` and the window's
+  default turn them to *fix*.
+- **Names**: a loose file takes the item's name (`{file}`); an archive
+  that holds every item of a game, and nothing the DATs do not know, takes
+  the game's name (`{game}`) and keeps its extension. Fields: `{file}`,
+  `{item}`, `{ext}`, `{game}`, `{description}`, `{year}`, `{maker}`,
+  `{parent}`, `{system}` (the DAT's name); an unknown field is
+  `romTemplateField`. Characters a file name cannot have are replaced by
+  `_`. Of several clones that hold the same files, the one with the fewest
+  files is the game; a file that fits several games with different names
+  is not renamed (listed as ambiguous).
+- **Plan**: the renames come out as ordinary operations (SPEC §4: History,
+  undo, two-phase renaming). A name another file already has on the disk,
+  or that an earlier operation takes, is left out with the reason (`exists`
+  / `repeated`); of identical copies only the first is named. With a
+  **destination** (copy or move; optionally in a folder named for the DAT)
+  every identified file goes there with its right name, and files already
+  named right but elsewhere are listed as misplaced. Nothing is ever
+  deleted.
+- **Report**: totals; the games by verdict; unknown files (with hints);
+  groups of the same content in several places; ambiguous; unreadable;
+  ignored; the plan and what was left out. Lists of complete and of
+  not-complete games, one per line (with the description when asked).
+  *Fast scan* is the cache: only changed files are read again.
+- **Window**: a button in the top bar opens the dialog (DATs, folders,
+  checks, filters, names, destination, Scan / Stop, tabs Games, Unknown,
+  Repeated, Plan, Other). Its choices and last report are kept while the
+  program is open; the main list is not used. The plan's button renames,
+  copies or moves (a confirmation for a move) and scans again.
+- **Not in this phase**: rebuilding sets (split / merged / non-merged),
+  recompressing, canonical zip, ROM headers, CHD, profiles, batch,
+  quarantine, DATs in text form, DAT creation and update (phases 2 to 5).
+
 ## 3. Preview
 
 - Table: original name → new name, with a status per row:
@@ -3043,6 +3120,16 @@ English in every language; messages, help and descriptions follow
   repeated songs and works), best marked; `--trash PATH…` sends chosen
   files to the Trash after a confirmation (not undoable, as in the
   window).
+- `rom scan PATHS… --dat DAT…` / `rom rename PATHS… --dat DAT…` (2.7):
+  `scan` reports without changing anything (`--list present|missing
+  [--description]`, `--show complete,partial,absent`, `--json`); `rename`
+  shows the plan and asks (`-y/--yes` skips it; required when stdin is
+  not a terminal), then renames, recorded in the History; `--to DIR
+  [--copy] [--by-dat]` sends the identified files. Shared options:
+  `--system`, `--ignore GLOB`, `--ext EXT`, `--check NAME=off|verify|fix`,
+  `--name`, `--archive-name`, `--fresh`, `--threads N`, `--no-nodump`.
+  Exit 3 on a usage error (no DAT, a file that is not a DAT, a bad
+  option), 130 when stopped (what was renamed stays and can be undone).
 - `cache [size|clear]`.
 - `update [check|install]`: as the footer button (installs itself in the
   AppImage, Windows and macOS; points to the page for `.deb`/`.rpm`; the

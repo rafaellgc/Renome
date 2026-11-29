@@ -880,3 +880,92 @@ export interface ComicState {
   /** What was read of the file, for the review's header. */
   read?: string;
 }
+
+// ROMs and disc images (Rust's `renome_core::rom`).
+export type RomMode = "off" | "verify" | "fix";
+export interface RomChecks {
+  missing: RomMode;
+  name: RomMode;
+  case: RomMode;
+  size: RomMode;
+  hash: RomMode;
+  unneeded: RomMode;
+}
+export interface RomOptions {
+  checks: RomChecks;
+  system: string;
+  ignore: string[];
+  extensions: string[];
+  threads: number;
+  fresh: boolean;
+  showNodump: boolean;
+  looseName: string;
+  archiveName: string;
+  dest: { dir: string; copy: boolean; byDat: boolean } | null;
+}
+export interface RomPlace {
+  path: string;
+  inner: string | null;
+}
+export type RomState = "ok" | "wrongName" | "caseOnly" | "badDump" | "missing" | "noDump";
+export type RomVerdict = "complete" | "partial" | "absent" | "empty";
+export interface RomItem {
+  name: string;
+  status: string;
+  state: RomState;
+  found: RomPlace[];
+}
+export interface RomEntry {
+  name: string;
+  description: string;
+  verdict: RomVerdict;
+  items: RomItem[];
+}
+export interface RomDat {
+  name: string;
+  description: string;
+  version: string;
+  entries: RomEntry[];
+}
+export interface RomUnknown {
+  place: RomPlace;
+  size: number;
+  hint: "none" | "otherSize" | "otherContent";
+  named: string | null;
+}
+export interface RomTotals {
+  files: number;
+  bytes: number;
+  identified: number;
+  unknown: number;
+  repeated: number;
+  unreadable: number;
+  ignored: number;
+  games: number;
+  complete: number;
+  partial: number;
+  absent: number;
+  empty: number;
+  missing: number;
+  nodump: number;
+  badDumps: number;
+  renames: number;
+  notRenamed: number;
+}
+export interface RomReport {
+  dats: RomDat[];
+  unknown: RomUnknown[];
+  repeated: RomPlace[][];
+  misplaced: RomPlace[];
+  ambiguous: RomPlace[];
+  ignored: string[];
+  unreadable: string[];
+  operations: { from: string; to: string; copy?: boolean; within?: string | null }[];
+  left: { from: string; to: string; why: string }[];
+  totals: RomTotals;
+}
+export interface RomShow {
+  complete: boolean;
+  partial: boolean;
+  absent: boolean;
+}

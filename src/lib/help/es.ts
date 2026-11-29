@@ -927,6 +927,20 @@ ${ex("Película.es.ass", "Película.es.srt")}
 <p><b>Limitaciones:</b> mandar a la Papelera no queda en el Historial: para recuperar un archivo, usa la Papelera del sistema (en macOS, arrástralo de la Papelera a una carpeta: el <b>Devolver</b> del Finder no aparece para él). Los archivos que no son imágenes (copias idénticas de vídeos, canciones) aparecen sin imagen, solo con sus datos. En un disco sin Papelera (algunos pendrives y discos de red), el archivo se queda donde está y el programa avisa.</p>`,
   },
   {
+    id: "roms",
+    title: "ROMs e imágenes de disco",
+    html: `
+<p>El botón del disco, en la barra de arriba, abre una ventana para <b>identificar ROM e imágenes de disco por su contenido</b> y dar a cada archivo el nombre que le da su proyecto de preservación. Funciona con <b>DAT</b>: archivos .dat o .xml (formato Logiqx) que listan los juegos de un sistema con el tamaño y los códigos (CRC32, MD5 y SHA-1) de cada archivo. Renome <b>no trae DAT ni juegos</b>: usted descarga los DAT del proyecto que usa y señala las carpetas con sus archivos. Sirve para organizar archivos que ya tiene.</p>
+<h4>Cómo identifica</h4>
+<p>Solo el <b>contenido</b> identifica: el tamaño y los códigos del archivo se comparan con los del DAT. El nombre del archivo nunca decide (solo da la pista de que un archivo desconocido se llama como un elemento pero tiene otro tamaño u otro contenido). Los archivos dentro de <b>zip, 7z y RAR</b> se leen por dentro; un comprimido que tiene <b>todos</b> los archivos de un juego recibe el nombre del juego. Solo se lee lo que puede coincidir: un archivo cuyo tamaño no tiene ningún elemento ni se abre. Lo ya leído se guarda mientras el tamaño y la fecha del archivo no cambien; <b>Leer todo de nuevo</b> ignora lo guardado.</p>
+<h4>Verificaciones</h4>
+<p>Cada una puede estar <b>apagada</b>, <b>solo verificar</b> (cuenta y muestra) o <b>corregir</b> (entra en el plan; solo <b>nombres</b> y <b>mayúsculas y minúsculas</b> se corrigen): elementos que faltan, nombres, mayúsculas, tamaños, contenido y archivos innecesarios (los nombres de la lista de ignorados, como <code>*.nfo</code>, no cuentan como error). Los elementos que nadie logró copiar (<b>sin dump</b>) nunca cuentan como faltantes. Un archivo que coincide con un elemento marcado como <b>dump malo</b> se avisa. Se puede filtrar por <b>sistema</b> (parte del nombre del DAT) y por extensión.</p>
+<h4>Resultado y plan</h4>
+<p>Después de <b>Examinar</b>, las pestañas muestran los <b>juegos</b> (completos, parciales, ausentes; cada uno se abre hasta sus elementos), los <b>desconocidos</b>, los <b>repetidos</b> (el mismo contenido en más de un lugar), el <b>plan</b> de renombrados y <b>otros</b> (los que caben en más de un juego, los que no se pudieron leer, los ignorados). El botón <b>Detener</b> interrumpe la lectura y no se cambia nada. Las listas de juegos presentes y faltantes se pueden guardar como texto, con o sin descripción.</p>
+<p>El <b>plan</b> muestra cada renombrado antes de que ocurra. Solo renombra dentro de las carpetas elegidas o, si elige un <b>destino</b>, copia o mueve allí los archivos identificados (con el nombre del DAT, y en una carpeta con el nombre del DAT, si quiere). No se borra nada. Un nombre ya usado por otro archivo, o por una copia igual, queda fuera y se explica. Todo va al <b>Historial</b> y se puede deshacer.</p>
+<p><b>Limitaciones</b>: solo DAT en XML; todavía no reconstruye conjuntos (dividido, fusionado…), no recomprime, no ignora cabeceras de ROM ni lee CHD (las próximas etapas del módulo); los nombres de archivos <i>dentro</i> de un comprimido solo se verifican, no se cambian; un mismo archivo que sirve a varios juegos con nombres distintos no se renombra (aparece en <b>otros</b>). La ventana no usa la lista de archivos de la ventana principal.</p>`,
+  },
+  {
     id: "apply",
     title: "Renombrar y deshacer",
     html: `
@@ -1059,7 +1073,7 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 a
 <p>Listo: ya sabe lo esencial. El resto del capítulo explica cada regla, cada opción y cada comando.</p>
 <h4>Consejos para quien empieza</h4>
 <ul>
-  <li><b>Solo tres comandos tocan sus archivos</b>: <code>apply</code>, <code>undo</code> y <code>duplicates --trash</code> (que envía a la Papelera). Todos los demás solo leen o cambian los ajustes de Renome. <code>preview</code> siempre es seguro: úselo sin miedo hasta que la lista quede como usted quiere.</li>
+  <li><b>Solo cuatro comandos tocan sus archivos</b>: <code>apply</code>, <code>undo</code>, <code>rom rename</code> y <code>duplicates --trash</code> (que envía a la Papelera). Todos los demás solo leen o cambian los ajustes de Renome. <code>preview</code> siempre es seguro: úselo sin miedo hasta que la lista quede como usted quiere.</li>
   <li>¿Escribió algo mal? El programa dice qué, y no se renombra nada. Vea <b>Cuando el comando da error</b>, en la parte "renombrar".</li>
   <li><code>renome-cli --help</code> lista los comandos; <code>renome-cli COMANDO --help</code> (por ejemplo <code>renome-cli history --help</code>) lista las opciones del comando; <code>renome-cli history show --help</code> las del subcomando.</li>
   <li><kbd>Ctrl</kbd>+<kbd>C</kbd> detiene lo que esté corriendo (vea "Búsquedas en línea" en la próxima parte).</li>
@@ -1076,6 +1090,7 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 a
   <tr><td><code>keys</code></td><td>claves y cuentas de los servicios, en el almacén de contraseñas: <code>list</code>, <code>set</code>, <code>delete</code>, <code>test</code></td></tr>
   <tr><td><code>servers</code></td><td>servidores de medios: <code>list</code>, <code>add</code>, <code>remove</code>, <code>libraries</code>, <code>pair</code>, <code>on</code>, <code>off</code>, <code>test</code></td></tr>
   <tr><td><code>duplicates CARPETAS</code></td><td>copias idénticas, la misma canción u obra repetida, fotos parecidas</td></tr>
+  <tr><td><code>rom scan|rename CARPETAS</code></td><td>ROMs e imágenes de disco: identifica por contenido con sus DAT y renombra</td></tr>
   <tr><td><code>update</code></td><td>busca la versión nueva (<code>check</code>) o la instala (<code>install</code>)</td></tr>
   <tr><td><code>manual [CAPÍTULO]</code></td><td>este manual, en la terminal</td></tr>
   <tr><td><code>cache</code></td><td>tamaño (<code>size</code>) y limpieza (<code>clear</code>) de las respuestas guardadas</td></tr>
@@ -1327,6 +1342,19 @@ ${cmd("renome-cli duplicates . --identical", "2 archivos con copia idéntica\n  
 <p>Los grupos vienen numerados, y el programa no elige por usted (solo <code>--repeated</code> marca la mejor con ★). Para quedarse con uno de cada, envíe los otros a la <b>Papelera</b> con <code>--trash ARCHIVO…</code>, que recibe los archivos que enviar y <b>no busca nada</b>. El programa lista los archivos y pregunta antes (<code>--yes</code> no pregunta). Esto <b>no</b> se puede deshacer desde el Historial, pero la Papelera del sistema guarda los archivos y se pueden restaurar desde allí:</p>
 <p><code>renome-cli duplicates --trash "copia de foto2.jpg"</code></p>
 <p>También aceptan <code>--hidden</code> (incluye archivos ocultos) y <code>--no-recursive</code> (sin subcarpetas).</p>
+<h4>rom: ROMs e imágenes de disco</h4>
+<p><code>renome-cli rom scan CARPETAS --dat DAT</code> examina las carpetas e informa lo completo, parcial, ausente o desconocido, <b>sin cambiar nada</b>; <code>renome-cli rom rename CARPETAS --dat DAT</code> da a los archivos identificados los nombres del DAT: muestra el plan y pregunta antes (<code>--yes</code> no pregunta). Es el mismo módulo de la ventana (vea <b>ROMs e imágenes de disco</b>).</p>
+<ul>
+  <li><code>--dat DAT</code> (obligatorio; se puede repetir): un archivo DAT o una carpeta de DAT. <code>--system TEXTO</code>: solo los DAT cuyo nombre tiene el texto.</li>
+  <li><code>--ignore GLOB</code>, <code>--ext EXT</code>: ignora nombres (<code>*</code> y <code>?</code> valen) o deja solo estas extensiones; se pueden repetir.</li>
+  <li><code>--check NOMBRE=off|verify|fix</code>: cada verificación (<code>missing</code>, <code>name</code>, <code>case</code>, <code>size</code>, <code>hash</code>, <code>unneeded</code>). En <code>rename</code>, nombres y mayúsculas ya corrigen.</li>
+  <li><code>--name MODELO</code> y <code>--archive-name MODELO</code>: el nombre de un archivo suelto (por defecto <code>{file}</code>) y el de un comprimido con un juego entero (por defecto <code>{game}</code>); campos <code>{file} {item} {ext} {game} {description} {year} {maker} {parent} {system}</code>.</li>
+  <li><code>--fresh</code> lee todo de nuevo; <code>--threads N</code>; <code>--no-nodump</code>.</li>
+  <li><code>scan --list present|missing [--description]</code>: solo la lista de juegos, uno por línea; <code>scan --show complete,partial,absent</code>: qué juegos detallar (por defecto: parciales).</li>
+  <li><code>rename --to CARPETA [--copy] [--by-dat]</code>: envía los identificados a la carpeta, copiando o moviendo, con el nombre del DAT.</li>
+</ul>
+${cmd("renome-cli rom scan ~/roms --dat sistema.dat --show partial", "24 archivos examinados · 20 identificados · 4 desconocidos · 18 juegos completos · 2 parciales · 5 ausentes · 7 elementos que faltan")}
+<p>Solo <code>rom rename</code> toca los archivos, y va al Historial (<code>renome-cli undo</code> lo deshace). Detener con <kbd>Ctrl</kbd>+<kbd>C</kbd> deja todo consistente.</p>
 <h4>update: la versión nueva</h4>
 <ul>
   <li><code>renome-cli update check</code>: solo busca, y dice si hay versión nueva y la dirección de su página. (<code>renome-cli update</code> a secas solo muestra la ayuda.)</li>

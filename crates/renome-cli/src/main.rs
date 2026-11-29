@@ -8,6 +8,7 @@ mod manage;
 mod manual;
 mod missing;
 mod out;
+mod rom;
 mod rulespec;
 mod run;
 mod servers;
@@ -87,6 +88,7 @@ fn main() -> ExitCode {
         Some(("manual", m)) => manual::command(m),
         Some(("update", m)) => update::command(m),
         Some(("duplicates", m)) => duplicates::command(m, settings.as_ref()),
+        Some(("rom", m)) => rom::command(m),
         Some(("servers", m)) => tokio::runtime::Runtime::new()
             .map_err(|e| e.to_string())
             .and_then(|rt| servers::command(m, &rt)),

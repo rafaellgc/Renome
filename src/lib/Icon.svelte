@@ -12,6 +12,7 @@
 <script lang="ts" module>
   const PATHS = {
     x: ["M18 6 6 18", "m6 6 12 12"],
+    disc: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z", "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"],
     check: ["M20 6 9 17l-5-5"],
     plus: ["M5 12h14", "M12 5v14"],
     "chevron-down": ["m6 9 6 6 6-6"],

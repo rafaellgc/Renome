@@ -31,6 +31,7 @@
   import type { Ghost } from "$lib/missing";
   import MovieReview from "$lib/MovieReview.svelte";
   import Options from "$lib/Options.svelte";
+  import RomDialog from "$lib/RomDialog.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -65,6 +66,7 @@
   let dragging = $state(false);
   let history = $state<HistoryEntry[] | null>(null);
   let showOptions = $state(false);
+  let showRom = $state(false);
   let help = $state<"manual" | "about" | "licenses" | null>(null);
   /** Identical copies of each file in the list. */
   let copies = $state<Record<string, Copies>>({});
@@ -1029,6 +1031,7 @@
       addMenu = ruleMenu = sendMenu = false;
       history = null;
       showOptions = false;
+      showRom = false;
       help = null;
       movies.review = null;
       tv.review = null;
@@ -1049,7 +1052,7 @@
       help ??= "manual";
       return;
     }
-    if (history || showOptions || help || movies.review || tv.review || music.review || books.review || comics.review || comics.pick || tv.pick || compare || subs.review || comics.edit || photos.edit || books.edit || music.edit || busy || working) return;
+    if (history || showOptions || showRom || help || movies.review || tv.review || music.review || books.review || comics.review || comics.pick || tv.pick || compare || subs.review || comics.edit || photos.edit || books.edit || music.edit || busy || working) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     // These work even while typing in a rule.
@@ -1232,6 +1235,7 @@
     <div class="spacer"></div>
     <div class="group menu-host">
       <button class="icon" title={t("history")} aria-label={t("history")} onclick={openHistory}><Icon name="history" size={18} /></button>
+      <button class="icon" title={t("romButton")} aria-label={t("romButton")} onclick={() => (showRom = true)}><Icon name="disc" size={18} /></button>
       <button class="send with-icon" class:on={!!sendTo} title={sendTo ? sendTo.dir : t("sendHint")} disabled={!!working} aria-haspopup="menu" aria-expanded={sendMenu} onclick={() => (sendMenu = !sendMenu)}>
         <span class="send-label">{sendTo ? t(sendTo.copy ? "sendCopyShort" : "sendMoveShort", { dir: basename(sendTo.dir) }) : t("sendHere")}</span><Icon name="chevron-down" size={14} />
       </button>
@@ -1687,6 +1691,10 @@
 
 {#if help}
   <Help bind:tab={help} onclose={() => (help = null)} />
+{/if}
+
+{#if showRom}
+  <RomDialog onclose={() => (showRom = false)} />
 {/if}
 
 {#if showOptions}

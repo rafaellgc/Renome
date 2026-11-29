@@ -4677,6 +4677,7 @@ dependencies = [
  "base64 0.22.1",
  "chardetng",
  "chrono",
+ "crc32fast",
  "criterion",
  "encoding_rs",
  "fax 0.3.0",
@@ -4691,6 +4692,7 @@ dependencies = [
  "libc",
  "lofty",
  "lopdf",
+ "md-5",
  "png",
  "regex",
  "renome-archive",
@@ -4700,6 +4702,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sevenz-rust2",
+ "sha1",
  "symphonia",
  "tar",
  "tempfile",
@@ -5394,6 +5397,17 @@ dependencies = [
  "js-sys",
  "lzma-rust2",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "digest 0.11.3",
 ]
 
 [[package]]

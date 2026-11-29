@@ -120,6 +120,12 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
     v.push(("a.fbz".into(), zip_of(&[("a.fb2", fb2.as_bytes())])));
     v.push(("a.htmlz".into(), zip_of(&[("index.html", html.as_bytes())])));
     v.push(("a.pdf".into(), pdf.to_vec()));
+    let rom_dat = r#"<?xml version="1.0"?><!DOCTYPE datafile PUBLIC "-//x//DTD//EN" "x.dtd"><datafile><header><name>T</name></header><game name="g" cloneof="p"><description>d</description><rom name="a.bin" size="3" crc="352441c2" md5="900150983cd24fb0d6963f7d28e17f72" sha1="a9993e364706816aba3e25717850c26c9cd0d89d"/><rom name="b" status="nodump"/></game></datafile>"#;
+    v.push(("a.dat".into(), rom_dat.as_bytes().to_vec()));
+    v.push((
+        "a.zip".into(),
+        zip_of(&[("one.bin", b"abc"), ("dir/two.bin", b"abcdef")]),
+    ));
     v
 }
 
@@ -250,6 +256,18 @@ fn read_all(path: &Path, ext: &str, bytes: &[u8], failures: &mut Vec<String>, la
         let found = scan(&[dir], &ScanOptions::default(), &HashSet::new());
         let refs: Vec<_> = found.files.iter().collect();
         renome_core::photos::read_all(&refs, &|_, _| {});
+    });
+    run("rom::dat::parse", &mut || {
+        let _ = renome_core::rom::dat::parse(&String::from_utf8_lossy(bytes));
+    });
+    run("rom::hash::examine", &mut || {
+        // Whatever the file is called, each archive reader gets it.
+        let d = tempfile::tempdir().unwrap();
+        for name in ["x.zip", "x.7z", "x.rar", "x.bin"] {
+            let p = d.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            let _ = renome_core::rom::hash::examine(&p, &|_| true, true, &|_| true);
+        }
     });
     for s in [
         Source::Epub,
