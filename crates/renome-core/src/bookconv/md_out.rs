@@ -21,7 +21,7 @@ pub fn assets_dir(path: &Path) -> PathBuf {
     path.with_extension("assets")
 }
 
-/// Takes away what [`write`] made (the files, then the folder when empty).
+/// Takes away what [`write()`] made (the files, then the folder when empty).
 pub fn remove(made: &[PathBuf]) {
     for p in made {
         if p.is_dir() {
