@@ -610,6 +610,30 @@ fn rom() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("empty-quarantine")
+                .about(t("cmdRomQuarantine", &[]))
+                .arg(
+                    Arg::new("dir")
+                        .help(t("argRomQuarantineDir", &[]))
+                        .required(true)
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("older-than")
+                        .long("older-than")
+                        .help(t("argRomOlderThan", &[]))
+                        .value_name("DAYS")
+                        .value_parser(clap::value_parser!(u64)),
+                )
+                .arg(
+                    Arg::new("dry-run")
+                        .long("dry-run")
+                        .help(t("argRomQuarantineDry", &[]))
+                        .action(ArgAction::SetTrue),
+                ),
+        )
+        .subcommand(
             Command::new("verify")
                 .about(t("cmdRomVerify", &[]))
                 .arg(paths()),

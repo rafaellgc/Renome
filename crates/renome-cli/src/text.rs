@@ -1889,6 +1889,62 @@ const CLI: &[(&str, [&str; 3])] = &[
         ["Nada a montar", "Nothing to build", "Nada que montar"],
     ),
     (
+        "cmdRomQuarantine",
+        [
+            "Manda para a Lixeira o que está na pasta de quarentena de uma reconstrução (o desfazer dela não poderá devolver esses arquivos)",
+            "Sends what is in a rebuild's quarantine folder to the Trash (that rebuild's undo will not be able to give those files back)",
+            "Manda a la Papelera lo que hay en la carpeta de cuarentena de una reconstrucción (su deshacer no podrá devolver esos archivos)",
+        ],
+    ),
+    (
+        "argRomQuarantineDir",
+        [
+            "A pasta de quarentena",
+            "The quarantine folder",
+            "La carpeta de cuarentena",
+        ],
+    ),
+    (
+        "argRomOlderThan",
+        [
+            "Só o que está lá há mais de N dias",
+            "Only what has been there more than N days",
+            "Solo lo que lleva allí más de N días",
+        ],
+    ),
+    (
+        "argRomQuarantineDry",
+        [
+            "Só conta o que iria para a Lixeira, sem mandar nada",
+            "Only counts what would go to the Trash, sending nothing",
+            "Solo cuenta lo que iría a la Papelera, sin enviar nada",
+        ],
+    ),
+    (
+        "romQuarantineNone",
+        [
+            "A quarentena não é uma pasta",
+            "The quarantine is not a folder",
+            "La cuarentena no es una carpeta",
+        ],
+    ),
+    (
+        "romQuarantineWould",
+        [
+            "{n} item(ns) iriam para a Lixeira ({mb} MB); {kept} ficariam (mais novos)",
+            "{n} item(s) would go to the Trash ({mb} MB); {kept} would stay (younger)",
+            "{n} elemento(s) irían a la Papelera ({mb} MB); {kept} se quedarían (más nuevos)",
+        ],
+    ),
+    (
+        "romQuarantineDone",
+        [
+            "{n} item(ns) enviados para a Lixeira ({mb} MB); {kept} mantidos (mais novos)",
+            "{n} item(s) sent to the Trash ({mb} MB); {kept} kept (younger)",
+            "{n} elemento(s) enviados a la Papelera ({mb} MB); {kept} mantenidos (más nuevos)",
+        ],
+    ),
+    (
         "cmdRomVerify",
         [
             "Confere a coleção contra o que foi guardado: acha arquivos que mudaram sem mudar de tamanho nem de data (corrupção silenciosa); na primeira vez só guarda",

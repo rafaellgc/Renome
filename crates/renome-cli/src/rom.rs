@@ -19,6 +19,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("fixdat", m)) => fixdat(m),
         Some(("rebuild", m)) => rebuild(m),
         Some(("verify", m)) => verify(m),
+        Some(("empty-quarantine", m)) => empty_quarantine(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
         _ => Ok(Exit::Usage),
@@ -645,6 +646,36 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
 }
 
 /// `rom verify`: finds files that changed with no change of size or date.
+/// Sends what is in a quarantine folder to the Trash.
+fn empty_quarantine(m: &ArgMatches) -> Result<Exit, String> {
+    let dir = m
+        .get_one::<PathBuf>("dir")
+        .cloned()
+        .unwrap_or_default();
+    let dry = m.get_flag("dry-run");
+    let days = m.get_one::<u64>("older-than").copied();
+    let r = rom::quarantine::clean(&dir, days, dry).map_err(|e| t(&e, &[]))?;
+    if out::json() {
+        println!(
+            "{}",
+            serde_json::to_string(&r).map_err(|e| e.to_string())?
+        );
+    } else {
+        for (p, why) in &r.errors {
+            out::error(&format!("{}: {}", out::path(p), t(why, &[])));
+        }
+        out::note(&t(
+            if dry { "romQuarantineWould" } else { "romQuarantineDone" },
+            &[
+                ("n", &r.files),
+                ("mb", &(r.bytes / 1_000_000)),
+                ("kept", &r.kept),
+            ],
+        ));
+    }
+    Ok(if r.errors.is_empty() { Exit::Done } else { Exit::Failed })
+}
+
 fn verify(m: &ArgMatches) -> Result<Exit, String> {
     let roots: Vec<PathBuf> = m
         .get_many::<PathBuf>("paths")

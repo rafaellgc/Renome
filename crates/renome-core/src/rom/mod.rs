@@ -11,6 +11,7 @@ pub mod filter;
 pub mod hash;
 pub mod headers;
 pub mod integrity;
+pub mod quarantine;
 pub mod pack;
 pub mod rebuild;
 pub mod rule;

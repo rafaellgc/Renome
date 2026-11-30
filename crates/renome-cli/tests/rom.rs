@@ -826,3 +826,29 @@ fn verify_records_then_finds_silent_damage() {
     assert_eq!(code, 1, "{out}");
     assert_eq!(json(&out)["changed"].as_array().unwrap().len(), 1, "{out}");
 }
+
+#[test]
+fn empty_quarantine_counts_with_a_dry_run_and_refuses_a_missing_folder() {
+    let p = Place::new("quarantine");
+    let q = p.root.join("q");
+    std::fs::create_dir_all(&q).unwrap();
+    std::fs::write(q.join("00000-a.bin"), bytes(1, 2000)).unwrap();
+    let (code, out, _) = p.run(&[
+        "rom",
+        "empty-quarantine",
+        q.to_str().unwrap(),
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(v["files"], 1);
+    assert_eq!(v["bytes"], 2000);
+    assert!(q.join("00000-a.bin").exists());
+    let (code, _, _) = p.run(&[
+        "rom",
+        "empty-quarantine",
+        p.root.join("nope").to_str().unwrap(),
+    ]);
+    assert_ne!(code, 0);
+}
