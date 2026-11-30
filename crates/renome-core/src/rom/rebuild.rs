@@ -527,6 +527,26 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
     }
 }
 
+/// The path with the links in it resolved, also when the end of it does
+/// not exist yet (its nearest existing folder is resolved, the rest added
+/// back), so two spellings of one place compare equal.
+fn canonical(p: &Path) -> PathBuf {
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    let mut at = p.to_path_buf();
+    loop {
+        if let Ok(c) = fs::canonicalize(&at) {
+            return rest.iter().rev().fold(c, |acc, part| acc.join(part));
+        }
+        match (at.file_name().map(|n| n.to_os_string()), at.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                at = parent.to_path_buf();
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
 /// Works out what to make: which sets, from which files. `Ok(None)` when
 /// `cancelled` said to stop. Error keys: `romRebuildNoDest`,
 /// `romRebuildDestInSource`.
@@ -541,10 +561,9 @@ pub fn plan(
     if o.dest.as_os_str().is_empty() {
         return Err("romRebuildNoDest".into());
     }
-    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let dest = canon(&o.dest);
+    let dest = canonical(&o.dest);
     for r in roots {
-        let r = canon(r);
+        let r = canonical(r);
         if dest.starts_with(&r) {
             return Err("romRebuildDestInSource".into());
         }
@@ -1141,6 +1160,21 @@ mod tests {
         )
         .unwrap()
         .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_place_that_does_not_exist_yet_is_compared_by_where_it_would_be() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        fs::create_dir_all(&real).unwrap();
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            canonical(&link.join("new/deeper")),
+            canonical(&real).join("new/deeper")
+        );
+        assert!(canonical(&link.join("new")).starts_with(canonical(&real)));
     }
 
     #[test]
