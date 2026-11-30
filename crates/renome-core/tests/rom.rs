@@ -737,3 +737,96 @@ fn folders_output_and_merged_mode_and_the_destination_rule() {
         "romRebuildDestInSource"
     );
 }
+
+#[test]
+fn a_file_with_a_header_the_dat_does_not_count_is_named_for_what_follows() {
+    let d = tempfile::tempdir().unwrap();
+    let body = bytes(7, 4096);
+    let mut headered = b"NES\x1a\x02\x01\0\0\0\0\0\0\0\0\0\0".to_vec();
+    headered.extend_from_slice(&body);
+    // A copier header: only the leftover size says so.
+    let body2 = bytes(8, 8192);
+    let mut copier = vec![0u8; 512];
+    copier.extend_from_slice(&body2);
+    std::fs::write(d.path().join("one.nes"), &headered).unwrap();
+    std::fs::write(d.path().join("two.smc"), &copier).unwrap();
+    std::fs::write(d.path().join("three.bin"), bytes(9, 100)).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Header One"><rom name="Header One.nes" size="{}" crc="{:08x}"/></game>
+<game name="Header Two"><rom name="Header Two.sfc" size="{}" crc="{:08x}"/></game></datafile>"#,
+        body.len(),
+        crc32fast::hash(&body),
+        body2.len(),
+        crc32fast::hash(&body2),
+    );
+    let store = HashStore::memory();
+    let scan = |dats: &str| {
+        rom::scan(
+            &[dat::parse(dats).unwrap()],
+            &[d.path().to_path_buf()],
+            &Options::default(),
+            &store,
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let r = scan(&xml);
+    assert_eq!(r.totals.identified, 2, "{:?}", r.totals);
+    let mut to: Vec<String> = r
+        .operations
+        .iter()
+        .map(|o| o.to.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    to.sort();
+    assert_eq!(to, ["Header One.nes", "Header Two.sfc"]);
+    // The files themselves are untouched by identifying them.
+    assert_eq!(std::fs::read(d.path().join("one.nes")).unwrap(), headered);
+}
+
+#[test]
+fn a_disk_image_is_identified_from_its_header_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let sha = [0xabu8; 20];
+    let mut h = vec![0u8; 124];
+    h[..8].copy_from_slice(b"MComprHD");
+    h[8..12].copy_from_slice(&124u32.to_be_bytes());
+    h[12..16].copy_from_slice(&5u32.to_be_bytes());
+    h[84..104].copy_from_slice(&sha);
+    // The "gigabytes" behind the header: nothing needs to read them.
+    h.extend_from_slice(&[7u8; 5000]);
+    std::fs::write(d.path().join("x.chd"), &h).unwrap();
+    std::fs::write(
+        d.path().join("old.chd"),
+        b"MComprHD\0\0\0\x50\0\0\0\x02rest",
+    )
+    .unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<machine name="disk game"><disk name="disk game" sha1="{}"/></machine></datafile>"#,
+        dat::hex(&sha)
+    );
+    let r = rom::scan(
+        &[dat::parse(&xml).unwrap()],
+        &[d.path().to_path_buf()],
+        &Options::default(),
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(r.totals.identified, 1, "{:?}", r.totals);
+    assert_eq!(
+        r.totals.unreadable, 1,
+        "the old version is told: {:?}",
+        r.totals
+    );
+    assert_eq!(r.dats[0].entries[0].verdict, Verdict::Complete);
+    assert_eq!(
+        r.operations[0].to.file_name().unwrap().to_string_lossy(),
+        "disk game.chd"
+    );
+}

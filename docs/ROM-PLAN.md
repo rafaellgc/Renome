@@ -665,3 +665,20 @@ conjuntos…* (SPEC §2.7, "Phase 3"). Decisões:
 | Sem dump / CHD | Itens sem dump nunca são pedidos; CHD fica para a fase 4 (contado no plano). |
 | Origem em 7z/RAR | Extraída para uma pasta temporária no destino antes de montar (só o necessário). |
 | Links físicos/simbólicos, pasta temporária configurável, padrões de pasta por campo do DAT, "remover da origem sem quarentena" | Fora, por segurança ou por ora. |
+
+## 16. Fase 4: o que foi feito (2026-11-30)
+
+Feito: **cabeçalhos** (`rom::headers`, só para identificar/renomear; tabela
+fixa a partir das descrições públicas dos formatos) e **leitura do cabeçalho
+de CHD** v3–v5 (`rom::chd`; identifica por SHA-1 sem ler o conteúdo, e o
+nome ganha `.chd`). A reconstrução ainda **não monta CHD** (conta quantos há
+no plano) nem tira cabeçalho (operação à parte, com prévia e cópia de
+segurança, como o plano diz).
+
+**Não feito, de propósito**: escrever 7z e zstd (nenhuma crate madura com
+licença aceita que escreva 7z; zstd traria compilar C nos três sistemas e
+nem todo leitor abre), zip canônico bit a bit das ferramentas de cena (a
+crate `zip` não dá o controle; o zip do Renome é determinístico e só),
+limpeza e verificação funda de zip, recompactar no lugar (a reconstrução
+para uma pasta nova faz o papel, com o Histórico), folhas de faixas, e
+escrever/converter CHD (Q3: fora).

@@ -2,12 +2,14 @@
 //! DAT files a user brings, then named for what they are and reported on.
 //! The window and the command line use this and nothing else (SPEC §2.7).
 
+pub mod chd;
 pub mod dat;
 pub mod datmake;
 pub mod dattext;
 pub mod export;
 pub mod filter;
 pub mod hash;
+pub mod headers;
 pub mod pack;
 pub mod rebuild;
 pub mod rule;

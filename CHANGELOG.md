@@ -6,6 +6,12 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- ROMs, phase 4 of `docs/ROM-PLAN.md` (the part that is safe to do): files
+  that start with a **header** the DATs do not count (NES/Famicom disk,
+  Atari 7800, Lynx, 512-byte copier blocks) are identified without it and
+  renamed as they are; **CHD** images (v3–v5) are identified from their
+  header's SHA-1 without reading them. Writing 7z/zstd, CHD creation and
+  in-place recompression are not done.
 - ROMs, phase 3 of `docs/ROM-PLAN.md`: **Rebuild sets** (`rom rebuild`,
   and *Rebuild sets…* in the Game rule's DAT tools) builds a zip or folder
   per game from the files found in the folders (loose or inside zip, 7z

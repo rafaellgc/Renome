@@ -2573,6 +2573,26 @@ are preferred to archived ones.
   the files of the list): destination, arrangement, output, options, *Show
   the plan*, then *Build*.
 
+
+#### Phase 4 (headers and CHD)
+
+- **Headers** (`rom::headers`): for a loose file the DATs know nothing
+  of, the first bytes and the size say whether it starts with a header
+  the DATs do not count: `NES\x1a` or `FDS\x1a` (16 bytes), the Atari 7800
+  signature (128), `LYNX` (64), and a 512-byte block when the size leaves
+  512 over a multiple of 1 KiB or 8 KiB. If the size without it is one the
+  DATs have, the rest is hashed too (`Inner::headerless`, kept in the
+  cache) and, when the plain hashes match nothing, identifies the file.
+  Only for naming: the bytes are never changed, and rebuilding uses only
+  the plain hashes (a headered file does not go into a set whose DAT says
+  headerless). The table is fixed (not user-editable).
+- **CHD** (`rom::chd`, versions 3, 4, 5, big-endian): the header's SHA-1
+  (and MD5 in version 3) is the file's hash; the content is not read. A
+  version this reader does not know makes the file unreadable. A disk
+  item's name takes `.chd` when it has none.
+- Not done: writing or converting zip with 7z/zstd, recompressing in place,
+  cleaning zips, track sheets of multi-track images, writing CHD.
+
 ### Identical copies
 
 - After the list changes, files with identical content are looked for in

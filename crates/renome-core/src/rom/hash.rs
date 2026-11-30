@@ -46,6 +46,9 @@ pub struct Inner {
     pub size: u64,
     /// `None`: not read (its size matches nothing) or unreadable.
     pub hashes: Option<Hashes>,
+    /// For a loose file that starts with a header the DATs do not count
+    /// (see [`super::headers`]): its length and the hashes of what follows.
+    pub headerless: Option<(usize, Hashes)>,
     pub unreadable: bool,
 }
 
@@ -136,11 +139,44 @@ pub fn examine(
             name: String::new(),
             size,
             hashes: None,
+            headerless: None,
             unreadable: false,
         };
-        if wanted(size) {
+        let is_chd = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("chd"));
+        if is_chd {
+            // A disk image: the hash the DATs list is in its header.
+            match super::chd::read(path) {
+                Ok(i) => {
+                    inner.hashes = Some(Hashes {
+                        size,
+                        crc32: 0,
+                        md5: i.md5,
+                        sha1: Some(i.sha1),
+                    });
+                }
+                Err(super::chd::Fault::NotChd) => {}
+                Err(super::chd::Fault::Unsupported(_)) => inner.unreadable = true,
+            }
+        }
+        if wanted(size) && inner.hashes.is_none() && !inner.unreadable {
             match File::open(path).and_then(|f| hash_stream(&mut BufReader::new(f), strong, tick)) {
                 Ok(Some(h)) => inner.hashes = Some(h),
+                Ok(None) => return None,
+                Err(_) => inner.unreadable = true,
+            }
+        }
+        // A header the DATs do not count: the file may be what follows it.
+        if let Some(skip) = loose_header(path, size)
+            && wanted(size - skip as u64)
+        {
+            match File::open(path).and_then(|mut f| {
+                use std::io::Seek;
+                f.seek(std::io::SeekFrom::Start(skip as u64))?;
+                hash_stream(&mut BufReader::new(f), strong, tick)
+            }) {
+                Ok(Some(h)) => inner.headerless = Some((skip, h)),
                 Ok(None) => return None,
                 Err(_) => inner.unreadable = true,
             }
@@ -164,6 +200,15 @@ pub fn examine(
     }
 }
 
+/// The length of the header the file at `path` starts with, if any.
+fn loose_header(path: &Path, size: u64) -> Option<usize> {
+    let mut head = vec![0u8; super::headers::PEEK.min(size as usize)];
+    File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .ok()?;
+    super::headers::header_len(&head, size).filter(|n| (*n as u64) < size)
+}
+
 /// An inner file read through `r` (or only listed).
 fn inner_of(
     name: String,
@@ -176,6 +221,7 @@ fn inner_of(
         name,
         size,
         hashes: None,
+        headerless: None,
         unreadable: false,
     };
     if let Some(r) = r {
@@ -215,6 +261,7 @@ fn zip_inners(
             name,
             size,
             hashes: None,
+            headerless: None,
             unreadable: false,
         };
         if wanted(size) {
@@ -338,11 +385,16 @@ struct SavedInner {
     name: String,
     size: u64,
     hashes: Option<SavedHashes>,
+    #[serde(default)]
+    headerless: Option<(usize, SavedHashes)>,
     unreadable: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct SavedContainer {
+    /// Made by a reader that looked for headers (older entries did not).
+    #[serde(default)]
+    headers: bool,
     stamp: Stamp,
     archive: bool,
     broken: bool,
@@ -429,7 +481,7 @@ impl HashStore {
         let stamp = stamp_of(path)?;
         let map = self.map.locked();
         let s = map.get(path.to_str()?)?;
-        if s.stamp != stamp {
+        if s.stamp != stamp || (!s.archive && !s.headers) {
             return None;
         }
         let mut inners = Vec::new();
@@ -448,10 +500,35 @@ impl HashStore {
                     Some(_) => {}
                 }
             }
+            // A header the DATs do not count, read as strongly as now.
+            let headerless = i.headerless.as_ref().map(|(n, h)| {
+                (
+                    *n,
+                    Hashes {
+                        size: h.size,
+                        crc32: h.crc32,
+                        md5: h.md5.as_deref().and_then(from_hex::<16>),
+                        sha1: h.sha1.as_deref().and_then(from_hex::<20>),
+                    },
+                )
+            });
+            if let Some((n, h)) = &headerless
+                && (strong && !h.strong() || !wanted(i.size - *n as u64))
+            {
+                return None;
+            }
+            // A header whose rest is wanted now, and was not looked at before.
+            if headerless.is_none()
+                && !s.archive
+                && loose_header(path, i.size).is_some_and(|n| wanted(i.size - n as u64))
+            {
+                return None;
+            }
             inners.push(Inner {
                 name: i.name.clone(),
                 size: i.size,
                 hashes,
+                headerless,
                 unreadable: i.unreadable,
             });
         }
@@ -480,12 +557,24 @@ impl HashStore {
                     md5: h.md5.map(|b| hex(&b)),
                     sha1: h.sha1.map(|b| hex(&b)),
                 }),
+                headerless: i.headerless.map(|(n, h)| {
+                    (
+                        n,
+                        SavedHashes {
+                            size: h.size,
+                            crc32: h.crc32,
+                            md5: h.md5.map(|b| hex(&b)),
+                            sha1: h.sha1.map(|b| hex(&b)),
+                        },
+                    )
+                }),
                 unreadable: i.unreadable,
             })
             .collect();
         self.map.locked().insert(
             key.to_string(),
             SavedContainer {
+                headers: true,
                 stamp,
                 archive: c.archive,
                 broken: c.broken,

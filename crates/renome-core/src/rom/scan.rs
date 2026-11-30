@@ -637,7 +637,17 @@ pub(super) fn clean(name: &str) -> String {
 
 /// A name pattern filled in from a game and one of its files.
 fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
-    let file = item.map(|i| base(&i.name).to_string()).unwrap_or_default();
+    // A disk image's name in a DAT has no extension; the file's is `.chd`.
+    let file = item
+        .map(|i| {
+            let n = base(&i.name);
+            if i.kind == Kind::Disk && !n.to_lowercase().ends_with(".chd") {
+                format!("{n}.chd")
+            } else {
+                n.to_string()
+            }
+        })
+        .unwrap_or_default();
     let (stem, ext) = match file.rsplit_once('.') {
         Some((s, x)) if !s.is_empty() => (s.to_string(), x.to_string()),
         _ => (file.clone(), String::new()),
@@ -1027,15 +1037,26 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
                 path: c.path.clone(),
                 inner: c.archive.then(|| i.name.clone()),
             };
-            let refs = i
-                .hashes
+            let mut hashes = i.hashes;
+            let mut refs = hashes
                 .as_ref()
                 .map(|h| index.candidates(h))
                 .unwrap_or_default();
+            // Nothing as it is: the file may be a ROM with a header the DATs
+            // do not count (it is named for what follows the header).
+            if refs.is_empty()
+                && let Some((_, h)) = &i.headerless
+            {
+                let r = index.candidates(h);
+                if !r.is_empty() {
+                    refs = r;
+                    hashes = Some(*h);
+                }
+            }
             out.push(Found {
                 place,
                 size: i.size,
-                hashes: i.hashes,
+                hashes,
                 refs,
             });
         }

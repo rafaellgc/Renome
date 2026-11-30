@@ -260,6 +260,13 @@ fn read_all(path: &Path, ext: &str, bytes: &[u8], failures: &mut Vec<String>, la
     run("rom::dat::parse", &mut || {
         let _ = renome_core::rom::dat::parse(&String::from_utf8_lossy(bytes));
     });
+    run("rom::chd::parse", &mut || {
+        let _ = renome_core::rom::chd::parse(bytes);
+        let _ = renome_core::rom::headers::header_len(bytes, bytes.len() as u64);
+    });
+    run("rom::dattext::parse", &mut || {
+        let _ = renome_core::rom::dat::parse(&String::from_utf8_lossy(bytes));
+    });
     run("rom::hash::examine", &mut || {
         // Whatever the file is called, each archive reader gets it.
         let d = tempfile::tempdir().unwrap();
