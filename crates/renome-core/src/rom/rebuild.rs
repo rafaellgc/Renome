@@ -58,6 +58,20 @@ pub enum Output {
     SevenZ,
 }
 
+/// How a loose file or a disk image gets into a set made as folders:
+/// copied, or linked to the original (nothing is written twice).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Link {
+    #[default]
+    Copy,
+    /// A hard link: the same data under two names; both in one volume.
+    Hard,
+    /// A symbolic link to the original (absolute path): works across
+    /// volumes, breaks if the original moves.
+    Soft,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Options {
@@ -71,6 +85,9 @@ pub struct Options {
     /// Send the files used to this folder instead of leaving them
     /// (archives only when everything in them was used).
     pub quarantine: Option<PathBuf>,
+    /// Link instead of copy (folders only, loose files and disk images);
+    /// where the system does not allow it, the file is copied.
+    pub link: Link,
     /// Where what a new set replaces goes (default: `_replaced` in `dest`).
     pub replaced: Option<PathBuf>,
     pub ignore: Vec<String>,
@@ -92,6 +109,7 @@ impl Default for Options {
             by_dat: false,
             partial: false,
             quarantine: None,
+            link: Link::Copy,
             replaced: None,
             ignore: Vec::new(),
             extensions: Vec::new(),
@@ -786,6 +804,76 @@ fn copy_disk(from: &Path, to: &Path, size: u64, sha1: Option<[u8; 20]>) -> Resul
     Ok(())
 }
 
+/// Whether an item can be linked to: a whole loose file (not a member of
+/// an archive, not without a header, not a text made for the set).
+fn linkable(link: Link, i: &PlanItem) -> bool {
+    link != Link::Copy && i.from.inner.is_none() && i.from.skip == 0 && i.from.text.is_none()
+}
+
+/// Makes `to` a link to `from`; an `Err` when the system does not allow
+/// it (another volume, no right to make symbolic links).
+fn make_link(link: Link, from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    match link {
+        Link::Hard => fs::hard_link(from, to),
+        Link::Soft => {
+            let abs = canonical(from);
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(abs, to)
+            }
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_file(abs, to)
+            }
+            #[cfg(not(any(unix, windows)))]
+            {
+                let _ = (abs, to);
+                Err(std::io::Error::other("no links"))
+            }
+        }
+        Link::Copy => Err(std::io::Error::other("copy")),
+    }
+}
+
+/// A loose file put in a set by link (checked by size: the plan found it
+/// by its hash), or copied when a link cannot be made.
+fn place_file(link: Link, from: &Path, to: &Path, size: u64, crc: u32) -> Result<(), String> {
+    if make_link(link, from, to).is_ok() {
+        if fs::metadata(to).is_ok_and(|m| m.len() == size) {
+            return Ok(());
+        }
+        let _ = fs::remove_file(to);
+        return Err("romPackVerify".into());
+    }
+    copy_checked(from, to, size, crc)
+}
+
+/// A disk image put in a set by link (the size and the hash in its header
+/// are checked in the link), or copied when a link cannot be made.
+fn place_disk(
+    link: Link,
+    from: &Path,
+    to: &Path,
+    size: u64,
+    sha1: Option<[u8; 20]>,
+) -> Result<(), String> {
+    if link != Link::Copy && make_link(link, from, to).is_ok() {
+        let ok = fs::metadata(to).is_ok_and(|m| m.len() == size)
+            && super::chd::read(to)
+                .ok()
+                .is_some_and(|i| sha1.is_none_or(|x| i.sha1 == x));
+        if ok {
+            return Ok(());
+        }
+        let _ = fs::remove_file(to);
+        return Err("romPackVerify".into());
+    }
+    copy_disk(from, to, size, sha1)
+}
+
 /// The path with the links in it resolved, also when the end of it does
 /// not exist yet (its nearest existing folder is resolved, the rest added
 /// back), so two spellings of one place compare equal.
@@ -819,6 +907,16 @@ pub fn plan(
 ) -> Result<Option<Plan>, String> {
     if o.dest.as_os_str().is_empty() {
         return Err("romRebuildNoDest".into());
+    }
+    if o.link != Link::Copy {
+        // A link points at the original: it cannot go anywhere, and a set
+        // that is an archive has nothing to link to.
+        if o.quarantine.is_some() {
+            return Err("romLinkQuarantine".into());
+        }
+        if o.output != Output::Folders {
+            return Err("romLinkFolders".into());
+        }
     }
     let dest = canonical(&o.dest);
     for r in roots {
@@ -1291,7 +1389,7 @@ pub fn run(
                 .items
                 .first()
                 .ok_or_else(|| "romRebuildSource".to_string())
-                .and_then(|d| copy_disk(&d.from.path, &temp, d.size, d.sha1))
+                .and_then(|d| place_disk(o.link, &d.from.path, &temp, d.size, d.sha1))
                 .map(|()| true),
             Output::Zip | Output::ZipZstd => {
                 let sources: Vec<Source> = g
@@ -1311,7 +1409,9 @@ pub fn run(
                 .iter()
                 .try_for_each(|i| {
                     if i.disk {
-                        copy_disk(&i.from.path, &temp.join(&i.name), i.size, i.sha1)
+                        place_disk(o.link, &i.from.path, &temp.join(&i.name), i.size, i.sha1)
+                    } else if linkable(o.link, i) {
+                        place_file(o.link, &i.from.path, &temp.join(&i.name), i.size, i.crc32)
                     } else {
                         copy_checked(&i.from.path, &temp.join(&i.name), i.size, i.crc32)
                     }

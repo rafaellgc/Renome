@@ -1996,6 +1996,30 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argRomLink",
+        [
+            "Com --format folders: liga os arquivos e as imagens de disco aos originais em vez de copiar (hard: mesma unidade; soft: link simbólico); onde o sistema não deixa, copia. Não vale com --quarantine",
+            "With --format folders: links files and disk images to the originals instead of copying (hard: same volume; soft: symbolic link); where the system does not allow it, copies. Not with --quarantine",
+            "Con --format folders: enlaza los archivos y las imágenes de disco a los originales en vez de copiar (hard: mismo volumen; soft: enlace simbólico); donde el sistema no lo permite, copia. No vale con --quarantine",
+        ],
+    ),
+    (
+        "romLinkQuarantine",
+        [
+            "Um link aponta para o original: não pode ser usado com a quarentena (que move os originais)",
+            "A link points at the original: it cannot be used with the quarantine (which moves the originals)",
+            "Un enlace apunta al original: no puede usarse con la cuarentena (que mueve los originales)",
+        ],
+    ),
+    (
+        "romLinkFolders",
+        [
+            "Links só valem para conjuntos em pastas",
+            "Links only work for sets as folders",
+            "Los enlaces solo valen para conjuntos en carpetas",
+        ],
+    ),
+    (
         "argRomGentle",
         [
             "Poupa o computador: um arquivo por vez, com prioridade baixa (mais lento)",

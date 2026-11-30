@@ -7,6 +7,10 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
+- ROMs: sets as folders can **link** to the originals (`--link hard|soft`,
+  "Files in the sets"; loose files and CHDs; copies where the system does
+  not allow it); **archives are read by their first bytes**, so a `.zip`
+  that is a 7z, or an archive with another extension, is opened.
 - ROMs: **name fields** `{title}`, `{letter}`, `{region}` and `{languages}`
   (so `{system}/{letter}/{file}` files games under their first letter);
   the filter reads the MAME DATs' `isbios`/`isdevice`; **playlists** `.m3u`

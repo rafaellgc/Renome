@@ -512,6 +512,11 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
         by_dat: m.get_flag("by-dat"),
         partial: m.get_flag("partial"),
         quarantine: m.get_one::<PathBuf>("quarantine").cloned(),
+        link: match m.get_one::<String>("link").map(String::as_str) {
+            Some("hard") => rebuild::Link::Hard,
+            Some("soft") => rebuild::Link::Soft,
+            _ => rebuild::Link::Copy,
+        },
         replaced: m.get_one::<PathBuf>("replaced").cloned(),
         ignore: many(m, "ignore").into_iter().cloned().collect(),
         extensions: many(m, "ext").into_iter().cloned().collect(),

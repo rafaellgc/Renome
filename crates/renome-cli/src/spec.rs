@@ -610,6 +610,12 @@ fn rom() -> Command {
                         .action(ArgAction::SetTrue),
                 )
                 .arg(
+                    Arg::new("link")
+                        .long("link")
+                        .help(t("argRomLink", &[]))
+                        .value_parser(["hard", "soft"]),
+                )
+                .arg(
                     Arg::new("quarantine")
                         .long("quarantine")
                         .help(t("argRomQuarantine", &[]))

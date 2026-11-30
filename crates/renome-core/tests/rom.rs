@@ -1359,3 +1359,122 @@ fn names_inside_an_archive_are_found_and_rewritten_to_the_dats() {
             .any(|n| n.is_ok_and(|n| n == "wrong one.bin"))
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn folders_can_link_to_the_originals_instead_of_copying() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Link, Options as Rb, Output};
+    use std::os::unix::fs::MetadataExt;
+    let a = bytes(1, 300);
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="G"><rom name="g.rom" size="300" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    for link in [Link::Hard, Link::Soft] {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a.bin"), &a).unwrap();
+        let out = d.path().join("out");
+        let history = History::new(d.path().join("hist"));
+        let o = Rb {
+            dest: out.clone(),
+            output: Output::Folders,
+            link,
+            ..Rb::default()
+        };
+        let p = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        let r = rebuild::run(&p, &o, &history, &Hooks::none(), &|| false);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let made = out.join("G/g.rom");
+        assert_eq!(std::fs::read(&made).unwrap(), a);
+        let same_inode = std::fs::metadata(&made).unwrap().ino()
+            == std::fs::metadata(src.join("a.bin")).unwrap().ino();
+        let is_symlink = std::fs::symlink_metadata(&made)
+            .unwrap()
+            .file_type()
+            .is_symlink();
+        match link {
+            Link::Hard => assert!(same_inode && !is_symlink, "a hard link"),
+            _ => assert!(is_symlink && same_inode, "a symbolic link"),
+        }
+        // The undo takes the link away and leaves the original.
+        history.undo(r.history_id.as_deref().unwrap()).unwrap();
+        assert!(!made.exists());
+        assert_eq!(std::fs::read(src.join("a.bin")).unwrap(), a);
+    }
+    // A link cannot go with the quarantine, nor with an archive.
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let plan = |o: Rb| {
+        rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+    };
+    let base = Rb {
+        dest: d.path().join("out"),
+        output: Output::Folders,
+        link: Link::Hard,
+        ..Rb::default()
+    };
+    assert_eq!(
+        plan(Rb {
+            quarantine: Some(d.path().join("q")),
+            ..base.clone()
+        })
+        .err()
+        .as_deref(),
+        Some("romLinkQuarantine")
+    );
+    assert_eq!(
+        plan(Rb {
+            output: Output::Zip,
+            ..base
+        })
+        .err()
+        .as_deref(),
+        Some("romLinkFolders")
+    );
+}
+
+#[test]
+fn an_archive_is_read_as_what_its_first_bytes_say() {
+    let d = tempfile::tempdir().unwrap();
+    // A 7z named .zip, a RAR with an extension of no archive, and a plain
+    // file that only starts like a zip (it is a file like the others).
+    std::fs::copy(
+        Path::new("tests/fixtures/rom-beta.7z"),
+        d.path().join("x.zip"),
+    )
+    .unwrap();
+    std::fs::copy(
+        Path::new("tests/fixtures/rom-beta.rar"),
+        d.path().join("y.bin"),
+    )
+    .unwrap();
+    let mut fake = b"PK\x03\x04".to_vec();
+    fake.extend_from_slice(&bytes(5, 100));
+    std::fs::write(d.path().join("z.bin"), &fake).unwrap();
+    let r = run(&beta_dat(), d.path(), &Options::default());
+    assert_eq!(r.dats[0].entries[0].verdict, Verdict::Complete);
+    assert_eq!(r.totals.unreadable, 0, "nothing is called damaged");
+    assert_eq!(r.totals.files, 3);
+}

@@ -2686,6 +2686,16 @@ are preferred to archived ones.
   true. The MAME DATs of the *merged*, *split* and *non-merged* forms
   carry no `cloneof`/`romof`, so `single` finds no families in them (each
   machine is its own); No-Intro parent-clone DATs do.
+- **Links** (`rebuild::Link`, `Options.link`, `rebuild --link hard|soft`,
+  the window's "Files in the sets"): only with `Output::Folders` and no
+  quarantine (`romLinkFolders`, `romLinkQuarantine`). Loose whole files and
+  CHD images are linked (checked by size, and by the header hash for a
+  CHD); items from inside archives, with a header skipped or made text are
+  copied, as is any link the system refuses. The undo removes the links.
+- **Archive kind by signature** (`hash::archive_of`): the first bytes
+  (`PK\3\4`/`PK\5\6`, `7z\xBC\xAF\x27\x1C`, `Rar!\x1A\x07`) decide, then the
+  extension. A file that only looked like an archive (not by extension)
+  and cannot be opened is hashed as a plain file. No extension is changed.
 - **MAME forms by DAT**: the published split, merged and non-merged
   collections each come with a DAT that has no `cloneof`/`romof`/`merge`;
   the content of the DAT is the form. `rebuild` with such a DAT builds

@@ -20,6 +20,7 @@
   let partial = $state(false);
   let useQuarantine = $state(false);
   let quarantine = $state("");
+  let link = $state<"copy" | "hard" | "soft">("copy");
 
   const num = (n: number) => n.toLocaleString(LOCALES[settings.lang]);
   const pct = $derived(roms.progress && roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0);
@@ -29,7 +30,7 @@
     if (p && !Array.isArray(p)) set(p);
   }
 
-  const options = (): RomRebuildOptions => ({ dest, mode, output, byDat, partial, quarantine: useQuarantine && quarantine ? quarantine : null });
+  const options = (): RomRebuildOptions => ({ dest, mode, output, byDat, partial, quarantine: useQuarantine && quarantine ? quarantine : null, link: output === "folders" && !useQuarantine ? link : "copy" });
   const ready = $derived(!!dest && (!useQuarantine || !!quarantine));
   const sum = $derived(roms.plan?.totals);
 </script>
@@ -63,6 +64,15 @@
           <option value="folders">{t("romRebuildFolders")}</option>
         </select>
       </label>
+      {#if output === "folders" && !useQuarantine}
+        <label>{t("romRebuildLink")}
+          <select bind:value={link}>
+            <option value="copy">{t("romRebuildLinkCopy")}</option>
+            <option value="hard">{t("romRebuildLinkHard")}</option>
+            <option value="soft">{t("romRebuildLinkSoft")}</option>
+          </select>
+        </label>
+      {/if}
       <label class="check"><input type="checkbox" bind:checked={byDat} /> <span>{t("romRebuildByDat")}</span></label>
       <label class="check"><input type="checkbox" bind:checked={partial} /> <span>{t("romRebuildPartial")}</span></label>
       <label class="check"><input type="checkbox" bind:checked={useQuarantine} /> <span>{t("romRebuildQuarantine")}</span></label>

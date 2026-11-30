@@ -72,13 +72,37 @@ enum Archive {
     Rar,
 }
 
-fn archive_of(path: &Path) -> Option<Archive> {
+/// The kind of archive the extension says (`.zip`, `.7z`, `.rar`).
+fn archive_by_extension(path: &Path) -> Option<Archive> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "zip" => Some(Archive::Zip),
         "7z" => Some(Archive::SevenZ),
         "rar" => Some(Archive::Rar),
         _ => None,
     }
+}
+
+/// The kind of archive the first bytes of the file say.
+fn archive_by_signature(path: &Path) -> Option<Archive> {
+    let mut head = [0u8; 8];
+    let n = File::open(path).and_then(|mut f| f.read(&mut head)).ok()?;
+    let head = &head[..n];
+    if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
+        Some(Archive::Zip)
+    } else if head.starts_with(&[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C]) {
+        Some(Archive::SevenZ)
+    } else if head.starts_with(b"Rar!\x1A\x07") {
+        Some(Archive::Rar)
+    } else {
+        None
+    }
+}
+
+/// The kind of archive a file is: what its first bytes say, so a `.zip`
+/// that is a 7z, or an archive with another extension (`.dat`, none), is
+/// read as what it is; else what the extension says.
+fn archive_of(path: &Path) -> Option<Archive> {
+    archive_by_signature(path).or_else(|| archive_by_extension(path))
 }
 
 /// Whether the file is one `examine` opens as an archive.
@@ -154,70 +178,76 @@ pub fn examine_with(
         broken: false,
         rules: rules.fingerprint(),
     };
-    let Some(kind) = archive_of(path) else {
-        let mut inner = Inner {
-            name: String::new(),
-            size,
-            hashes: None,
-            headerless: None,
-            unreadable: false,
+    if let Some(kind) = archive_of(path) {
+        c.archive = true;
+        let done = match kind {
+            Archive::Zip => zip_inners(path, wanted, strong, tick, &mut c),
+            Archive::SevenZ => sevenz_inners(path, wanted, strong, tick, &mut c),
+            Archive::Rar => rar_inners(path, wanted, strong, tick, &mut c),
         };
-        let is_chd = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("chd"));
-        if is_chd {
-            // A disk image: the hash the DATs list is in its header.
-            match super::chd::read(path) {
-                Ok(i) => {
-                    inner.hashes = Some(Hashes {
-                        size,
-                        crc32: 0,
-                        md5: i.md5,
-                        sha1: Some(i.sha1),
-                    });
-                }
-                Err(super::chd::Fault::NotChd) => {}
-                Err(super::chd::Fault::Unsupported(_)) => inner.unreadable = true,
+        match done {
+            Ok(true) => return Some(c),
+            Ok(false) => return None,
+            Err(_) if archive_by_extension(path).is_some() => {
+                c.broken = true;
+                return Some(c);
             }
-        }
-        if wanted(size) && inner.hashes.is_none() && !inner.unreadable {
-            match File::open(path).and_then(|f| hash_stream(&mut BufReader::new(f), strong, tick)) {
-                Ok(Some(h)) => inner.hashes = Some(h),
-                Ok(None) => return None,
-                Err(_) => inner.unreadable = true,
+            // It only looked like an archive (its first bytes): it is a
+            // file like the others.
+            Err(_) => {
+                c.archive = false;
+                c.inners.clear();
             }
-        }
-        // A header the DATs do not count: the file may be what follows it.
-        if let Some(skip) = loose_header(path, size, rules)
-            && wanted(size - skip as u64)
-        {
-            match File::open(path).and_then(|mut f| {
-                use std::io::Seek;
-                f.seek(std::io::SeekFrom::Start(skip as u64))?;
-                hash_stream(&mut BufReader::new(f), strong, tick)
-            }) {
-                Ok(Some(h)) => inner.headerless = Some((skip, h)),
-                Ok(None) => return None,
-                Err(_) => inner.unreadable = true,
-            }
-        }
-        c.inners.push(inner);
-        return Some(c);
-    };
-    c.archive = true;
-    let done = match kind {
-        Archive::Zip => zip_inners(path, wanted, strong, tick, &mut c),
-        Archive::SevenZ => sevenz_inners(path, wanted, strong, tick, &mut c),
-        Archive::Rar => rar_inners(path, wanted, strong, tick, &mut c),
-    };
-    match done {
-        Ok(true) => Some(c),
-        Ok(false) => None,
-        Err(_) => {
-            c.broken = true;
-            Some(c)
         }
     }
+    let mut inner = Inner {
+        name: String::new(),
+        size,
+        hashes: None,
+        headerless: None,
+        unreadable: false,
+    };
+    let is_chd = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("chd"));
+    if is_chd {
+        // A disk image: the hash the DATs list is in its header.
+        match super::chd::read(path) {
+            Ok(i) => {
+                inner.hashes = Some(Hashes {
+                    size,
+                    crc32: 0,
+                    md5: i.md5,
+                    sha1: Some(i.sha1),
+                });
+            }
+            Err(super::chd::Fault::NotChd) => {}
+            Err(super::chd::Fault::Unsupported(_)) => inner.unreadable = true,
+        }
+    }
+    if wanted(size) && inner.hashes.is_none() && !inner.unreadable {
+        match File::open(path).and_then(|f| hash_stream(&mut BufReader::new(f), strong, tick)) {
+            Ok(Some(h)) => inner.hashes = Some(h),
+            Ok(None) => return None,
+            Err(_) => inner.unreadable = true,
+        }
+    }
+    // A header the DATs do not count: the file may be what follows it.
+    if let Some(skip) = loose_header(path, size, rules)
+        && wanted(size - skip as u64)
+    {
+        match File::open(path).and_then(|mut f| {
+            use std::io::Seek;
+            f.seek(std::io::SeekFrom::Start(skip as u64))?;
+            hash_stream(&mut BufReader::new(f), strong, tick)
+        }) {
+            Ok(Some(h)) => inner.headerless = Some((skip, h)),
+            Ok(None) => return None,
+            Err(_) => inner.unreadable = true,
+        }
+    }
+    c.inners.push(inner);
+    Some(c)
 }
 
 /// The length of the header the file at `path` starts with, if any.

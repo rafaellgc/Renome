@@ -1064,5 +1064,5 @@ export interface RomRebuilt {
 /** The options of a rebuild (the Rust ones). */
 export interface RomRebuildOptions {
   dest: string; mode: "split" | "merged" | "nonMerged" | "standalone"; output: "zip" | "zipZstd" | "sevenZ" | "folders";
-  byDat: boolean; partial: boolean; quarantine: string | null;
+  byDat: boolean; partial: boolean; quarantine: string | null; link?: "copy" | "hard" | "soft";
 }
