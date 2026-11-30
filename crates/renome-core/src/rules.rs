@@ -549,6 +549,11 @@ pub enum Rule {
         /// Each file goes into a folder named for its DAT.
         #[serde(default)]
         by_dat: bool,
+        /// Instead of the DAT's folder: the folders this pattern says, apart
+        /// by `/` (`{folder}/{letter}`; fields `{folder}` `{system}` `{game}`
+        /// `{title}` `{letter}` `{region}` `{languages}`).
+        #[serde(default)]
+        folders: String,
         /// Everything is read again, not trusting what was kept.
         #[serde(default)]
         fresh: bool,
@@ -570,6 +575,11 @@ pub enum Rule {
         /// priority (slower, and the computer stays free for other uses).
         #[serde(default)]
         gentle: bool,
+        /// A front end or device whose folders `{folder}` gives (the id of
+        /// a model, or the path of a JSON file of the person's); see
+        /// [`crate::rom::frontend`]. Empty: none.
+        #[serde(default)]
+        frontend: String,
     },
     /// Subtitle tools (see [`crate::subtext`], [`crate::mkvsubs`]): other
     /// text formats named `.srt` (the app then makes them SubRip); the
@@ -1199,17 +1209,29 @@ fn rule_move(rule: &Rule, ctx: &Ctx, stem: &str) -> Option<Move> {
         }
     }
     if !ctx.file.is_dir
-        && let Rule::Rom { by_dat: true, .. } = rule
+        && let Rule::Rom {
+            by_dat,
+            folders,
+            frontend,
+            ..
+        } = rule
         && let Some(r) = ctx.rom
         && r.fate != crate::rom::Fate::Ignored
         && !r.dat.is_empty()
     {
-        let folder = crate::rom::folder_name(&r.dat);
-        // Already in its DAT's folder: it stays.
-        if !folder.is_empty() && ctx.file.dir != ctx.file.base.join(&folder) {
+        let levels = if !folders.trim().is_empty() {
+            crate::rom::folder_levels(folders, frontend, &r.dat, &r.game)
+        } else if *by_dat {
+            vec![crate::rom::folder_name(&r.dat)]
+        } else {
+            Vec::new()
+        };
+        // Already in its folder: it stays.
+        let target = levels.iter().fold(ctx.file.base.clone(), |p, l| p.join(l));
+        if !levels.is_empty() && !levels.iter().any(String::is_empty) && ctx.file.dir != target {
             moved = Some(Move::Into {
                 root: ctx.file.base.clone(),
-                folders: vec![folder],
+                folders: levels,
             });
         }
     }
@@ -1289,8 +1311,21 @@ fn compile(rule: &Rule) -> Result<Option<Compiled>, (&'static str, String)> {
             archive_name,
             filter,
             header_rules,
+            frontend,
+            folders,
             ..
         } => {
+            if let Err(e) = crate::rom::frontend::check(frontend) {
+                let key = match e.as_str() {
+                    "romFrontendFile" => "romFrontendFile",
+                    "romFrontendUnknown" => "romFrontendUnknown",
+                    _ => "romFrontendBad",
+                };
+                return Err((key, frontend.clone()));
+            }
+            if crate::rom::check_folders(folders).is_err() {
+                return Err(("romTemplateField", folders.clone()));
+            }
             if crate::rom::headers::validate(header_rules).is_err() {
                 return Err(("romBadHeaderRule", header_rules.clone()));
             }

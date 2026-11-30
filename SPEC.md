@@ -2686,6 +2686,22 @@ are preferred to archived ones.
   true. The MAME DATs of the *merged*, *split* and *non-merged* forms
   carry no `cloneof`/`romof`, so `single` finds no families in them (each
   machine is its own); No-Intro parent-clone DATs do.
+- **Folders and front-end models** (`rom::scan::folder_levels`,
+  `rom::frontend`): the rule field `folders` (and `rename --to --folders`)
+  is a pattern whose levels are apart by `/`, each filled in (`{folder}
+  {system} {game} {title} {letter} {region} {languages}`) and made a fit
+  folder name; it replaces `by_dat` when not empty (`romTemplateField` for
+  another field). In a *name* pattern the `/` is still made `_`, and
+  `{folder}` there is only the folder's name. `{folder}` is the folder a
+  model gives the DAT's system: the rule field `frontend` (`--frontend`) is
+  `batocera`, `esde`, `minui` or the path of a JSON `{"extends"?:
+  "batocera", "systems": {key: folder}}` (a key is a system of
+  `frontend::SYSTEMS` or the beginning of a DAT name, longest wins;
+  `romFrontendFile|Bad|Unknown`). The system of a DAT is told by the
+  beginning of its name (`system_of`, longest beginning that is followed by a
+  non-letter wins). A system a model lacks keeps the DAT's name. The three
+  models come from Batocera's systems page, the ES-DE user guide and MinUI's
+  skeleton `Roms` folders; no others are included.
 - **Patches** (`rom::patch`, `renome_services::patch`, window "Patches…",
   `rom patch ROMS --patch FILES [--out-dir DIR]`): IPS, IPS32, UPS and
   BPS, told by their first bytes. A new file `Name (patch).ext` is written

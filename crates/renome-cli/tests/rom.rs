@@ -1054,3 +1054,46 @@ fn patch_makes_a_new_copy_and_the_undo_removes_it() {
     assert_ne!(code, 0);
     assert_eq!(&std::fs::read(&made).unwrap()[..5], &[0, 0, 7, 7, 0]);
 }
+
+#[test]
+fn rename_can_file_games_in_the_folders_of_a_front_end_model() {
+    let p = Place::new("frontend");
+    let files = p.files();
+    let out_dir = p.root.join("out");
+    // The DAT's name is not a known system: the person's own model names it.
+    let model = p.root.join("model.json");
+    std::fs::write(&model, r#"{"systems":{"Made Up":"madeup"}}"#).unwrap();
+    let (code, _, err) = p.run(&[
+        "rom",
+        "rename",
+        files.to_str().unwrap(),
+        "--dat",
+        &p.dat(),
+        "--to",
+        out_dir.to_str().unwrap(),
+        "--copy",
+        "--frontend",
+        model.to_str().unwrap(),
+        "--folders",
+        "{folder}/{letter}",
+        "--yes",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        p.names(&out_dir),
+        vec!["madeup/A/Alpha Tale.bin", "madeup/B/Beta Run.bin"]
+    );
+    // A pattern with a field there is not is refused.
+    let (code, _, _) = p.run(&[
+        "rom",
+        "rename",
+        files.to_str().unwrap(),
+        "--dat",
+        &p.dat(),
+        "--to",
+        out_dir.to_str().unwrap(),
+        "--folders",
+        "{nonsense}",
+    ]);
+    assert_ne!(code, 0);
+}

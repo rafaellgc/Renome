@@ -27,6 +27,10 @@ pub struct Dest {
     pub copy: bool,
     /// In a folder named for the DAT.
     pub by_dat: bool,
+    /// In the folders this pattern says, levels apart by `/` (see
+    /// [`folder_levels`]); instead of `by_dat` when not empty.
+    #[serde(default)]
+    pub folders: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +56,8 @@ pub struct Options {
     pub loose_name: String,
     /// The name of an archive that holds a whole game.
     pub archive_name: String,
+    /// The model of folders `{folder}` gives (see [`super::frontend`]).
+    pub frontend: String,
     pub dest: Option<Dest>,
 }
 
@@ -68,12 +74,13 @@ impl Default for Options {
             show_nodump: true,
             loose_name: "{file}".into(),
             archive_name: "{game}".into(),
+            frontend: String::new(),
             dest: None,
         }
     }
 }
 
-const FIELDS: [&str; 13] = [
+const FIELDS: [&str; 14] = [
     "file",
     "item",
     "ext",
@@ -87,6 +94,7 @@ const FIELDS: [&str; 13] = [
     "letter",
     "region",
     "languages",
+    "folder",
 ];
 
 /// `romTemplateField` when a name pattern has a `{field}` that does not
@@ -637,6 +645,68 @@ struct Found {
 
 /// Characters a file name cannot have on some system, and the dots and
 /// spaces that cannot end one.
+/// The words a folder pattern may have.
+const FOLDER_FIELDS: [&str; 7] = [
+    "folder",
+    "system",
+    "game",
+    "title",
+    "letter",
+    "region",
+    "languages",
+];
+
+/// `romTemplateField` when a folder pattern has a `{field}` it cannot.
+pub fn check_folders(t: &str) -> Result<(), String> {
+    let mut rest = t;
+    while let Some(i) = rest.find('{') {
+        let Some(j) = rest[i..].find('}') else {
+            return Err("romTemplateField".into());
+        };
+        if !FOLDER_FIELDS.contains(&&rest[i + 1..i + j]) {
+            return Err("romTemplateField".into());
+        }
+        rest = &rest[i + j + 1..];
+    }
+    Ok(())
+}
+
+/// The folders of a game's file by a pattern (`{folder}/{letter}`): the
+/// levels are apart by `/` in the pattern, each filled in and made fit for a
+/// folder name; a level that comes out empty is left out.
+pub fn folder_levels(pattern: &str, frontend: &str, dat: &str, game: &str) -> Vec<String> {
+    pattern
+        .split(['/', '\\'])
+        .map(|level| {
+            let mut out = String::new();
+            let mut rest = level;
+            while let Some(i) = rest.find('{') {
+                out.push_str(&rest[..i]);
+                let Some(j) = rest[i..].find('}') else { break };
+                match &rest[i + 1..i + j] {
+                    "folder" => out.push_str(
+                        &super::frontend::folder_of(frontend, dat)
+                            .unwrap_or_else(|| dat.to_string()),
+                    ),
+                    "system" => out.push_str(dat),
+                    "game" => out.push_str(game),
+                    "title" => out.push_str(super::filter::title(game)),
+                    "letter" => out.push_str(&super::filter::letter(game)),
+                    "region" => out.push_str(&super::filter::region(game)),
+                    "languages" => {
+                        out.push_str(&super::filter::languages(game).collect::<Vec<_>>().join(","))
+                    }
+                    _ => {}
+                }
+                rest = &rest[i + j + 1..];
+            }
+            out.push_str(rest);
+            clean(out.trim())
+        })
+        .filter(|l| !l.is_empty() && l != "." && l != "..")
+        .collect()
+}
+
 pub(super) fn clean(name: &str) -> String {
     let s: String = name
         .chars()
@@ -650,7 +720,7 @@ pub(super) fn clean(name: &str) -> String {
 }
 
 /// A name pattern filled in from a game and one of its files.
-fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
+fn render(pattern: &str, frontend: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
     // A disk image's name in a DAT has no extension; the file's is `.chd`.
     let file = item
         .map(|i| {
@@ -685,6 +755,9 @@ fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
             "title" => Borrowed(super::filter::title(&e.name)),
             "letter" => Owned(super::filter::letter(&e.name)),
             "region" => Owned(super::filter::region(&e.name)),
+            "folder" => Owned(
+                super::frontend::folder_of(frontend, &dat.name).unwrap_or_else(|| dat.name.clone()),
+            ),
             "languages" => Owned(
                 super::filter::languages(&e.name)
                     .collect::<Vec<_>>()
@@ -1200,6 +1273,7 @@ fn plan(
                 game_missing(r.dat, r.entry),
                 render(
                     &opts.archive_name,
+                    &opts.frontend,
                     index.dats[r.dat as usize],
                     index.entry(r),
                     None,
@@ -1224,7 +1298,7 @@ fn plan(
             fate: Fate::Identified,
             name: rename.then(|| new_name.clone()),
             dat: dat.clone(),
-            game,
+            game: game.clone(),
             item,
             pack,
             game_files,
@@ -1259,7 +1333,11 @@ fn plan(
         match &opts.dest {
             Some(d) => {
                 let mut dir = d.dir.clone();
-                if d.by_dat {
+                if !d.folders.trim().is_empty() {
+                    for level in folder_levels(&d.folders, &opts.frontend, &dat, &game) {
+                        dir.push(level);
+                    }
+                } else if d.by_dat {
                     dir.push(clean(&dat));
                 }
                 let to = dir.join(&final_name);
@@ -1444,7 +1522,13 @@ fn loose_name(index: &Index, f: &Found, opts: &Options, report: &mut Report) -> 
             let dat = index.dats[r.dat as usize];
             let entry = index.entry(*r);
             (
-                render(&opts.loose_name, dat, entry, Some(index.item(*r))),
+                render(
+                    &opts.loose_name,
+                    &opts.frontend,
+                    dat,
+                    entry,
+                    Some(index.item(*r)),
+                ),
                 dat,
                 entry.name.as_str(),
             )
@@ -1518,7 +1602,7 @@ fn archive_name(index: &Index, parts: &[&Found], opts: &Options) -> Option<Named
             let dat = index.dats[*d as usize];
             let entry = &dat.entries[*e as usize];
             (
-                render(&opts.archive_name, dat, entry, None),
+                render(&opts.archive_name, &opts.frontend, dat, entry, None),
                 dat,
                 entry.name.as_str(),
             )
@@ -1754,6 +1838,7 @@ mod tests {
                 dir: out.clone(),
                 copy: true,
                 by_dat: true,
+                folders: String::new(),
             }),
             ..Options::default()
         };
@@ -1771,9 +1856,44 @@ mod tests {
         let dat = super::super::dat::parse(&dat_xml()).unwrap();
         let e = &dat.entries[0];
         assert_eq!(
-            render("{system}/{game}.{ext}", &dat, e, Some(&e.items[0])),
+            render("{system}/{game}.{ext}", "", &dat, e, Some(&e.items[0])),
             "Made Up System_Alpha Tale.bin"
         );
+    }
+
+    #[test]
+    fn the_folder_field_is_the_front_ends_folder_of_the_dats_system() {
+        let xml = "<datafile><header><name>Nintendo - Game Boy Advance (Parent-Clone) (20260101-000000)</name></header>\
+            <game name=\"Alpha Tale (USA)\"><rom name=\"a.gba\" size=\"3\" crc=\"00000001\"/></game></datafile>";
+        let dat = super::super::dat::parse(xml).unwrap();
+        let e = &dat.entries[0];
+        let r = |p: &str, f: &str| render(p, f, &dat, e, Some(&e.items[0]));
+        // In a name the slash is made a fit character; folders are apart.
+        assert_eq!(r("{folder}-{letter}-{file}", "batocera"), "gba-A-a.gba");
+        assert_eq!(r("{folder}", "minui"), "Game Boy Advance (GBA)");
+        let dat_name = &dat.name;
+        assert_eq!(
+            folder_levels(
+                "{folder}/{letter}",
+                "batocera",
+                dat_name,
+                "Alpha Tale (USA)"
+            ),
+            ["gba", "A"]
+        );
+        assert_eq!(
+            folder_levels("{folder}/{region}/", "minui", dat_name, "1942 (Japan)"),
+            ["Game Boy Advance (GBA)", "Japan"]
+        );
+        assert_eq!(
+            folder_levels("{region}//{title}", "", dat_name, "Pac (USA)"),
+            ["USA", "Pac"]
+        );
+        assert!(check_folders("{folder}/{letter}").is_ok());
+        assert!(check_folders("{file}").is_err());
+        // No model, or a system it does not know: the DAT's own name.
+        assert!(r("{folder}", "").starts_with("Nintendo - Game Boy Advance"));
+        assert!(check_template("{folder}-{file}").is_ok());
     }
 
     #[test]

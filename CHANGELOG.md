@@ -18,8 +18,13 @@ changed in the code between releases and is kept for the unreleased work.
   "Files in the sets"; loose files and CHDs; copies where the system does
   not allow it); **archives are read by their first bytes**, so a `.zip`
   that is a 7z, or an archive with another extension, is opened.
+- ROMs: **folders for front ends and devices**: the *Folders* pattern
+  (`{folder}/{letter}`, `rename --to --folders`) and *Folders by system*
+  (`--frontend`), with the models **batocera**, **esde** and **minui** or a
+  JSON file of the person's (`{"extends": "batocera", "systems": {…}}`).
 - ROMs: **name fields** `{title}`, `{letter}`, `{region}` and `{languages}`
-  (so `{system}/{letter}/{file}` files games under their first letter);
+  and a **Folders** pattern for where the files go (`{folder}/{letter}`, levels
+  apart by `/`; `rename --to --folders`);
   the filter reads the MAME DATs' `isbios`/`isdevice`; **playlists** `.m3u`
   for games on several discs (window button, `rom playlist`), never
   overwriting one that says something else.

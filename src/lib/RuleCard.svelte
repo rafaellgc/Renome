@@ -643,6 +643,8 @@
         <label>{label("archiveName")} <input class="mono" bind:value={r.archiveName} spellcheck="false" /></label>
         <p class="hint mono">{t("romNamesHint")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.byDat} /> <span>{label("byDat")}<small>{optHint("byDat")}</small></span></label>
+        <label>{label("folders")} <input class="mono" bind:value={r.folders} placeholder={"{folder}/{letter}"} spellcheck="false" /></label>
+        <p class="hint">{optHint("folders")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.pack} /> <span>{label("pack")}<small>{optHint("pack")}</small></span></label>
         <h4 class="sect">{t("romFilters")}</h4>
         <label>{label("system")} <input bind:value={r.system} spellcheck="false" /></label>
@@ -653,6 +655,9 @@
         <label>{label("headerRules")} <textarea rows="2" class="mono" bind:value={r.headerRules} placeholder="sig 4e45531a 16" spellcheck="false"></textarea></label>
         <p class="hint">{optHint("headerRules")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}</span></label>
+        <label>{label("frontend")} <input class="mono" list="rom-frontends" bind:value={r.frontend} placeholder="batocera" spellcheck="false" /></label>
+        <datalist id="rom-frontends"><option value="batocera"></option><option value="esde"></option><option value="minui"></option></datalist>
+        <p class="hint">{optHint("frontend")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
         <h4 class="sect">{t("sectSearch")}</h4>
         {#if rom}

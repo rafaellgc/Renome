@@ -2141,6 +2141,22 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argRomFrontend",
+        [
+            "Modelo de pastas por sistema para {folder} nos modelos de nome: batocera, esde, minui, ou o caminho de um arquivo JSON seu",
+            "Model of folders by system for {folder} in the name patterns: batocera, esde, minui, or the path of a JSON file of yours",
+            "Modelo de carpetas por sistema para {folder} en los modelos de nombre: batocera, esde, minui, o la ruta de un archivo JSON suyo",
+        ],
+    ),
+    (
+        "argRomFolders",
+        [
+            "Em vez de --by-dat: as pastas que este modelo diz, níveis separados por /, como {folder}/{letter} ({folder} vem de --frontend; também {system} {game} {title} {letter} {region} {languages})",
+            "Instead of --by-dat: the folders this pattern says, levels apart by /, like {folder}/{letter} ({folder} comes from --frontend; also {system} {game} {title} {letter} {region} {languages})",
+            "En vez de --by-dat: las carpetas que dice este modelo, niveles separados por /, como {folder}/{letter} ({folder} viene de --frontend; también {system} {game} {title} {letter} {region} {languages})",
+        ],
+    ),
+    (
         "argRomGentle",
         [
             "Poupa o computador: um arquivo por vez, com prioridade baixa (mais lento)",

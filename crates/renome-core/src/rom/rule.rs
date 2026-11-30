@@ -28,6 +28,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         fresh,
         header_rules,
         gentle,
+        frontend,
         ..
     } = rule
     else {
@@ -55,6 +56,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         fresh: *fresh,
         header_rules: header_rules.clone(),
         gentle: *gentle,
+        frontend: frontend.trim().to_string(),
         ..Options::default()
     };
     Some((paths, opts))

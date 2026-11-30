@@ -48,6 +48,7 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
         show_nodump: !m.get_flag("no-nodump"),
         header_rules: header_rules(m)?,
         gentle: m.get_flag("gentle"),
+        frontend: m.get_one::<String>("frontend").cloned().unwrap_or_default(),
         ..Options::default()
     };
     if let Some(n) = m.get_one::<String>("name") {
@@ -57,10 +58,15 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
         o.archive_name = n.clone();
     }
     if let Some(dir) = m.try_get_one::<PathBuf>("to").ok().flatten() {
+        let folders = m.get_one::<String>("folders").cloned().unwrap_or_default();
+        if let Err(key) = rom::check_folders(&folders) {
+            return Err(t(&key, &[("name", &folders)]));
+        }
         o.dest = Some(Dest {
             dir: dir.clone(),
             copy: m.get_flag("copy"),
             by_dat: m.get_flag("by-dat"),
+            folders,
         });
     }
     Ok(o)

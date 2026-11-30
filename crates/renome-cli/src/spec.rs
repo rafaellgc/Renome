@@ -493,6 +493,12 @@ fn rom_input(c: Command) -> Command {
                 .value_name("TERM"),
         )
         .arg(
+            Arg::new("frontend")
+                .long("frontend")
+                .help(t("argRomFrontend", &[]))
+                .value_name("MODEL"),
+        )
+        .arg(
             Arg::new("gentle")
                 .long("gentle")
                 .help(t("argRomGentle", &[]))
@@ -943,6 +949,13 @@ fn rom() -> Command {
                         .value_name("DIR")
                         .value_parser(clap::value_parser!(std::path::PathBuf))
                         .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("folders")
+                        .long("folders")
+                        .help(t("argRomFolders", &[]))
+                        .value_name("PATTERN")
+                        .requires("to"),
                 )
                 .arg(
                     Arg::new("copy")

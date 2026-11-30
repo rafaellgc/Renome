@@ -11,6 +11,7 @@ pub mod dattext;
 pub mod export;
 pub mod filter;
 pub mod fixsum;
+pub mod frontend;
 pub mod hash;
 pub mod headers;
 pub mod integrity;
@@ -36,5 +37,6 @@ pub use pack::{Member, Packed, Source};
 pub use rule::{dats_of, fixdats_for, folder_name, options_of, scan_files, trim_memory};
 pub use scan::{
     DatReport, Dest, EntryReport, Expected, Fate, FileResult, Hint, ItemReport, Left, Options,
-    Place, Report, State, Totals, Unknown, Verdict, Want, check_template, scan,
+    Place, Report, State, Totals, Unknown, Verdict, Want, check_folders, check_template,
+    folder_levels, scan,
 };
