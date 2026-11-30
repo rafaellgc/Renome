@@ -33,11 +33,12 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="modal lg" use:dialog onclick={(e) => e.stopPropagation()}>
     <header class="modal-head">
-      <h2>{t("romConvert")}</h2>
+      <h2>{roms.insideMode ? t("romInsideTitle") : t("romConvert")}</h2>
       <button class="icon close" title={t("close")} aria-label={t("close")} onclick={onclose}><Icon name="x" size={18} /></button>
     </header>
     <div class="body">
-      <p class="hint">{t("romConvertHint")}</p>
+      <p class="hint">{roms.insideMode ? t("romInsideHint") : t("romConvertHint")}</p>
+      {#if !roms.insideMode}
       <div class="row">
         <label class="grow">{t("romConvertDir")} <input bind:value={dir} spellcheck="false" /></label>
         <button onclick={() => choose((p) => (dir = p), t("romConvertDir"))}>{t("romRebuildChoose")}</button>
@@ -61,10 +62,11 @@
         <button class="primary-soft" disabled={!ready || !!roms.progress} onclick={() => roms.planConvert(dir, output, useOriginals ? originals : null)}>{t("romRebuildPlanButton")}</button>
         {#if roms.progress}<span class="muted" role="status">{t("romScanning", { p: pct })}</span>{/if}
       </div>
+      {/if}
       {#if roms.rebuildError}<p class="error" role="alert">{roms.rebuildError}</p>{/if}
 
       {#if roms.plan && sum}
-        <p>{t("romConvertSummary", { n: num(roms.plan.todo), same: num(sum.same), conflicts: num(sum.conflicts) })}</p>
+        <p>{t(roms.insideMode ? "romInsideSummary" : "romConvertSummary", { n: num(roms.plan.todo), same: num(sum.same), conflicts: num(sum.conflicts) })}</p>
         {#if roms.plan.todo}
           <ul class="games">
             {#each roms.plan.games as g (g.target)}
@@ -73,7 +75,7 @@
             {#if roms.plan.todo > roms.plan.games.length}<li class="muted">{t("romRebuildMore")}</li>{/if}
           </ul>
           <div class="row">
-            <button class="primary" disabled={!!roms.progress} onclick={() => roms.runRebuild()}>{t("romConvertRun", { n: num(roms.plan.todo) })}</button>
+            <button class="primary" disabled={!!roms.progress} onclick={() => roms.runRebuild()}>{t(roms.insideMode ? "romInsideRun" : "romConvertRun", { n: num(roms.plan.todo) })}</button>
           </div>
         {:else}
           <p class="muted">{t("romConvertNothing")}</p>
@@ -83,7 +85,7 @@
         {/each}
       {/if}
       {#if roms.rebuilt}
-        <p role="status">{t("romConvertDone", { made: num(roms.rebuilt.made), moved: num(roms.rebuilt.moved) })}</p>
+        <p role="status">{t(roms.insideMode ? "romInsideDone" : "romConvertDone", { made: num(roms.rebuilt.made), moved: num(roms.rebuilt.moved) })}</p>
       {/if}
     </div>
   </div>

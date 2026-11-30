@@ -1774,6 +1774,46 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cmdRomInside",
+        [
+            "Dá aos arquivos de dentro dos zips e 7z identificados os nomes do DAT, regravando cada arquivo no lugar (o antigo vai para uma pasta; entra no Histórico)",
+            "Gives the files inside the identified zips and 7z the names of the DAT, writing each archive again in place (the old one goes to a folder; it goes into the History)",
+            "Da a los archivos de dentro de los zip y 7z identificados los nombres del DAT, regrabando cada archivo en su sitio (el antiguo va a una carpeta; entra en el Historial)",
+        ],
+    ),
+    (
+        "romInsidePlan",
+        [
+            "{n} arquivo(s) a regravar, {conflicts} deixado(s) como está(ão)",
+            "{n} archive(s) to write again, {conflicts} left as they are",
+            "{n} archivo(s) a regrabar, {conflicts} dejado(s) como están",
+        ],
+    ),
+    (
+        "romInsideAsk",
+        [
+            "Regravar {n} arquivo(s) com os nomes do DAT?",
+            "Write {n} archive(s) again with the DAT's names?",
+            "¿Regrabar {n} archivo(s) con los nombres del DAT?",
+        ],
+    ),
+    (
+        "romInsideDone",
+        [
+            "{made} regravado(s)",
+            "{made} written again",
+            "{made} regrabado(s)",
+        ],
+    ),
+    (
+        "romConvert_rar",
+        [
+            "um RAR não pode ser regravado: converta antes",
+            "a RAR cannot be written: convert it first",
+            "un RAR no se puede regrabar: conviértelo antes",
+        ],
+    ),
+    (
         "argRomGentle",
         [
             "Poupa o computador: um arquivo por vez, com prioridade baixa (mais lento)",

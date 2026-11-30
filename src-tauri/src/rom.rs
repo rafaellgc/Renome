@@ -405,6 +405,35 @@ pub(crate) async fn rom_rebuild_plan(
     .await?
 }
 
+/// Works out the rewriting of archives whose inner file names are not the
+/// DAT's (`fixes`: the archive and (name now, name in the DAT) pairs); the
+/// plan is kept for [`rom_rebuild_run`]. `None` when stopped.
+#[tauri::command]
+pub(crate) async fn rom_inside_plan(
+    app: AppHandle,
+    fixes: Vec<(PathBuf, Vec<(String, String)>)>,
+    originals: Option<PathBuf>,
+) -> Result<Option<PlanView>, String> {
+    let stop = stop_signal(&app);
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let options = rom::convert::inside_options(&fixes, originals);
+        let Some(plan) = rom::convert::plan_inside(&fixes, &mut |_, _| {}, &stop)? else {
+            return Ok(None);
+        };
+        let view = PlanView {
+            totals: plan.totals.clone(),
+            todo: plan.games.len(),
+            games: plan.games.iter().take(PLAN_SHOWN).cloned().collect(),
+            conflicts: plan.conflicts.iter().take(PLAN_SHOWN).cloned().collect(),
+            movable: 0,
+        };
+        *state.rom_plan.locked() = Some((plan, options));
+        Ok(Some(view))
+    })
+    .await?
+}
+
 /// Works out what converting the archives of a folder to another format
 /// would do; the plan is kept for [`rom_rebuild_run`]. `None` when stopped.
 #[tauri::command]

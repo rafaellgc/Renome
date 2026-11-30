@@ -172,6 +172,135 @@ pub fn plan(
             items,
             missing: Vec::new(),
             disk: false,
+            output: None,
+        });
+    }
+    progress(total, total);
+    plan.totals.conflicts = plan.conflicts.len();
+    Ok(Some(plan))
+}
+
+/// The options a rewriting of the archives of `fixes` runs with: the
+/// folder they all are in is the base (the old files go to `originals`,
+/// default `_replaced` in it).
+pub fn inside_options(
+    fixes: &[(PathBuf, Vec<(String, String)>)],
+    originals: Option<PathBuf>,
+) -> Options {
+    let mut base: Option<PathBuf> = None;
+    for (p, _) in fixes {
+        let dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
+        base = Some(match base {
+            None => dir,
+            Some(b) => b
+                .ancestors()
+                .find(|a| dir.starts_with(a))
+                .map(Path::to_path_buf)
+                .unwrap_or_default(),
+        });
+    }
+    options(&base.unwrap_or_default(), Output::Zip, originals)
+}
+
+/// Works out the rewriting of archives whose files have other names than
+/// the DAT's: for each `(archive, [(name now, name in the DAT)])` the
+/// archive is made again, in its own format, with the new names, in the
+/// same place. The old one goes to the folder `o` names. A RAR cannot be
+/// written: it is listed (`rar`) and left as it is.
+pub fn plan_inside(
+    fixes: &[(PathBuf, Vec<(String, String)>)],
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Plan>, String> {
+    let mut plan = Plan::default();
+    let total = fixes.len() as u64;
+    for (n, (path, renames)) in fixes.iter().enumerate() {
+        if cancelled() {
+            return Ok(None);
+        }
+        progress(n as u64, total);
+        let conflict = |why: &str, item: String| Conflict {
+            dat: String::new(),
+            game: path.to_string_lossy().into_owned(),
+            item,
+            why: why.into(),
+        };
+        if renames.is_empty() {
+            continue;
+        }
+        let output = match kind_of(path) {
+            Some("zip") => {
+                if zip_is(path, true) {
+                    Output::ZipZstd
+                } else {
+                    Output::Zip
+                }
+            }
+            Some("7z") => Output::SevenZ,
+            _ => {
+                plan.conflicts.push(conflict("rar", String::new()));
+                continue;
+            }
+        };
+        let Some(c) = hash::examine(path, &|_| true, false, &|_| !cancelled()) else {
+            return Ok(None);
+        };
+        if c.broken || c.inners.iter().any(|i| i.hashes.is_none()) {
+            plan.conflicts.push(conflict("unreadable", String::new()));
+            continue;
+        }
+        let map: std::collections::HashMap<&str, &str> = renames
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let mut items = Vec::new();
+        let mut names: HashSet<String> = HashSet::new();
+        let mut bad = false;
+        for i in &c.inners {
+            let name = map.get(i.name.as_str()).copied().unwrap_or(&i.name);
+            let (Some(h), Some(rel)) = (i.hashes, inside(name)) else {
+                bad = true;
+                break;
+            };
+            if !names.insert(rel.to_lowercase()) {
+                bad = true;
+                break;
+            }
+            items.push(PlanItem {
+                name: rel,
+                size: h.size,
+                crc32: h.crc32,
+                from: Origin {
+                    path: path.clone(),
+                    inner: Some(i.name.clone()),
+                    skip: 0,
+                    text: None,
+                },
+                disk: false,
+                sha1: None,
+            });
+        }
+        if bad || items.is_empty() {
+            plan.conflicts.push(conflict("path", String::new()));
+            continue;
+        }
+        plan.totals.complete += 1;
+        plan.totals.replaced += 1;
+        plan.totals.files += items.len();
+        plan.totals.bytes += items.iter().map(|i| i.size).sum::<u64>();
+        plan.games.push(GamePlan {
+            dat: String::new(),
+            name: path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            target: path.clone(),
+            action: Action::Replace,
+            complete: true,
+            items,
+            missing: Vec::new(),
+            disk: false,
+            output: Some(output),
         });
     }
     progress(total, total);

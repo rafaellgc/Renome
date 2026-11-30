@@ -616,6 +616,24 @@ fn rom() -> Command {
                 ),
         )
         .subcommand(
+            rom_options(Command::new("rename-inside").about(t("cmdRomInside", &[])))
+                .arg(
+                    Arg::new("originals")
+                        .long("originals")
+                        .help(t("argRomConvertOriginals", &[]))
+                        .value_name("DIR")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("yes")
+                        .long("yes")
+                        .short('y')
+                        .help(t("argYes", &[]))
+                        .action(ArgAction::SetTrue),
+                ),
+        )
+        .subcommand(
             Command::new("convert")
                 .about(t("cmdRomConvert", &[]))
                 .arg(

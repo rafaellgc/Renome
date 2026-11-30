@@ -1318,7 +1318,16 @@
                   ondiff: () => roms.diff(),
                   onverify: () => roms.verify(),
                   onrebuild: () => (roms.rebuildOpen = true),
-                  onconvert: () => (roms.convertOpen = true),
+                  onconvert: () => {
+                    roms.insideMode = false;
+                    roms.convertOpen = true;
+                  },
+                  oninside: () => {
+                    roms.insideMode = true;
+                    roms.convertOpen = true;
+                    void roms.planInside();
+                  },
+                  insideCount: roms.insideCount,
                   toolMessage: roms.toolMessage,
                   toolFailed: roms.toolFailed,
                   diffText: roms.diffText,

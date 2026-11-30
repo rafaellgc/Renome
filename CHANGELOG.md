@@ -15,6 +15,11 @@ changed in the code between releases and is kept for the unreleased work.
   at a time, low priority), the **Verify integrity** button in the window,
   `rom empty-quarantine` (to the Trash) and `rom batch` (profiles in a
   JSON file). Torrent-style (bit-exact) zips are not made.
+- ROMs: **Fix names inside the archives** (window, and `rom rename-inside`):
+  a zip or 7z that holds a whole game but names its files differently from
+  the DAT is written again in place with the DAT's names (new one beside,
+  read back, the old one to `_replaced`; History, undo). A RAR is told to
+  be converted first.
 - ROMs: **Convert collection** (window and `rom convert DIR --format
   zip|zip-zstd|7z|folders`) changes the format of the zip/7z/RAR files of
   a folder in place, without a DAT: each new archive is written beside,

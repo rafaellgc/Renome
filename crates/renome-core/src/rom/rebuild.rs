@@ -162,6 +162,9 @@ pub struct GamePlan {
     /// game, beside the game's zip or 7z. `items` has it alone.
     #[serde(default)]
     pub disk: bool,
+    /// The kind of archive this one is made as, when not the run's.
+    #[serde(default)]
+    pub output: Option<Output>,
 }
 
 /// A set that cannot be made as asked.
@@ -929,6 +932,7 @@ pub fn plan(
                     items: vec![d],
                     missing: Vec::new(),
                     disk: true,
+                    output: None,
                 });
             }
             if items.is_empty() {
@@ -983,6 +987,7 @@ pub fn plan(
                 items,
                 missing,
                 disk: false,
+                output: None,
             });
         }
     }
@@ -1280,7 +1285,8 @@ pub fn run(
         }
         let _ = fs::remove_file(&temp);
         let _ = fs::remove_dir_all(&temp);
-        let r: Result<bool, String> = match o.output {
+        let output = g.output.unwrap_or(o.output);
+        let r: Result<bool, String> = match output {
             _ if g.disk => g
                 .items
                 .first()
@@ -1296,7 +1302,7 @@ pub fn run(
                         name: i.name.clone(),
                     })
                     .collect();
-                pack::pack_as(&temp, &sources, o.output == Output::ZipZstd, cancelled)
+                pack::pack_as(&temp, &sources, output == Output::ZipZstd, cancelled)
                     .map(|p| p.is_some())
             }
             Output::SevenZ => write_sevenz(&temp, &g.items, cancelled),
@@ -1432,7 +1438,7 @@ pub fn run(
                 if g.action == Action::Replace {
                     out.replaced += 1;
                 }
-                match o.output {
+                match g.output.unwrap_or(o.output) {
                     _ if g.disk => created.push(g.target.clone()),
                     Output::Zip | Output::ZipZstd | Output::SevenZ => {
                         created.push(g.target.clone())

@@ -342,6 +342,10 @@ pub struct FileResult {
     /// How many files in an archive the DAT does not know (or that are
     /// not the game's).
     pub extra: usize,
+    /// For an archive that holds a whole game: the files inside whose
+    /// names are not the DAT's, as (name now, name in the DAT).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1196,6 +1200,13 @@ fn plan(
             ),
             _ => (String::new(), 0, String::new(), 0),
         };
+        let inside = if archive {
+            locate(index, parts[0], &dat, &game)
+                .map(|r| inner_renames(index, parts, r.dat, r.entry))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let mut result = FileResult {
             fate: Fate::Identified,
             name: rename.then(|| new_name.clone()),
@@ -1206,6 +1217,7 @@ fn plan(
             game_files,
             missing,
             extra: 0,
+            inside,
         };
         // Two copies of one file: only the first is named.
         if !archive
@@ -1302,6 +1314,46 @@ fn locate(index: &Index, f: &Found, dat: &str, game: &str) -> Option<Ref> {
         .iter()
         .copied()
         .find(|r| index.dats[r.dat as usize].name == dat && index.entry(*r).name == game)
+}
+
+/// The files of an archive that holds the whole game `(dat, entry)` whose
+/// names are not the DAT's: (name now, name in the DAT). Empty when the
+/// names cannot be told one to one, or are not plain paths.
+fn inner_renames(index: &Index, parts: &[&Found], dat: u32, entry: u32) -> Vec<(String, String)> {
+    let mut used: HashSet<u32> = HashSet::new();
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut news: HashSet<String> = HashSet::new();
+    // Files already named right take their item first.
+    let mut order: Vec<&&Found> = parts.iter().collect();
+    order.sort_by_key(|f| {
+        let old = f.place.inner.clone().unwrap_or_default();
+        !f.refs.iter().any(|r| {
+            (r.dat, r.entry) == (dat, entry) && index.item(*r).name.replace('\\', "/") == old
+        })
+    });
+    for f in order {
+        let old = f.place.inner.clone().unwrap_or_default();
+        let Some(r) = f
+            .refs
+            .iter()
+            .filter(|r| (r.dat, r.entry) == (dat, entry) && !used.contains(&r.item))
+            .min_by_key(|r| index.item(**r).name.replace('\\', "/") != old)
+        else {
+            return Vec::new();
+        };
+        used.insert(r.item);
+        let Some(new) = super::rebuild::inside(&index.item(*r).name) else {
+            return Vec::new();
+        };
+        if !news.insert(new.to_lowercase()) {
+            return Vec::new();
+        }
+        if new != old {
+            out.push((old, new));
+        }
+    }
+    out.sort();
+    out
 }
 
 /// The game an archive left alone comes closest to, and how it falls

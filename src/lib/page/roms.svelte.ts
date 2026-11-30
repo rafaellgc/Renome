@@ -39,6 +39,8 @@ export class Roms {
   /** The rebuild dialog: open, the last plan, what it did. */
   rebuildOpen = $state(false);
   convertOpen = $state(false);
+  /** The conversion dialog is for the names inside the archives, not for the format. */
+  insideMode = $state(false);
   plan = $state<RomPlanView | null>(null);
   rebuilt = $state<RomRebuilt | null>(null);
   rebuildError = $state("");
@@ -251,6 +253,30 @@ export class Roms {
       this.rebuildError = tError(e);
     } finally {
       off();
+      this.progress = null;
+    }
+  }
+
+  /** How many archives of the last scan have files with other names than the DAT's. */
+  get insideCount() {
+    return Object.values(this.files).filter((f) => f.inside?.length).length;
+  }
+
+  /** Works out the rewriting of the archives whose inner names are not the DAT's. */
+  async planInside() {
+    if (this.progress) return;
+    const fixes = Object.entries(this.files)
+      .filter(([, f]) => f.inside?.length)
+      .map(([p, f]) => [p, f.inside!] as [string, [string, string][]]);
+    this.plan = null;
+    this.rebuilt = null;
+    this.rebuildError = "";
+    this.progress = { done: 0, total: 0 };
+    try {
+      this.plan = await api.romInsidePlan(fixes, null);
+    } catch (e) {
+      this.rebuildError = tError(e);
+    } finally {
       this.progress = null;
     }
   }

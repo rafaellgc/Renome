@@ -902,6 +902,8 @@ export interface RomFile {
   /** How many of the game's files are missing, and how many in an archive are not its own. */
   missing?: number;
   extra?: number;
+  /** For an archive that holds a whole game: the files inside with other names than the DAT's, (now, in the DAT). */
+  inside?: [string, string][];
 }
 /** A DAT file of the rule's list (Rust's `rom::DatFile`). */
 export interface RomDatFile {

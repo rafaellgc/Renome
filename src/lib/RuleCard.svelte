@@ -105,6 +105,8 @@
       onverify: () => void;
       onrebuild: () => void;
       onconvert: () => void;
+      oninside: () => void;
+      insideCount: number;
       toolMessage: string;
       toolFailed: boolean;
       diffText: string;
@@ -672,6 +674,7 @@
             <button disabled={!!rom.progress} onclick={rom.onverify}>{t("romVerify")}</button>
             <button disabled={!!rom.progress} onclick={rom.onrebuild}>{t("romRebuild")}</button>
             <button disabled={!!rom.progress} onclick={rom.onconvert}>{t("romConvert")}</button>
+            <button disabled={!!rom.progress || !rom.insideCount} onclick={rom.oninside}>{t("romInside", { n: rom.insideCount })}</button>
           </div>
           {#if rom.toolMessage}<p class="hint" class:err={rom.toolFailed} role="status">{rom.toolMessage}</p>{/if}
           {#if rom.diffText}<pre class="mono diff">{rom.diffText}</pre>{/if}

@@ -1281,3 +1281,81 @@ fn convert_changes_the_archives_in_place_and_the_undo_gives_them_back() {
         zip::CompressionMethod::Deflated
     );
 }
+
+#[test]
+fn names_inside_an_archive_are_found_and_rewritten_to_the_dats() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb};
+    use renome_core::rom::{convert, scan};
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (bytes(1, 800), bytes(2, 900));
+    let col = d.path().join("col");
+    std::fs::create_dir_all(&col).unwrap();
+    {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(col.join("Game.zip")).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("wrong one.bin", o).unwrap();
+        std::io::Write::write_all(&mut z, &a).unwrap();
+        z.start_file("sub/Two.BIN", o).unwrap();
+        std::io::Write::write_all(&mut z, &b).unwrap();
+        z.finish().unwrap();
+    }
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game"><rom name="one.rom" size="800" crc="{:08x}"/><rom name="sub/two.rom" size="900" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&b)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let rep = scan(
+        &dats,
+        std::slice::from_ref(&col),
+        &Options::default(),
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let r = &rep.files[&col.join("Game.zip")];
+    assert_eq!(
+        r.inside,
+        [
+            ("sub/Two.BIN".to_string(), "sub/two.rom".to_string()),
+            ("wrong one.bin".to_string(), "one.rom".to_string())
+        ]
+    );
+    let fixes = vec![(col.join("Game.zip"), r.inside.clone())];
+    let o: Rb = convert::inside_options(&fixes, None);
+    let plan = convert::plan_inside(&fixes, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
+    let history = History::new(d.path().join("hist"));
+    let out = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let mut z = zip::ZipArchive::new(std::fs::File::open(col.join("Game.zip")).unwrap()).unwrap();
+    let mut names: Vec<String> = (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["one.rom", "sub/two.rom"]);
+    assert!(col.join("_replaced/Game.zip").exists());
+    // Scanned again: right as it is.
+    let rep = scan(
+        &dats,
+        std::slice::from_ref(&col),
+        &Options::default(),
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(rep.files[&col.join("Game.zip")].inside.is_empty());
+    history.undo(out.history_id.as_deref().unwrap()).unwrap();
+    let z = zip::ZipArchive::new(std::fs::File::open(col.join("Game.zip")).unwrap()).unwrap();
+    assert!(
+        z.file_names()
+            .any(|n| n.is_ok_and(|n| n == "wrong one.bin"))
+    );
+}

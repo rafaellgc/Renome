@@ -2634,6 +2634,14 @@ are preferred to archived ones.
     through the quarantine slot of the options. CLI `rom convert`, window
     dialog `RomConvert.svelte` (`rom_convert_plan`, then
     `rom_rebuild_run`).
+  - **Names inside archives**: `FileResult.inside` lists, for an archive
+    that holds a whole game, (name now, name in the DAT) of each file
+    that differs (`scan::inner_renames`, one-to-one, plain paths only);
+    `convert::plan_inside` makes the plan (`GamePlan.output` keeps the
+    archive's own format: zip, zip with Zstandard, 7z) and
+    `rebuild::run` rewrites each in place. CLI `rom rename-inside`; the
+    window button counts the archives and opens the conversion dialog in
+    "inside" mode (`rom_inside_plan`).
 - Not done: torrent-style (bit-exact) zips, cleaning zips, creating CHD.
 
 

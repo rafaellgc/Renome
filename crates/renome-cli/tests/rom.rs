@@ -913,3 +913,49 @@ fn convert_turns_zips_into_7z_in_place_and_the_undo_gives_them_back() {
     assert_eq!(code, 0, "{err}");
     assert!(col.join("G.zip").exists() && !col.join("G.7z").exists());
 }
+
+#[test]
+fn rename_inside_rewrites_the_names_in_a_zip_and_the_undo_gives_it_back() {
+    let p = Place::new("inside");
+    let a = bytes(1, 300);
+    let col = p.root.join("col");
+    std::fs::create_dir_all(&col).unwrap();
+    {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(col.join("Alpha Tale.zip")).unwrap());
+        z.start_file("odd name.bin", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut z, &a).unwrap();
+        z.finish().unwrap();
+    }
+    let args = |extra: &[&str]| -> Vec<String> {
+        let mut v = vec![
+            "rom".to_string(),
+            "rename-inside".into(),
+            col.to_str().unwrap().into(),
+            "--dat".into(),
+            p.dat(),
+        ];
+        v.extend(extra.iter().map(|s| s.to_string()));
+        v
+    };
+    let run = |extra: &[&str]| {
+        let a = args(extra);
+        let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+        p.run(&refs)
+    };
+    let (code, out, err) = run(&[]);
+    assert_ne!(code, 0, "{out}");
+    assert!(err.contains("yes"), "{err}");
+    let (code, out, err) = run(&["--yes", "--json"]);
+    assert_eq!(code, 0, "{err}\n{out}");
+    assert_eq!(json(&out)["made"], 1, "{out}");
+    let z = zip::ZipArchive::new(std::fs::File::open(col.join("Alpha Tale.zip")).unwrap()).unwrap();
+    assert!(
+        z.file_names()
+            .any(|n| n.is_ok_and(|n| n == "Alpha Tale.bin"))
+    );
+    let (code, _, err) = p.run(&["undo", "last"]);
+    assert_eq!(code, 0, "{err}");
+    let z = zip::ZipArchive::new(std::fs::File::open(col.join("Alpha Tale.zip")).unwrap()).unwrap();
+    assert!(z.file_names().any(|n| n.is_ok_and(|n| n == "odd name.bin")));
+}
