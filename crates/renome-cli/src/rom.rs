@@ -723,8 +723,7 @@ fn profile_args(p: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<St
 fn batch(m: &ArgMatches) -> Result<Exit, String> {
     let file = m.get_one::<PathBuf>("file").cloned().unwrap_or_default();
     let only: Vec<&String> = many(m, "only");
-    let text = std::fs::read_to_string(&file)
-        .map_err(|e| format!("{}: {e}", out::path(&file)))?;
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", out::path(&file)))?;
     let list: Vec<serde_json::Value> =
         serde_json::from_str(&text).map_err(|_| t("romBatchBadFile", &[]))?;
     let mut worst = Exit::Done;
@@ -811,7 +810,11 @@ fn convert(m: &ArgMatches) -> Result<Exit, String> {
             println!("  {from} -> {}", out::path(&g.target));
         }
         for c in &plan.conflicts {
-            out::error(&format!("{}: {}", c.game, t(&format!("romConvert_{}", c.why), &[])));
+            out::error(&format!(
+                "{}: {}",
+                c.game,
+                t(&format!("romConvert_{}", c.why), &[])
+            ));
         }
         out::note(&t(
             "romConvertPlan",
@@ -882,24 +885,22 @@ fn convert(m: &ArgMatches) -> Result<Exit, String> {
 
 /// Sends what is in a quarantine folder to the Trash.
 fn empty_quarantine(m: &ArgMatches) -> Result<Exit, String> {
-    let dir = m
-        .get_one::<PathBuf>("dir")
-        .cloned()
-        .unwrap_or_default();
+    let dir = m.get_one::<PathBuf>("dir").cloned().unwrap_or_default();
     let dry = m.get_flag("dry-run");
     let days = m.get_one::<u64>("older-than").copied();
     let r = rom::quarantine::clean(&dir, days, dry).map_err(|e| t(&e, &[]))?;
     if out::json() {
-        println!(
-            "{}",
-            serde_json::to_string(&r).map_err(|e| e.to_string())?
-        );
+        println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
     } else {
         for (p, why) in &r.errors {
             out::error(&format!("{}: {}", out::path(p), t(why, &[])));
         }
         out::note(&t(
-            if dry { "romQuarantineWould" } else { "romQuarantineDone" },
+            if dry {
+                "romQuarantineWould"
+            } else {
+                "romQuarantineDone"
+            },
             &[
                 ("n", &r.files),
                 ("mb", &(r.bytes / 1_000_000)),
@@ -907,7 +908,11 @@ fn empty_quarantine(m: &ArgMatches) -> Result<Exit, String> {
             ],
         ));
     }
-    Ok(if r.errors.is_empty() { Exit::Done } else { Exit::Failed })
+    Ok(if r.errors.is_empty() {
+        Exit::Done
+    } else {
+        Exit::Failed
+    })
 }
 
 fn verify(m: &ArgMatches) -> Result<Exit, String> {

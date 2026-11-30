@@ -26,7 +26,10 @@ fn kind_of(p: &Path) -> Option<&'static str> {
 /// Whether every file of the zip is compressed with Zstandard (`zstd`) or
 /// with Deflate (not `zstd`).
 fn zip_is(path: &Path, zstd: bool) -> bool {
-    let Some(mut z) = File::open(path).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else {
+    let Some(mut z) = File::open(path)
+        .ok()
+        .and_then(|f| zip::ZipArchive::new(f).ok())
+    else {
         return false;
     };
     let want = if zstd {

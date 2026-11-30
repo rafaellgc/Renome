@@ -170,8 +170,19 @@ mod tests {
                 Custom::Size(4096, 100, 100)
             ]
         );
-        for bad in ["sig 5 32", "sig zz 4", "size 0 0 4", "size 8 9 4", "nope", "sig 41 0"] {
-            assert_eq!(parse_custom(bad), Err("romBadHeaderRule".to_string()), "{bad}");
+        for bad in [
+            "sig 5 32",
+            "sig zz 4",
+            "size 0 0 4",
+            "size 8 9 4",
+            "nope",
+            "sig 41 0",
+        ] {
+            assert_eq!(
+                parse_custom(bad),
+                Err("romBadHeaderRule".to_string()),
+                "{bad}"
+            );
         }
     }
 }

@@ -1747,11 +1747,7 @@ const CLI: &[(&str, [&str; 3])] = &[
     ),
     (
         "romConvertNone",
-        [
-            "Não é uma pasta",
-            "Not a folder",
-            "No es una carpeta",
-        ],
+        ["Não é uma pasta", "Not a folder", "No es una carpeta"],
     ),
     (
         "romConvert_name",

@@ -888,7 +888,8 @@ fn convert_turns_zips_into_7z_in_place_and_the_undo_gives_them_back() {
     std::fs::create_dir_all(&col).unwrap();
     {
         let mut z = zip::ZipWriter::new(std::fs::File::create(col.join("G.zip")).unwrap());
-        z.start_file("a.rom", zip::write::SimpleFileOptions::default()).unwrap();
+        z.start_file("a.rom", zip::write::SimpleFileOptions::default())
+            .unwrap();
         std::io::Write::write_all(&mut z, &bytes(1, 900)).unwrap();
         z.finish().unwrap();
     }

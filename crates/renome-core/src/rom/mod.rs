@@ -12,12 +12,12 @@ pub mod filter;
 pub mod hash;
 pub mod headers;
 pub mod integrity;
-pub mod quarantine;
 pub mod pack;
-pub mod sheets;
+pub mod quarantine;
 pub mod rebuild;
 pub mod rule;
 pub mod scan;
+pub mod sheets;
 
 pub use dat::{Dat, DatFile, Entry, Item, Kind, Loaded, Status, inspect, load};
 pub use datmake::{Changed, Diff, FolderOptions, Mode, diff, fixdats, from_folder};

@@ -872,8 +872,7 @@ fn sevenz_output_is_read_back_and_undone() {
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     let file = out.join("Game.7z");
     assert!(file.exists());
-    let mut rd =
-        sevenz_rust2::ArchiveReader::open(&file, sevenz_rust2::Password::empty()).unwrap();
+    let mut rd = sevenz_rust2::ArchiveReader::open(&file, sevenz_rust2::Password::empty()).unwrap();
     let mut got = std::collections::BTreeMap::new();
     rd.for_each_entries(|e, data| {
         let mut v = Vec::new();
@@ -962,7 +961,10 @@ fn disk_images_are_copied_in_rebuild_beside_the_zip_or_inside_the_folder() {
         .unwrap()
         .unwrap();
         assert!(
-            again.games.iter().all(|g| g.action == rebuild::Action::Same),
+            again
+                .games
+                .iter()
+                .all(|g| g.action == rebuild::Action::Same),
             "{output:?}"
         );
         history.undo(r.history_id.as_deref().unwrap()).unwrap();
@@ -1025,8 +1027,8 @@ fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
             assert_eq!(std::fs::read(out.join("One/one.rom")).unwrap(), body);
             assert_eq!(std::fs::read(out.join("Two/two.rom")).unwrap(), other);
         } else {
-            let mut z = zip::ZipArchive::new(std::fs::File::open(out.join("One.zip")).unwrap())
-                .unwrap();
+            let mut z =
+                zip::ZipArchive::new(std::fs::File::open(out.join("One.zip")).unwrap()).unwrap();
             let mut got = Vec::new();
             std::io::Read::read_to_end(&mut z.by_name("one.rom").unwrap(), &mut got).unwrap();
             assert_eq!(got, body);
@@ -1047,7 +1049,11 @@ fn standalone_sets_take_the_bios_chain_and_the_devices() {
         std::fs::write(src.join(n), b).unwrap();
     }
     let rom = |n: &str, b: &Vec<u8>| {
-        format!(r#"<rom name="{n}" size="{}" crc="{:08x}"/>"#, b.len(), crc32fast::hash(b))
+        format!(
+            r#"<rom name="{n}" size="{}" crc="{:08x}"/>"#,
+            b.len(),
+            crc32fast::hash(b)
+        )
     };
     let xml = format!(
         r#"<mame><machine name="m" romof="bios1">{}<device_ref name="dev"/></machine>
@@ -1185,9 +1191,11 @@ fn rebuild_makes_the_track_sheet_of_the_dat_from_the_persons_own() {
         wanted
     );
     // The person's sheet was not touched.
-    assert!(std::fs::read_to_string(src.join("my.cue"))
-        .unwrap()
-        .contains("t1.bin"));
+    assert!(
+        std::fs::read_to_string(src.join("my.cue"))
+            .unwrap()
+            .contains("t1.bin")
+    );
 }
 
 #[test]
@@ -1213,8 +1221,7 @@ fn convert_changes_the_archives_in_place_and_the_undo_gives_them_back() {
     make_zip(&col.join("sub/B.zip"));
     let history = History::new(d.path().join("hist"));
     let read7 = |p: &std::path::Path| {
-        let mut r =
-            sevenz_rust2::ArchiveReader::open(p, sevenz_rust2::Password::empty()).unwrap();
+        let mut r = sevenz_rust2::ArchiveReader::open(p, sevenz_rust2::Password::empty()).unwrap();
         let mut got = std::collections::BTreeMap::new();
         r.for_each_entries(|e, data| {
             let mut v = Vec::new();
@@ -1227,7 +1234,9 @@ fn convert_changes_the_archives_in_place_and_the_undo_gives_them_back() {
     };
     // To 7z: the extension changes, the zips go to the originals folder.
     let o = convert::options(&col, Output::SevenZ, None);
-    let plan = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
+    let plan = convert::plan(&col, &o, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
     assert_eq!(plan.games.len(), 2, "{:?}", plan.totals);
     let r = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
     assert!(r.errors.is_empty(), "{:?}", r.errors);
@@ -1236,14 +1245,18 @@ fn convert_changes_the_archives_in_place_and_the_undo_gives_them_back() {
     assert_eq!(got["dir/two.rom"], b);
     assert!(!col.join("A.zip").exists());
     // Again: nothing to do.
-    let again = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
+    let again = convert::plan(&col, &o, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
     assert!(again.games.is_empty());
     history.undo(r.history_id.as_deref().unwrap()).unwrap();
     assert!(col.join("A.zip").exists() && col.join("sub/B.zip").exists());
     assert!(!col.join("A.7z").exists());
     // To Zstandard zips, in the same place: the old ones are kept aside.
     let o = convert::options(&col, Output::ZipZstd, None);
-    let plan = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
+    let plan = convert::plan(&col, &o, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
     assert_eq!(plan.totals.replaced, 2);
     let r = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
     assert!(r.errors.is_empty(), "{:?}", r.errors);
@@ -1253,8 +1266,14 @@ fn convert_changes_the_archives_in_place_and_the_undo_gives_them_back() {
         zip::CompressionMethod::Zstd
     );
     assert!(col.join("_replaced/A.zip").exists());
-    let again = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
-    assert!(again.games.is_empty() && again.totals.same == 2, "{:?}", again.totals);
+    let again = convert::plan(&col, &o, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
+    assert!(
+        again.games.is_empty() && again.totals.same == 2,
+        "{:?}",
+        again.totals
+    );
     history.undo(r.history_id.as_deref().unwrap()).unwrap();
     let mut z = zip::ZipArchive::new(std::fs::File::open(col.join("A.zip")).unwrap()).unwrap();
     assert_eq!(

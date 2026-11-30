@@ -27,9 +27,7 @@ fn token(s: &str, from: usize) -> Option<(Range<usize>, Range<usize>)> {
         let end = inner.find('"')?;
         Some((start..start + end + 2, start + 1..start + 1 + end))
     } else {
-        let end = r
-            .find([' ', '\t', '\r', '\n'])
-            .unwrap_or(r.len());
+        let end = r.find([' ', '\t', '\r', '\n']).unwrap_or(r.len());
         Some((start..start + end, start..start + end))
     }
 }
@@ -57,10 +55,15 @@ fn names(text: &str, name: &str) -> Vec<(Range<usize>, bool)> {
         } else {
             let t = line.trim_start();
             let lead = line.len() - t.len();
-            if t.len() >= 5 && t[..4].eq_ignore_ascii_case("FILE") && t[4..].starts_with([' ', '\t'])
+            if t.len() >= 5
+                && t[..4].eq_ignore_ascii_case("FILE")
+                && t[4..].starts_with([' ', '\t'])
                 && let Some((full, inner)) = token(line, lead + 4)
             {
-                out.push((base + inner.start..base + inner.end, full.len() != inner.len()));
+                out.push((
+                    base + inner.start..base + inner.end,
+                    full.len() != inner.len(),
+                ));
             }
         }
     }
@@ -112,7 +115,10 @@ mod tests {
     #[test]
     fn a_cue_keeps_everything_but_the_names() {
         let cue = "REM x\r\nFILE \"old one.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\nFILE Two.BIN BINARY\r\n";
-        let m = map(&[("old one.bin", "Game (Track 1).bin"), ("two.bin", "Game (Track 2).bin")]);
+        let m = map(&[
+            ("old one.bin", "Game (Track 1).bin"),
+            ("two.bin", "Game (Track 2).bin"),
+        ]);
         assert_eq!(
             rewrite(cue, "a.cue", &m).unwrap(),
             "REM x\r\nFILE \"Game (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\nFILE \"Game (Track 2).bin\" BINARY\r\n"

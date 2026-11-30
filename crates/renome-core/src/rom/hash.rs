@@ -128,7 +128,13 @@ pub fn examine(
     strong: bool,
     tick: &dyn Fn(u64) -> bool,
 ) -> Option<Container> {
-    examine_with(path, wanted, strong, &super::headers::Rules::default(), tick)
+    examine_with(
+        path,
+        wanted,
+        strong,
+        &super::headers::Rules::default(),
+        tick,
+    )
 }
 
 /// [`examine`], with the header rules the person added.
@@ -553,7 +559,12 @@ impl HashStore {
             // A header whose rest is wanted now, and was not looked at before.
             if headerless.is_none()
                 && !s.archive
-                && loose_header(path, i.size, rules.unwrap_or(&super::headers::Rules::default())).is_some_and(|n| wanted(i.size - n as u64))
+                && loose_header(
+                    path,
+                    i.size,
+                    rules.unwrap_or(&super::headers::Rules::default()),
+                )
+                .is_some_and(|n| wanted(i.size - n as u64))
             {
                 return None;
             }
@@ -666,7 +677,12 @@ pub fn examine_all(
     let finished = AtomicUsize::new(0);
     let out: Mutex<Vec<Option<Container>>> = Mutex::new(vec![None; paths.len()]);
     let stopped = Arc::new(AtomicBool::new(false));
-    let threads = if how.gentle { 1 } else { how.threads.clamp(1, 16) }.min(paths.len().max(1));
+    let threads = if how.gentle {
+        1
+    } else {
+        how.threads.clamp(1, 16)
+    }
+    .min(paths.len().max(1));
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {

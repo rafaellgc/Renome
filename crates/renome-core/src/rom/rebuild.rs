@@ -1038,9 +1038,11 @@ fn stage(
             }
         }
     }
-    let headers = games
-        .iter()
-        .any(|g| g.items.iter().any(|i| i.from.skip > 0 || i.from.text.is_some()));
+    let headers = games.iter().any(|g| {
+        g.items
+            .iter()
+            .any(|i| i.from.skip > 0 || i.from.text.is_some())
+    });
     if wanted.is_empty() && !headers {
         return Ok(true);
     }
@@ -1294,7 +1296,8 @@ pub fn run(
                         name: i.name.clone(),
                     })
                     .collect();
-                pack::pack_as(&temp, &sources, o.output == Output::ZipZstd, cancelled).map(|p| p.is_some())
+                pack::pack_as(&temp, &sources, o.output == Output::ZipZstd, cancelled)
+                    .map(|p| p.is_some())
             }
             Output::SevenZ => write_sevenz(&temp, &g.items, cancelled),
             Output::Folders => g
@@ -1431,7 +1434,9 @@ pub fn run(
                 }
                 match o.output {
                     _ if g.disk => created.push(g.target.clone()),
-                    Output::Zip | Output::ZipZstd | Output::SevenZ => created.push(g.target.clone()),
+                    Output::Zip | Output::ZipZstd | Output::SevenZ => {
+                        created.push(g.target.clone())
+                    }
                     Output::Folders => {
                         for i in &g.items {
                             created.push(g.target.join(&i.name));
