@@ -1315,6 +1315,7 @@
                   onmakedat: (o) => roms.makeDat(o),
                   onfixdat: () => roms.fixdat(),
                   ondiff: () => roms.diff(),
+                  onverify: () => roms.verify(),
                   onrebuild: () => (roms.rebuildOpen = true),
                   toolMessage: roms.toolMessage,
                   toolFailed: roms.toolFailed,

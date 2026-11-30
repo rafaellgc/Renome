@@ -185,6 +185,34 @@ export class Roms {
     }
   }
 
+  /** Reads the files of the list again and compares them with what was kept the last time. */
+  async verify() {
+    if (this.progress) return;
+    const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
+    if (!paths.length) return;
+    this.progress = { done: 0, total: 0 };
+    this.diffText = "";
+    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    try {
+      const c = await api.romVerify(paths);
+      if (!c) {
+        this.#told(true, t("romStopped"));
+      } else {
+        const lines = c.changed.map((x) => `${x.path}${x.inner ? ` (${x.inner})` : ""}: ${t("romVerifyChanged")}`);
+        this.diffText = lines.join("\n");
+        this.#told(
+          c.changed.length === 0,
+          t("romVerifySummary", { compared: c.compared, recorded: c.recorded, changed: c.changed.length, unreadable: c.unreadable.length }),
+        );
+      }
+    } catch (e) {
+      this.#told(false, tError(e));
+    } finally {
+      off();
+      this.progress = null;
+    }
+  }
+
   /** Compares two DATs the person picks and shows what changed. */
   async diff() {
     const pick = async (title: string) => {

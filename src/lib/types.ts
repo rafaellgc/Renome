@@ -1028,6 +1028,12 @@ export interface RomPlanGame {
 }
 
 /** A rebuild plan at a glance: the counts and the first sets. */
+export interface RomCheck {
+  compared: number; recorded: number; bytes: number;
+  changed: { path: string; inner: string | null }[];
+  unreadable: string[];
+}
+
 export interface RomPlanView {
   totals: { files: number; complete: number; partial: number; absent: number; same: number; replaced: number; bytes: number; disks: number; conflicts: number };
   todo: number; games: RomPlanGame[]; movable: number;

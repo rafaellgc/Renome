@@ -296,6 +296,35 @@ pub(crate) async fn rom_diff(
     .await?
 }
 
+/// Reads every file of `paths` again and compares it with what was kept
+/// the last time (`rom-progress` as it reads). `None` when stopped.
+#[tauri::command]
+pub(crate) async fn rom_verify(
+    app: AppHandle,
+    paths: Vec<PathBuf>,
+) -> Result<Option<rom::integrity::Check>, String> {
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let store = renome_services::rom_hashes();
+        let last = std::cell::Cell::new(Instant::now());
+        let mut progress = |done: u64, total: u64| {
+            if last.get().elapsed() > Duration::from_millis(150) || done == total {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        let check = rom::integrity::verify(&paths, &store, &mut progress, &stop);
+        store.save();
+        Ok(check)
+    })
+    .await?
+}
+
 /// A rebuild plan at a glance: the counts and the first sets (a plan can
 /// hold hundreds of thousands).
 #[derive(Serialize)]

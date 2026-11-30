@@ -102,6 +102,7 @@
       onmakedat: (o: { mode: string; lowercase: boolean; clonesFromFolders: boolean }) => void;
       onfixdat: () => void;
       ondiff: () => void;
+      onverify: () => void;
       onrebuild: () => void;
       toolMessage: string;
       toolFailed: boolean;
@@ -664,6 +665,7 @@
             <button disabled={!!rom.progress} onclick={() => rom.onmakedat({ mode: makeMode, lowercase: makeLower, clonesFromFolders: makeClones })}>{t("romMakeDat")}</button>
             <button disabled={!rom.scanned || !!rom.progress} onclick={rom.onfixdat}>{t("romFixdat")}</button>
             <button onclick={rom.ondiff}>{t("romDiffDats")}</button>
+            <button disabled={!!rom.progress} onclick={rom.onverify}>{t("romVerify")}</button>
             <button disabled={!!rom.progress} onclick={rom.onrebuild}>{t("romRebuild")}</button>
           </div>
           {#if rom.toolMessage}<p class="hint" class:err={rom.toolFailed} role="status">{rom.toolMessage}</p>{/if}
