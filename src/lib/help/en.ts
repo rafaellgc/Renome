@@ -945,14 +945,13 @@ ${ex("Movie.en.ass", "Movie.en.srt")}
 <p>The DATs are made and kept by the preservation projects, not by Renome, and Renome does not download them: get them from the project and add the file or folder to the card. Each site has its own rules of use, so read them. Some starting points:</p>
 <ul>
 <li><b>No-Intro</b> (cartridge and handheld consoles): <code>https://no-intro.org</code>, the DATs come from <code>https://datomatic.no-intro.org</code></li>
-<li><b>Redump</b> (discs): <code>http://redump.org/downloads/</code></li>
+<li><b>Redump</b> (discs): <code>http://redump.org/</code></li>
 <li><b>TOSEC</b> (computers and more): <code>https://www.tosecdev.org/downloads</code></li>
 <li><b>MAME</b> (arcade): <code>https://www.mamedev.org</code> and <code>https://github.com/mamedev/mame</code>; the DAT packs of <b>progetto-SNAPS</b>: <code>https://www.progettosnaps.net/dats/</code>; <b>Pleasuredome</b>: <code>https://www.pleasuredome.org.uk</code></li>
 <li><b>FinalBurn Neo</b>: <code>https://github.com/finalburnneo/FBNeo</code> (the <code>dats</code> folder)</li>
 <li><b>libretro-database</b> (many systems, free to fetch in bulk): <code>https://github.com/libretro/libretro-database</code> (the <code>dat</code> and <code>metadat</code> folders)</li>
 <li><b>Total DOS Collection</b> (DOS): <code>http://www.totaldoscollection.org/nugnugnug/</code></li>
 <li><b>ADVANsCEne</b> (handheld scene lists): <code>https://www.advanscene.com</code></li>
-<li><b>TruRip</b> (old disc sets): its site is gone; the last sets are on the Internet Archive (<code>https://archive.org</code>, search "Trurip Dats")</li>
 </ul>
 <h4>How it identifies</h4>
 <p>Only the <b>content</b> identifies: the file's size and codes are compared with the DAT's. The file's name never decides (it only serves as a hint, in the report, to say that an unknown file has the name of an item but another size or content). Files inside <b>zip, 7z and RAR</b> are read inside; an archive that has <b>all</b> the files of a game, and nothing else, gets the game's name (the names of the files inside are checked: if they differ from the DAT's, the <b>Fix names inside the archives</b> button rewrites them). Only what can match is read: a file whose size no item has is not even opened. What was read is kept while the file's size and date do not change; <b>Read everything again</b> ignores it.</p>

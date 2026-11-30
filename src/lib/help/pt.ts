@@ -945,14 +945,13 @@ ${ex("Filme.pt-BR.ass", "Filme.pt-BR.srt")}
 <p>Os DATs são feitos e mantidos pelos projetos de preservação, não pelo Renome, e o Renome não os baixa: pegue-os no projeto e adicione o arquivo ou a pasta ao cartão. Cada site tem as suas regras de uso, então leia-as. Alguns pontos de partida:</p>
 <ul>
 <li><b>No-Intro</b> (consoles de cartucho e portáteis): <code>https://no-intro.org</code>, os DATs saem do <code>https://datomatic.no-intro.org</code></li>
-<li><b>Redump</b> (discos): <code>http://redump.org/downloads/</code></li>
+<li><b>Redump</b> (discos): <code>http://redump.org/</code></li>
 <li><b>TOSEC</b> (computadores e outros): <code>https://www.tosecdev.org/downloads</code></li>
 <li><b>MAME</b> (arcade): <code>https://www.mamedev.org</code> and <code>https://github.com/mamedev/mame</code>; os pacotes de DATs do <b>progetto-SNAPS</b>: <code>https://www.progettosnaps.net/dats/</code>; <b>Pleasuredome</b>: <code>https://www.pleasuredome.org.uk</code></li>
 <li><b>FinalBurn Neo</b>: <code>https://github.com/finalburnneo/FBNeo</code> (a pasta <code>dats</code>)</li>
 <li><b>libretro-database</b> (muitos sistemas): <code>https://github.com/libretro/libretro-database</code> (as pastas <code>dat</code> e <code>metadat</code>)</li>
 <li><b>Total DOS Collection</b> (DOS): <code>http://www.totaldoscollection.org/nugnugnug/</code></li>
 <li><b>ADVANsCEne</b> (listas de portáteis da cena): <code>https://www.advanscene.com</code></li>
-<li><b>TruRip</b> (conjuntos de discos antigos): o site saiu do ar; os últimos conjuntos estão no Internet Archive (<code>https://archive.org</code>, busque "Trurip Dats")</li>
 </ul>
 <h4>Como identifica</h4>
 <p>Só o <b>conteúdo</b> identifica: o tamanho e os códigos do arquivo são comparados com os do DAT. O nome do arquivo nunca decide (serve só de pista, no relatório, para dizer que um arquivo desconhecido tem o nome de um item, mas outro tamanho ou outro conteúdo). Arquivos dentro de <b>zip, 7z e RAR</b> são lidos por dentro; um compactado que tem <b>todos</b> os arquivos de um jogo, e nada além, recebe o nome do jogo (o nome dos arquivos dentro dele é conferido: se diferir do DAT, o botão <b>Corrigir nomes dentro dos arquivos</b> os regrava). Só se lê o que pode combinar: um arquivo cujo tamanho nenhum item tem nem é aberto. O que já foi lido fica guardado enquanto o tamanho e a data do arquivo não mudam; <b>Ler tudo de novo</b> ignora o guardado.</p>
