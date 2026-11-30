@@ -665,7 +665,7 @@ fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
     clean(&out)
 }
 
-fn walk(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
+pub(super) fn walk(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
     let mut out = Vec::new();
     for (r, root) in roots.iter().enumerate() {
         if root.is_file() {
@@ -686,7 +686,7 @@ fn walk(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
     out
 }
 
-fn globs(patterns: &[String]) -> Option<globset::GlobSet> {
+pub(super) fn globs(patterns: &[String]) -> Option<globset::GlobSet> {
     let mut b = globset::GlobSetBuilder::new();
     for p in patterns.iter().filter(|p| !p.trim().is_empty()) {
         b.add(

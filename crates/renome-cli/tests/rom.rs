@@ -742,3 +742,60 @@ fn a_filter_leaves_games_out_of_the_check() {
     assert_ne!(code, 0);
     assert!(err.contains("Invalid filter"), "{err}");
 }
+
+#[test]
+fn rebuild_shows_the_plan_asks_builds_and_the_undo_takes_it_back() {
+    let p = Place::new("rebuild");
+    let files = p.files();
+    let out_dir = p.root.join("sets");
+    let args = |extra: &[&str]| -> Vec<String> {
+        let mut v: Vec<String> = vec![
+            "rom".into(),
+            "rebuild".into(),
+            files.to_str().unwrap().into(),
+            "--dat".into(),
+            p.dat(),
+            "--to".into(),
+            out_dir.to_str().unwrap().into(),
+        ];
+        v.extend(extra.iter().map(|s| s.to_string()));
+        v
+    };
+    let run = |extra: &[&str]| {
+        let a = args(extra);
+        let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+        p.run(&refs)
+    };
+    // Without --yes and without a terminal: the plan, and it is told to confirm.
+    let (code, out, err) = run(&[]);
+    assert_ne!(code, 0, "{out}");
+    assert!(err.contains("--yes") || err.contains("yes"), "{err}");
+    assert!(!out_dir.exists());
+    let (code, out, err) = run(&["--yes", "--json"]);
+    assert_eq!(code, 0, "{err}\n{out}");
+    let v = json(&out);
+    assert_eq!(v["made"], 2, "{out}");
+    assert!(out_dir.join("Alpha Tale.zip").exists() && out_dir.join("Beta Run.zip").exists());
+    // The files are still there (copy by default), and a second run does nothing.
+    assert!(p.files().join("x.bin").exists());
+    let (code, out, _) = run(&["--yes", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(json(&out)["made"], 0, "{out}");
+    let (code, _, err) = p.run(&["undo", "last"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!out_dir.join("Alpha Tale.zip").exists());
+    // The destination inside the sources is refused.
+    let inside = files.join("out");
+    let (code, _, err) = p.run(&[
+        "rom",
+        "rebuild",
+        files.to_str().unwrap(),
+        "--dat",
+        &p.dat(),
+        "--to",
+        inside.to_str().unwrap(),
+        "--yes",
+    ]);
+    assert_ne!(code, 0);
+    assert!(err.contains("inside the source"), "{err}");
+}

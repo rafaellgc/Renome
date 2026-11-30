@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
-import type { RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
+import type { RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
 
@@ -123,6 +123,11 @@ export const api = {
     invoke<[number, number] | null>("rom_make_dat", { folder, output, options }),
   /** What changed from one DAT to another, as text (the words in `labels`). */
   romDiff: (old: string, next: string, labels: Record<string, string>) => invoke<string>("rom_diff", { old, new: next, labels }),
+  /** What a rebuild would make from these files (`rom-progress` as it reads); null when stopped. */
+  romRebuildPlan: (rule: Rule, paths: string[], options: Record<string, unknown>) =>
+    invoke<RomPlanView | null>("rom_rebuild_plan", { rule, paths, options }),
+  /** Makes the sets of the last plan. */
+  romRebuildRun: () => invoke<RomRebuilt>("rom_rebuild_run"),
   romExport: (which: "present" | "missing", description: boolean, path: string) =>
     invoke<number>("rom_export", { which, description, path }),
   /** Stops the searches under way; they keep what they found. */

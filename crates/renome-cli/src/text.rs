@@ -1740,6 +1740,130 @@ const CLI: &[(&str, [&str; 3])] = &[
     ("romDiffRenamed", ["Renomeados", "Renamed", "Renombrados"]),
     ("romDiffChanged", ["Alterados", "Changed", "Modificados"]),
     ("romDiffSame", ["Iguais", "Unchanged", "Iguales"]),
+    (
+        "cmdRomRebuild",
+        [
+            "Monta os conjuntos (um zip ou pasta por jogo) a partir dos arquivos achados, no arranjo pedido; mostra o plano e pergunta antes",
+            "Builds the sets (a zip or folder per game) from the files found, in the arrangement asked for; shows the plan and asks first",
+            "Monta los conjuntos (un zip o carpeta por juego) con los archivos encontrados, en la disposición pedida; muestra el plan y pregunta antes",
+        ],
+    ),
+    (
+        "argRomRebuildTo",
+        [
+            "Pasta onde os conjuntos são feitos (não pode estar dentro das pastas de origem)",
+            "Folder the sets are made in (not inside the source folders)",
+            "Carpeta donde se hacen los conjuntos (no puede estar dentro de las carpetas de origen)",
+        ],
+    ),
+    (
+        "argRomRebuildMode",
+        [
+            "Arranjo: split (o clone só tem o que o pai não tem), merged (o pai tem os dos clones), non-merged (cada jogo tem tudo) ou standalone (como non-merged, com a BIOS)",
+            "Arrangement: split (a clone holds only what the parent lacks), merged (the parent holds its clones' files), non-merged (every game holds everything) or standalone (like non-merged, with the BIOS)",
+            "Disposición: split (el clon solo tiene lo que el padre no), merged (el padre tiene lo de los clones), non-merged (cada juego tiene todo) o standalone (como non-merged, con la BIOS)",
+        ],
+    ),
+    (
+        "argRomRebuildFormat",
+        [
+            "Um zip por jogo (zip) ou uma pasta por jogo (folders)",
+            "A zip per game (zip) or a folder per game (folders)",
+            "Un zip por juego (zip) o una carpeta por juego (folders)",
+        ],
+    ),
+    (
+        "argRomPartial",
+        [
+            "Também monta os conjuntos que não têm todos os arquivos",
+            "Also builds the sets that lack some files",
+            "También monta los conjuntos a los que les faltan archivos",
+        ],
+    ),
+    (
+        "argRomQuarantine",
+        [
+            "Manda para esta pasta os arquivos usados (compactados só se tudo neles foi usado), em vez de deixá-los",
+            "Sends the files used to this folder (archives only when all in them was used) instead of leaving them",
+            "Manda a esta carpeta los archivos usados (comprimidos solo si se usó todo) en vez de dejarlos",
+        ],
+    ),
+    (
+        "argRomReplaced",
+        [
+            "Pasta dos conjuntos substituídos (padrão: _replaced dentro do destino)",
+            "Folder for replaced sets (default: _replaced in the destination)",
+            "Carpeta de los conjuntos reemplazados (por defecto: _replaced dentro del destino)",
+        ],
+    ),
+    (
+        "romRebuildNoDest",
+        [
+            "Diga a pasta de destino",
+            "Name the destination folder",
+            "Indica la carpeta de destino",
+        ],
+    ),
+    (
+        "romRebuildDestInSource",
+        [
+            "O destino não pode estar dentro das pastas de origem",
+            "The destination cannot be inside the source folders",
+            "El destino no puede estar dentro de las carpetas de origen",
+        ],
+    ),
+    (
+        "romRebuildSource",
+        [
+            "Não foi possível tirar um arquivo de um compactado de origem",
+            "A file could not be taken out of a source archive",
+            "No se pudo sacar un archivo de un comprimido de origen",
+        ],
+    ),
+    (
+        "romRebuildQuarantineSkipped",
+        [
+            "Os arquivos usados não foram enviados à quarentena: algum conjunto não foi feito",
+            "The files used were not sent to the quarantine: some set was not made",
+            "Los archivos usados no se enviaron a la cuarentena: algún conjunto no se hizo",
+        ],
+    ),
+    (
+        "romRebuildBadMode",
+        [
+            "Valor inválido: {name}",
+            "Invalid value: {name}",
+            "Valor no válido: {name}",
+        ],
+    ),
+    (
+        "romRebuildPlan",
+        [
+            "{n} conjunto(s) a fazer ({replaced} substituindo o que está lá), {same} já certo(s), {partial} incompleto(s) pulado(s), {absent} sem nenhum arquivo, {disks} imagem(ns) de disco ainda não montada(s), {conflicts} conflito(s)",
+            "{n} set(s) to make ({replaced} replacing what is there), {same} already right, {partial} incomplete skipped, {absent} with no file at all, {disks} disk image(s) not built yet, {conflicts} conflict(s)",
+            "{n} conjunto(s) a hacer ({replaced} reemplazando lo que hay), {same} ya correcto(s), {partial} incompleto(s) omitido(s), {absent} sin ningún archivo, {disks} imagen(es) de disco aún sin montar, {conflicts} conflicto(s)",
+        ],
+    ),
+    (
+        "romRebuildAsk",
+        [
+            "Montar {n} conjunto(s)?",
+            "Build {n} set(s)?",
+            "¿Montar {n} conjunto(s)?",
+        ],
+    ),
+    (
+        "romRebuildDone",
+        [
+            "{made} conjunto(s) feito(s) ({replaced} substituído(s)), {moved} arquivo(s) para a quarentena",
+            "{made} set(s) made ({replaced} replaced), {moved} file(s) to the quarantine",
+            "{made} conjunto(s) hecho(s) ({replaced} reemplazado(s)), {moved} archivo(s) a la cuarentena",
+        ],
+    ),
+    (
+        "romRebuildNothing",
+        ["Nada a montar", "Nothing to build", "Nada que montar"],
+    ),
 ];
 
 /// A text by its key: the command line's own, else the page's, in the

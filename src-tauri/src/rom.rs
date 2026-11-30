@@ -295,3 +295,103 @@ pub(crate) async fn rom_diff(
     })
     .await?
 }
+
+/// A rebuild plan at a glance: the counts and the first sets (a plan can
+/// hold hundreds of thousands).
+#[derive(Serialize)]
+pub(crate) struct PlanView {
+    totals: rom::rebuild::Totals,
+    /// How many sets are to be made (the rest are already right).
+    todo: usize,
+    games: Vec<rom::rebuild::GamePlan>,
+    conflicts: Vec<rom::rebuild::Conflict>,
+    /// How many files would go to the quarantine.
+    movable: usize,
+}
+
+const PLAN_SHOWN: usize = 300;
+
+/// Works out what a rebuild would make from the files of the list, with
+/// the rule's DATs (`rom-progress` as it reads); the plan is kept for
+/// [`rom_rebuild_run`]. `None` when stopped.
+#[tauri::command]
+pub(crate) async fn rom_rebuild_plan(
+    app: AppHandle,
+    rule: renome_core::rules::Rule,
+    paths: Vec<PathBuf>,
+    options: rom::rebuild::Options,
+) -> Result<Option<PlanView>, String> {
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let dats = rom::dats_of(&rule)?;
+        let store = renome_services::rom_hashes();
+        let last = std::cell::Cell::new(Instant::now());
+        let mut progress = |done: u64, total: u64| {
+            if last.get().elapsed() > Duration::from_millis(150) || done == total {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        let Some(plan) = rom::rebuild::plan(&dats, &paths, &options, &store, &mut progress, &stop)?
+        else {
+            return Ok(None);
+        };
+        rom::trim_memory();
+        let todo = plan
+            .games
+            .iter()
+            .filter(|g| g.action != rom::rebuild::Action::Same)
+            .count();
+        let view = PlanView {
+            totals: plan.totals.clone(),
+            todo,
+            games: plan
+                .games
+                .iter()
+                .filter(|g| g.action != rom::rebuild::Action::Same)
+                .take(PLAN_SHOWN)
+                .cloned()
+                .collect(),
+            conflicts: plan.conflicts.iter().take(PLAN_SHOWN).cloned().collect(),
+            movable: plan.movable.len(),
+        };
+        *state.rom_plan.locked() = Some((plan, options));
+        Ok(Some(view))
+    })
+    .await?
+}
+
+/// Makes the sets of the last plan (`rom-progress` while files are copied).
+#[tauri::command]
+pub(crate) async fn rom_rebuild_run(app: AppHandle) -> Result<rom::rebuild::Outcome, String> {
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let (plan, options) = state.rom_plan.locked().take().ok_or("romNothing")?;
+        let _disk = state.busy_disk.locked();
+        let _lock = renome_services::RenameLock::take(|| ()).ok();
+        let progress = |done: u64, total: u64| {
+            let _ = emitter.emit(
+                "rom-progress",
+                serde_json::json!({ "done": done, "total": total }),
+            );
+        };
+        let hooks = renome_core::apply::Hooks {
+            progress: &progress,
+            stop: &stop,
+        };
+        Ok(rom::rebuild::run(
+            &plan,
+            &options,
+            &state.history,
+            &hooks,
+            &stop,
+        ))
+    })
+    .await?
+}

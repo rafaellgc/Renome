@@ -1,0 +1,1174 @@
+//! Rebuilding sets: files found anywhere in the folders given (loose, or
+//! inside zip, 7z and RAR archives) are put where the DATs say they go,
+//! one zip (or one folder) per game, in the arrangement asked for.
+//!
+//! Safety, in the order of the plan's principles: the originals stay
+//! unless the person asks to move them, and even then they go to a
+//! folder of their own, never to the bin; whatever is in the way of a
+//! new set goes to a folder of replaced files; every set is written
+//! beside its place, read back, and only then put there; and what was
+//! done goes into the History as one entry the undo takes back (the new
+//! sets deleted, the replaced and the moved files put back).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::dat::{Dat, Entry, Item, Kind, Status};
+use super::hash::{Container, HashStore, Hashes, Reading, examine_all};
+use super::pack::{self, Source};
+use super::scan::{clean, globs, walk};
+use crate::apply::{History, Hooks, Operation};
+
+/// How the games share files with their parents and with the BIOS, as the
+/// DAT's `merge` and `cloneof` say (a DAT that has neither gives the same
+/// sets in every arrangement).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    /// A clone holds only what the parent does not: the files marked as
+    /// the parent's (or the BIOS's) are left out of it.
+    #[default]
+    Split,
+    /// The parent holds its own files and those of all its clones; the
+    /// clones have no set of their own.
+    Merged,
+    /// Every game holds every file it lists, whoever else has it.
+    NonMerged,
+    /// Like non-merged, with the files of the BIOS the game needs too.
+    Standalone,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Output {
+    /// One zip per game.
+    #[default]
+    Zip,
+    /// One folder per game, the files in it.
+    Folders,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Options {
+    pub dest: PathBuf,
+    pub mode: Mode,
+    pub output: Output,
+    /// A folder for each DAT, named for it.
+    pub by_dat: bool,
+    /// Also make the sets that lack some files (with what exists).
+    pub partial: bool,
+    /// Send the files used to this folder instead of leaving them
+    /// (archives only when everything in them was used).
+    pub quarantine: Option<PathBuf>,
+    /// Where what a new set replaces goes (default: `_replaced` in `dest`).
+    pub replaced: Option<PathBuf>,
+    pub ignore: Vec<String>,
+    pub extensions: Vec<String>,
+    pub threads: usize,
+    pub fresh: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            dest: PathBuf::new(),
+            mode: Mode::Split,
+            output: Output::Zip,
+            by_dat: false,
+            partial: false,
+            quarantine: None,
+            replaced: None,
+            ignore: Vec::new(),
+            extensions: Vec::new(),
+            threads: 0,
+            fresh: false,
+        }
+    }
+}
+
+/// Where a file comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Origin {
+    pub path: PathBuf,
+    pub inner: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanItem {
+    /// Its name in the set.
+    pub name: String,
+    pub size: u64,
+    pub crc32: u32,
+    pub from: Origin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    /// Nothing is there: made.
+    Create,
+    /// Something else is there: it goes to the replaced folder.
+    Replace,
+    /// What is there already has all of it.
+    Same,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GamePlan {
+    pub dat: String,
+    pub name: String,
+    pub target: PathBuf,
+    pub action: Action,
+    pub complete: bool,
+    pub items: Vec<PlanItem>,
+    /// Files of the set nobody gave.
+    pub missing: Vec<String>,
+}
+
+/// A set that cannot be made as asked.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conflict {
+    pub dat: String,
+    pub game: String,
+    pub item: String,
+    /// `merged` (two files of one name and different content in a merged
+    /// set), `name` (two games with one name in one folder), `path` (an
+    /// item name that is not a plain relative path).
+    pub why: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Totals {
+    pub files: usize,
+    pub complete: usize,
+    pub partial: usize,
+    pub absent: usize,
+    pub same: usize,
+    pub replaced: usize,
+    pub bytes: u64,
+    /// Disk images (CHD) the DAT lists: not rebuilt yet.
+    pub disks: usize,
+    pub conflicts: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub games: Vec<GamePlan>,
+    pub conflicts: Vec<Conflict>,
+    pub totals: Totals,
+    /// Source files the plan would send to the quarantine, when asked.
+    pub movable: Vec<PathBuf>,
+}
+
+// ------------------------------------------------------------------ sets
+
+struct SetItem<'a> {
+    name: String,
+    item: &'a Item,
+}
+
+struct SetDef<'a> {
+    entry: &'a Entry,
+    items: Vec<SetItem<'a>>,
+}
+
+fn wanted(i: &Item) -> bool {
+    i.status != Status::NoDump && i.kind != Kind::Disk
+}
+
+fn same_content(a: &Item, b: &Item) -> bool {
+    a.size == b.size && a.crc32 == b.crc32 && a.md5 == b.md5 && a.sha1 == b.sha1
+}
+
+/// The sets a DAT gives in `mode`, and the conflicts met doing it.
+fn sets<'a>(dat: &'a Dat, mode: Mode, conflicts: &mut Vec<Conflict>) -> Vec<SetDef<'a>> {
+    let by_name: HashMap<&str, &Entry> = dat.entries.iter().map(|e| (e.name.as_str(), e)).collect();
+    let own = |e: &'a Entry| -> Vec<SetItem<'a>> {
+        e.items
+            .iter()
+            .filter(|i| wanted(i) && i.merge.is_none())
+            .map(|i| SetItem {
+                name: i.name.clone(),
+                item: i,
+            })
+            .collect()
+    };
+    let all = |e: &'a Entry| -> Vec<SetItem<'a>> {
+        e.items
+            .iter()
+            .filter(|i| wanted(i))
+            .map(|i| SetItem {
+                name: i.name.clone(),
+                item: i,
+            })
+            .collect()
+    };
+    match mode {
+        Mode::Split => dat
+            .entries
+            .iter()
+            .map(|e| SetDef {
+                entry: e,
+                items: own(e),
+            })
+            .collect(),
+        Mode::NonMerged => dat
+            .entries
+            .iter()
+            .map(|e| SetDef {
+                entry: e,
+                items: all(e),
+            })
+            .collect(),
+        Mode::Standalone => dat
+            .entries
+            .iter()
+            .map(|e| {
+                let mut items = all(e);
+                if let Some(bios) = e.bios_of.as_deref().and_then(|b| by_name.get(b)) {
+                    let have: HashSet<String> =
+                        items.iter().map(|i| i.name.to_lowercase()).collect();
+                    items.extend(
+                        own(bios)
+                            .into_iter()
+                            .filter(|i| !have.contains(&i.name.to_lowercase())),
+                    );
+                }
+                SetDef { entry: e, items }
+            })
+            .collect(),
+        Mode::Merged => {
+            let mut clones: BTreeMap<&str, Vec<&'a Entry>> = BTreeMap::new();
+            let mut roots: Vec<&'a Entry> = Vec::new();
+            for e in &dat.entries {
+                match e.parent.as_deref().filter(|p| by_name.contains_key(p)) {
+                    Some(p) => clones.entry(p).or_default().push(e),
+                    None => roots.push(e),
+                }
+            }
+            roots
+                .into_iter()
+                .map(|e| {
+                    let mut items = own(e);
+                    let mut seen: HashMap<String, &Item> = items
+                        .iter()
+                        .map(|i| (i.name.to_lowercase(), i.item))
+                        .collect();
+                    // Clones of clones count as the root's clones too.
+                    let mut queue: Vec<&Entry> =
+                        clones.get(e.name.as_str()).cloned().unwrap_or_default();
+                    let mut at = 0;
+                    while at < queue.len() {
+                        let c = queue[at];
+                        at += 1;
+                        queue.extend(clones.get(c.name.as_str()).cloned().unwrap_or_default());
+                        for i in own(c) {
+                            match seen.get(&i.name.to_lowercase()) {
+                                Some(prev) if same_content(prev, i.item) => {}
+                                Some(_) => conflicts.push(Conflict {
+                                    dat: dat.name.clone(),
+                                    game: e.name.clone(),
+                                    item: i.name.clone(),
+                                    why: "merged".into(),
+                                }),
+                                None => {
+                                    seen.insert(i.name.to_lowercase(), i.item);
+                                    items.push(i);
+                                }
+                            }
+                        }
+                    }
+                    SetDef { entry: e, items }
+                })
+                .collect()
+        }
+    }
+}
+
+// --------------------------------------------------------------- sources
+
+struct Src {
+    origin: Origin,
+    hashes: Hashes,
+}
+
+#[derive(Default)]
+struct Sources {
+    all: Vec<Src>,
+    by_size_crc: HashMap<(u64, u32), Vec<usize>>,
+    by_crc: HashMap<u32, Vec<usize>>,
+    by_sha1: HashMap<[u8; 20], Vec<usize>>,
+    by_md5: HashMap<[u8; 16], Vec<usize>>,
+    /// Inner files of each archive that were read (to tell when all were used).
+    inners: HashMap<PathBuf, usize>,
+    /// Which root each file was found under.
+    root_of: HashMap<PathBuf, usize>,
+}
+
+impl Sources {
+    fn add(&mut self, origin: Origin, h: Hashes) {
+        let i = self.all.len();
+        self.by_size_crc
+            .entry((h.size, h.crc32))
+            .or_default()
+            .push(i);
+        self.by_crc.entry(h.crc32).or_default().push(i);
+        if let Some(s) = h.sha1 {
+            self.by_sha1.entry(s).or_default().push(i);
+        }
+        if let Some(m) = h.md5 {
+            self.by_md5.entry(m).or_default().push(i);
+        }
+        self.all.push(Src { origin, hashes: h });
+    }
+
+    /// The best file for `item`: loose before archived, the first found
+    /// otherwise; the strongest hash the item has decides.
+    fn find(&self, item: &Item) -> Option<&Src> {
+        let cands: &[usize] = match (item.size, item.crc32) {
+            (Some(s), Some(c)) => self.by_size_crc.get(&(s, c))?,
+            (None, Some(c)) => self.by_crc.get(&c)?,
+            _ => match (&item.sha1, &item.md5) {
+                (Some(s), _) => self.by_sha1.get(s)?,
+                (None, Some(m)) => self.by_md5.get(m)?,
+                _ => return None,
+            },
+        };
+        cands
+            .iter()
+            .map(|&i| &self.all[i])
+            .filter(|s| {
+                item.sha1
+                    .is_none_or(|x| s.hashes.sha1.is_none_or(|y| x == y))
+                    && item.md5.is_none_or(|x| s.hashes.md5.is_none_or(|y| x == y))
+                    && item.size.is_none_or(|x| x == s.hashes.size)
+            })
+            .min_by_key(|s| s.origin.inner.is_some())
+    }
+}
+
+fn read_sources(
+    roots: &[PathBuf],
+    dats: &[Dat],
+    o: &Options,
+    store: &HashStore,
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Option<Sources> {
+    let ignore = globs(&o.ignore);
+    let exts: HashSet<String> = o
+        .extensions
+        .iter()
+        .map(|e| e.trim().trim_start_matches('.').to_lowercase())
+        .filter(|e| !e.is_empty())
+        .collect();
+    let out_dirs: Vec<&Path> = [
+        Some(o.dest.as_path()),
+        o.quarantine.as_deref(),
+        o.replaced.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut paths = Vec::new();
+    let mut src = Sources::default();
+    for (p, r) in walk(roots) {
+        if out_dirs.iter().any(|d| p.starts_with(d)) {
+            continue;
+        }
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let ext = p
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if ignore.as_ref().is_some_and(|g| g.is_match(&name))
+            || (!exts.is_empty() && !exts.contains(&ext))
+        {
+            continue;
+        }
+        src.root_of.insert(p.clone(), r);
+        paths.push(p);
+    }
+    let sizes: HashSet<u64> = dats
+        .iter()
+        .flat_map(|d| d.entries.iter())
+        .flat_map(|e| e.items.iter())
+        .filter_map(|i| i.size)
+        .collect();
+    let any_sizeless = dats
+        .iter()
+        .flat_map(|d| d.entries.iter())
+        .flat_map(|e| e.items.iter())
+        .any(|i| i.size.is_none() && wanted(i));
+    let want = |s: u64| any_sizeless || sizes.contains(&s);
+    let how = Reading {
+        wanted: &want,
+        strong: true,
+        threads: if o.threads == 0 { 4 } else { o.threads },
+        fresh: o.fresh,
+    };
+    let containers: Vec<Container> = examine_all(&paths, &how, store, progress, cancelled)?;
+    for c in containers {
+        if c.archive {
+            let n = c.inners.len();
+            for i in c.inners {
+                if let Some(h) = i.hashes {
+                    src.add(
+                        Origin {
+                            path: c.path.clone(),
+                            inner: Some(i.name),
+                        },
+                        h,
+                    );
+                }
+            }
+            src.inners.insert(c.path, n);
+        } else if let Some(h) = c.inners.into_iter().next().and_then(|i| i.hashes) {
+            src.add(
+                Origin {
+                    path: c.path,
+                    inner: None,
+                },
+                h,
+            );
+        }
+    }
+    Some(src)
+}
+
+// ------------------------------------------------------------------ plan
+
+/// The relative path of an item inside a set, cleaned; `None` when it is
+/// not a plain relative path (`..`, an absolute path).
+fn inside(name: &str) -> Option<String> {
+    let parts: Vec<String> = name
+        .split(['/', '\\'])
+        .filter(|p| !p.is_empty() && *p != ".")
+        .map(|p| if p == ".." { String::new() } else { clean(p) })
+        .collect();
+    (!parts.is_empty() && parts.iter().all(|p| !p.is_empty())).then(|| parts.join("/"))
+}
+
+/// What a zip holds: name, size, CRC of each file.
+fn zip_contents(path: &Path) -> Option<Vec<(String, u64, u32)>> {
+    let mut z = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
+    let mut v = Vec::new();
+    for i in 0..z.len() {
+        let e = z.by_index_raw(i).ok()?;
+        if e.is_dir() {
+            continue;
+        }
+        v.push((
+            e.name().map(|n| n.into_owned()).unwrap_or_default(),
+            e.size(),
+            e.crc32(),
+        ));
+    }
+    Some(v)
+}
+
+fn folder_contents(dir: &Path) -> Option<Vec<(String, u64, u32)>> {
+    let mut v = Vec::new();
+    for e in walkdir::WalkDir::new(dir).sort_by_file_name() {
+        let e = e.ok()?;
+        if !e.file_type().is_file() {
+            continue;
+        }
+        let rel = e
+            .path()
+            .strip_prefix(dir)
+            .ok()?
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        let mut f = File::open(e.path()).ok()?;
+        let h = super::hash::hash_stream(&mut f, false, &|_| true).ok()??;
+        v.push((rel, h.size, h.crc32));
+    }
+    Some(v)
+}
+
+/// Whether what is at `target` already holds every item.
+fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
+    if !target.exists() {
+        return Action::Create;
+    }
+    let have = match (output, target.is_dir()) {
+        (Output::Zip, false) => zip_contents(target),
+        (Output::Folders, true) => folder_contents(target),
+        _ => None,
+    };
+    let Some(have) = have else {
+        return Action::Replace;
+    };
+    let have: HashSet<(String, u64, u32)> = have.into_iter().collect();
+    if items
+        .iter()
+        .all(|i| have.contains(&(i.name.clone(), i.size, i.crc32)))
+    {
+        Action::Same
+    } else {
+        Action::Replace
+    }
+}
+
+/// Works out what to make: which sets, from which files. `Ok(None)` when
+/// `cancelled` said to stop. Error keys: `romRebuildNoDest`,
+/// `romRebuildDestInSource`.
+pub fn plan(
+    dats: &[Dat],
+    roots: &[PathBuf],
+    o: &Options,
+    store: &HashStore,
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Plan>, String> {
+    if o.dest.as_os_str().is_empty() {
+        return Err("romRebuildNoDest".into());
+    }
+    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let dest = canon(&o.dest);
+    for r in roots {
+        let r = canon(r);
+        if dest.starts_with(&r) {
+            return Err("romRebuildDestInSource".into());
+        }
+    }
+    let Some(sources) = read_sources(roots, dats, o, store, progress, cancelled) else {
+        return Ok(None);
+    };
+    let mut plan = Plan::default();
+    let mut taken: HashSet<PathBuf> = HashSet::new();
+    let mut used: HashMap<PathBuf, HashSet<Option<String>>> = HashMap::new();
+    for dat in dats {
+        plan.totals.disks += dat
+            .entries
+            .iter()
+            .flat_map(|e| e.items.iter())
+            .filter(|i| i.kind == Kind::Disk)
+            .count();
+        let folder = if o.by_dat {
+            o.dest.join(clean(&dat.name))
+        } else {
+            o.dest.clone()
+        };
+        for set in sets(dat, o.mode, &mut plan.conflicts) {
+            if set.items.is_empty() {
+                continue;
+            }
+            let mut items = Vec::new();
+            let mut missing = Vec::new();
+            for si in &set.items {
+                let Some(rel) = inside(&si.name) else {
+                    plan.conflicts.push(Conflict {
+                        dat: dat.name.clone(),
+                        game: set.entry.name.clone(),
+                        item: si.name.clone(),
+                        why: "path".into(),
+                    });
+                    continue;
+                };
+                match sources.find(si.item) {
+                    Some(s) => items.push(PlanItem {
+                        name: rel,
+                        size: s.hashes.size,
+                        crc32: s.hashes.crc32,
+                        from: s.origin.clone(),
+                    }),
+                    None => missing.push(si.name.clone()),
+                }
+            }
+            if items.is_empty() {
+                plan.totals.absent += 1;
+                continue;
+            }
+            let complete = missing.is_empty();
+            if !complete && !o.partial {
+                plan.totals.partial += 1;
+                continue;
+            }
+            let file = clean(&set.entry.name);
+            if file.is_empty() {
+                continue;
+            }
+            let target = match o.output {
+                Output::Zip => folder.join(format!("{file}.zip")),
+                Output::Folders => folder.join(&file),
+            };
+            if !taken.insert(PathBuf::from(target.to_string_lossy().to_lowercase())) {
+                plan.conflicts.push(Conflict {
+                    dat: dat.name.clone(),
+                    game: set.entry.name.clone(),
+                    item: String::new(),
+                    why: "name".into(),
+                });
+                continue;
+            }
+            let action = action_for(&target, o.output, &items);
+            if complete {
+                plan.totals.complete += 1;
+            } else {
+                plan.totals.partial += 1;
+            }
+            match action {
+                Action::Same => plan.totals.same += 1,
+                Action::Replace => plan.totals.replaced += 1,
+                Action::Create => {}
+            }
+            for i in &items {
+                if action != Action::Same {
+                    plan.totals.files += 1;
+                    plan.totals.bytes += i.size;
+                }
+                // A file whose set is in place already is a spare copy.
+                used.entry(i.from.path.clone())
+                    .or_default()
+                    .insert(i.from.inner.clone());
+            }
+            plan.games.push(GamePlan {
+                dat: dat.name.clone(),
+                name: set.entry.name.clone(),
+                target,
+                action,
+                complete,
+                items,
+                missing,
+            });
+        }
+    }
+    // Files that can go to the quarantine: loose ones used, archives
+    // whose every file was used.
+    for (path, inners) in &used {
+        let all_used = match sources.inners.get(path) {
+            None => true,
+            Some(n) => inners.iter().flatten().count() >= *n,
+        };
+        if all_used {
+            plan.movable.push(path.clone());
+        }
+    }
+    plan.movable.sort();
+    plan.totals.conflicts = plan.conflicts.len();
+    // The roots are kept for the quarantine's mirror of the folders.
+    let _ = &sources.root_of;
+    Ok(Some(plan))
+}
+
+// ------------------------------------------------------------- execution
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    pub history_id: Option<String>,
+    pub made: usize,
+    pub replaced: usize,
+    pub same: usize,
+    pub moved: usize,
+    /// (what, why: text keys or system messages).
+    pub errors: Vec<(PathBuf, String)>,
+    pub stopped: bool,
+}
+
+/// Takes the files out of 7z and RAR archives (and zips) that the sets
+/// need, into `stage`, and points the plan at them. Loose files are used
+/// where they are.
+fn stage(
+    games: &mut [&mut GamePlan],
+    stage_dir: &Path,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<bool, String> {
+    let mut wanted: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
+    for g in games.iter() {
+        for i in &g.items {
+            if let Some(inner) = &i.from.inner {
+                wanted
+                    .entry(i.from.path.clone())
+                    .or_default()
+                    .insert(inner.clone());
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(true);
+    }
+    fs::create_dir_all(stage_dir).map_err(|e| e.to_string())?;
+    let mut staged: HashMap<(PathBuf, String), PathBuf> = HashMap::new();
+    let mut n = 0usize;
+    let mut next = |dir: &Path| {
+        n += 1;
+        dir.join(format!("{n}.part"))
+    };
+    for (path, inners) in &wanted {
+        if cancelled() {
+            return Ok(false);
+        }
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        match ext.as_str() {
+            "zip" => {
+                let mut z = zip::ZipArchive::new(File::open(path).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                for name in inners {
+                    let mut e = z.by_name(name).map_err(|e| e.to_string())?;
+                    let to = next(stage_dir);
+                    let mut f = File::create(&to).map_err(|e| e.to_string())?;
+                    std::io::copy(&mut e, &mut f).map_err(|e| e.to_string())?;
+                    staged.insert((path.clone(), name.clone()), to);
+                }
+            }
+            "7z" => {
+                let mut reader =
+                    sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
+                        .map_err(|e| e.to_string())?;
+                let mut failed: Option<String> = None;
+                reader
+                    .for_each_entries(|entry, data| {
+                        if entry.is_directory() || !inners.contains(entry.name()) {
+                            return Ok(true);
+                        }
+                        let to = next(stage_dir);
+                        let r = File::create(&to).and_then(|mut f| std::io::copy(data, &mut f));
+                        match r {
+                            Ok(_) => {
+                                staged.insert((path.clone(), entry.name().to_string()), to);
+                                Ok(true)
+                            }
+                            Err(e) => {
+                                failed = Some(e.to_string());
+                                Ok(false)
+                            }
+                        }
+                    })
+                    .map_err(|e| e.to_string())?;
+                if let Some(e) = failed {
+                    return Err(e);
+                }
+            }
+            _ => {
+                let mut failed: Option<String> = None;
+                renome_archive::read(path, |e, data| {
+                    if e.dir || e.other || e.encrypted || !inners.contains(&e.name) {
+                        return Ok(true);
+                    }
+                    let to = next(stage_dir);
+                    let r = File::create(&to).and_then(|mut f| std::io::copy(data, &mut f));
+                    match r {
+                        Ok(_) => {
+                            staged.insert((path.clone(), e.name.clone()), to);
+                            Ok(true)
+                        }
+                        Err(err) => {
+                            failed = Some(err.to_string());
+                            Ok(false)
+                        }
+                    }
+                })?;
+                if let Some(e) = failed {
+                    return Err(e);
+                }
+            }
+        }
+    }
+    for g in games.iter_mut() {
+        for i in &mut g.items {
+            if let Some(inner) = i.from.inner.take() {
+                let key = (i.from.path.clone(), inner);
+                match staged.get(&key) {
+                    Some(p) => i.from.path = p.clone(),
+                    None => return Err("romRebuildSource".into()),
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn new_path(target: &Path) -> PathBuf {
+    let mut n = target.file_name().unwrap_or_default().to_os_string();
+    n.push(".renome-new");
+    target.with_file_name(n)
+}
+
+/// A copy of a file, checked against the sum it must have.
+fn copy_checked(from: &Path, to: &Path, size: u64, crc: u32) -> Result<(), String> {
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut src = File::open(from).map_err(|e| e.to_string())?;
+    let mut out = File::create(to).map_err(|e| e.to_string())?;
+    let mut hasher = crc32fast::Hasher::new();
+    let mut total = 0u64;
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = src.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        total += n as u64;
+    }
+    out.sync_all().map_err(|e| e.to_string())?;
+    if total != size || hasher.finalize() != crc {
+        let _ = fs::remove_file(to);
+        return Err("romPackVerify".into());
+    }
+    Ok(())
+}
+
+/// Makes what the plan says. The sets are written beside their places
+/// first; what is in their way and the files to send to the quarantine
+/// move next (one History entry); the sets are then put in place. Stop
+/// works until the moves; after them the rest is finished. Error keys:
+/// `romRebuildSource`, `romPackVerify`, `romPackExists`.
+pub fn run(
+    plan: &Plan,
+    o: &Options,
+    history: &History,
+    hooks: &Hooks,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Outcome {
+    let mut out = Outcome {
+        same: plan
+            .games
+            .iter()
+            .filter(|g| g.action == Action::Same)
+            .count(),
+        ..Outcome::default()
+    };
+    let mut todo: Vec<GamePlan> = plan
+        .games
+        .iter()
+        .filter(|g| g.action != Action::Same)
+        .cloned()
+        .collect();
+    let stage_dir = o.dest.join(format!(".renome-stage-{}", std::process::id()));
+    let mut refs: Vec<&mut GamePlan> = todo.iter_mut().collect();
+    match stage(&mut refs, &stage_dir, cancelled) {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = fs::remove_dir_all(&stage_dir);
+            out.stopped = true;
+            return out;
+        }
+        Err(e) => {
+            let _ = fs::remove_dir_all(&stage_dir);
+            out.errors.push((o.dest.clone(), e));
+            return out;
+        }
+    }
+    // 1. Every set beside its place.
+    let mut built: Vec<(usize, PathBuf)> = Vec::new();
+    let mut failed: HashSet<usize> = HashSet::new();
+    for (n, g) in todo.iter().enumerate() {
+        if cancelled() {
+            out.stopped = true;
+            break;
+        }
+        let temp = new_path(&g.target);
+        if let Some(dir) = temp.parent()
+            && let Err(e) = fs::create_dir_all(dir)
+        {
+            out.errors.push((g.target.clone(), e.to_string()));
+            failed.insert(n);
+            continue;
+        }
+        let _ = fs::remove_file(&temp);
+        let _ = fs::remove_dir_all(&temp);
+        let r: Result<bool, String> = match o.output {
+            Output::Zip => {
+                let sources: Vec<Source> = g
+                    .items
+                    .iter()
+                    .map(|i| Source {
+                        path: i.from.path.clone(),
+                        name: i.name.clone(),
+                    })
+                    .collect();
+                pack::pack(&temp, &sources, cancelled).map(|p| p.is_some())
+            }
+            Output::Folders => g
+                .items
+                .iter()
+                .try_for_each(|i| copy_checked(&i.from.path, &temp.join(&i.name), i.size, i.crc32))
+                .map(|()| true),
+        };
+        match r {
+            Ok(true) => built.push((n, temp)),
+            Ok(false) => {
+                out.stopped = true;
+                break;
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&temp);
+                let _ = fs::remove_dir_all(&temp);
+                out.errors.push((g.target.clone(), e));
+                failed.insert(n);
+            }
+        }
+    }
+    let cleanup = |built: &[(usize, PathBuf)]| {
+        for (_, t) in built {
+            let _ = fs::remove_file(t);
+            let _ = fs::remove_dir_all(t);
+        }
+        let _ = fs::remove_dir_all(&stage_dir);
+    };
+    if out.stopped {
+        cleanup(&built);
+        return out;
+    }
+    // 2. What is in the way, and the quarantine, in one entry.
+    let replaced_dir = o
+        .replaced
+        .clone()
+        .unwrap_or_else(|| o.dest.join("_replaced"));
+    let mut ops: Vec<Operation> = Vec::new();
+    let mut replaced_at: HashMap<PathBuf, usize> = HashMap::new();
+    for (n, _) in &built {
+        let g = &todo[*n];
+        if g.action == Action::Replace {
+            let rel = g.target.strip_prefix(&o.dest).unwrap_or(&g.target);
+            let mut to = replaced_dir.join(rel);
+            let mut k = 1;
+            while to.exists() {
+                let mut name = replaced_dir
+                    .join(rel)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_os_string();
+                name.push(format!(".{k}"));
+                to = replaced_dir.join(rel).with_file_name(name);
+                k += 1;
+            }
+            replaced_at.insert(g.target.clone(), ops.len());
+            ops.push(Operation {
+                from: g.target.clone(),
+                to,
+                copy: false,
+                within: Some(o.dest.clone()),
+            });
+        }
+    }
+    let replaced_n = ops.len();
+    let mut quarantined = 0usize;
+    if let Some(q) = &o.quarantine {
+        // Only when every set that was to be made was made.
+        if built.len() < todo.len() {
+            out.errors
+                .push((q.clone(), "romRebuildQuarantineSkipped".into()));
+        }
+        for (k, p) in plan
+            .movable
+            .iter()
+            .enumerate()
+            .filter(|_| built.len() == todo.len())
+        {
+            let name = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let to = q.join(format!("{k:05}-{name}"));
+            ops.push(Operation {
+                from: p.clone(),
+                to,
+                copy: false,
+                within: None,
+            });
+            quarantined += 1;
+        }
+    }
+    let applied = history.apply_with(&ops, hooks);
+    let moved_ok: HashSet<&PathBuf> = applied.done.iter().map(|d| &d.from).collect();
+    let id = applied
+        .history_id
+        .clone()
+        .or_else(|| history.record_packs(Vec::new()).ok());
+    for e in &applied.errors {
+        out.errors.push((e.from.clone(), e.detail.clone()));
+    }
+    out.moved = ops[replaced_n..]
+        .iter()
+        .filter(|op| moved_ok.contains(&op.from))
+        .count()
+        .min(quarantined);
+    // 3. The sets into their places.
+    let mut created: Vec<PathBuf> = Vec::new();
+    for (n, temp) in &built {
+        let g = &todo[*n];
+        let blocked = replaced_at
+            .get(&g.target)
+            .is_some_and(|k| !moved_ok.contains(&ops[*k].from))
+            || (g.action == Action::Create && g.target.exists());
+        if blocked {
+            let _ = fs::remove_file(temp);
+            let _ = fs::remove_dir_all(temp);
+            out.errors.push((g.target.clone(), "romPackExists".into()));
+            continue;
+        }
+        match fs::rename(temp, &g.target) {
+            Ok(()) => {
+                out.made += 1;
+                if g.action == Action::Replace {
+                    out.replaced += 1;
+                }
+                match o.output {
+                    Output::Zip => created.push(g.target.clone()),
+                    Output::Folders => {
+                        for i in &g.items {
+                            created.push(g.target.join(&i.name));
+                        }
+                        // Folders last: the undo takes the files first.
+                        let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
+                        for i in &g.items {
+                            let mut d = g.target.join(&i.name);
+                            while d.pop() && d.starts_with(&g.target) {
+                                dirs.insert(d.clone());
+                            }
+                        }
+                        let mut dirs: Vec<PathBuf> = dirs.into_iter().collect();
+                        dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+                        created.extend(dirs);
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = fs::remove_file(temp);
+                let _ = fs::remove_dir_all(temp);
+                out.errors.push((g.target.clone(), e.to_string()));
+            }
+        }
+    }
+    if let Some(id) = &id {
+        let _ = history.add_created(id, &created);
+    }
+    out.history_id = id;
+    let _ = fs::remove_dir_all(&stage_dir);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rom::dat::parse;
+
+    fn bytes(seed: u8, len: usize) -> Vec<u8> {
+        let mut x = u32::from(seed).wrapping_mul(2654435761).wrapping_add(12345);
+        (0..len)
+            .map(|_| {
+                x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+                (x >> 24) as u8
+            })
+            .collect()
+    }
+
+    fn rom(name: &str, b: &[u8], merge: Option<&str>) -> String {
+        format!(
+            "<rom name=\"{name}\" size=\"{}\" crc=\"{:08x}\"{}/>",
+            b.len(),
+            crc32fast::hash(b),
+            merge.map(|m| format!(" merge=\"{m}\"")).unwrap_or_default()
+        )
+    }
+
+    fn dat() -> Dat {
+        let (p, c, k) = (bytes(1, 300), bytes(2, 200), bytes(3, 100));
+        parse(&format!(
+            "<datafile><header><name>Made Up</name></header>\
+             <game name=\"Parent\">{}{}</game>\
+             <game name=\"Clone\" cloneof=\"Parent\">{}{}</game>\
+             <game name=\"Lonely\">{}</game></datafile>",
+            rom("p.rom", &p, None),
+            rom("shared.rom", &c, None),
+            rom("shared.rom", &c, Some("shared.rom")),
+            rom("c.rom", &k, None),
+            rom("l.rom", &bytes(9, 50), None),
+        ))
+        .unwrap()
+    }
+
+    fn names(plan: &Plan) -> Vec<(String, Vec<String>)> {
+        let mut v: Vec<_> = plan
+            .games
+            .iter()
+            .map(|g| {
+                let mut i: Vec<String> = g.items.iter().map(|i| i.name.clone()).collect();
+                i.sort();
+                (g.name.clone(), i)
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn make(mode: Mode) -> Plan {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("a.bin"), bytes(1, 300)).unwrap();
+        fs::write(src.join("b.bin"), bytes(2, 200)).unwrap();
+        fs::write(src.join("c.bin"), bytes(3, 100)).unwrap();
+        let o = Options {
+            dest: d.path().join("out"),
+            mode,
+            ..Options::default()
+        };
+        plan(
+            &[dat()],
+            &[src],
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap()
+    }
+
+    #[test]
+    fn the_four_arrangements_give_the_sets_a_second_count_says() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // Lonely's file is not there: not built (a set needs all, by default).
+        let split = make(Mode::Split);
+        assert_eq!(
+            names(&split),
+            vec![
+                ("Clone".to_string(), s(&["c.rom"])),
+                ("Parent".to_string(), s(&["p.rom", "shared.rom"])),
+            ]
+        );
+        let non = make(Mode::NonMerged);
+        assert_eq!(
+            names(&non),
+            vec![
+                ("Clone".to_string(), s(&["c.rom", "shared.rom"])),
+                ("Parent".to_string(), s(&["p.rom", "shared.rom"])),
+            ]
+        );
+        let merged = make(Mode::Merged);
+        assert_eq!(
+            names(&merged),
+            vec![("Parent".to_string(), s(&["c.rom", "p.rom", "shared.rom"]))]
+        );
+        assert_eq!(merged.totals.conflicts, 0);
+        assert_eq!(split.totals.absent, 1);
+    }
+}

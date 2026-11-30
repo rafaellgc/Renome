@@ -647,3 +647,21 @@ SPEC §2.7 (Phase 2) e §8.5.
 libretro, os do TDC de 300 a 400 MB e os do ADVANsCEne, que antes davam
 erro). **Conhecido**: nomes de jogo com `\` (TDC) ficam com `_` no lugar da barra
 (a regra de nome limpa o caractere); a pasta do nome não vira subpasta.
+
+## 15. Fase 3: o que foi feito (2026-11-30)
+
+`renome_core::rom::rebuild`, `rom rebuild` e o botão *Reconstruir
+conjuntos…* (SPEC §2.7, "Phase 3"). Decisões:
+
+| Item do plano | Decisão |
+|---|---|
+| Modos | Quatro arranjos calculados dos campos `merge`, `cloneof` e `romof` do próprio DAT. Em DAT sem eles (consoles) são iguais. Dispositivos de arcade **não** são seguidos (o DAT lido não os guarda). Um DAT já "dividido" não vira "não mesclado". |
+| Colisão no mesclado (Q2) | Avisa e **não escolhe**: o arquivo do clone que colide fica de fora do conjunto. |
+| Copiar por padrão | Sim; mover = mandar à **quarentena** (pasta escolhida), nunca à lixeira; compactados só quando tudo neles foi usado. |
+| Substituídos | `_replaced` no destino (ou a pasta escolhida), dentro do Histórico. |
+| Já certo | O que está no lugar e tem todos os itens não é refeito. |
+| Converter coleção entre modos | É uma reconstrução cuja origem é a coleção, para uma pasta **nova** (o destino não pode estar nas origens); a limpeza da antiga é a quarentena, desfazível. |
+| Parar e retomar | Parar vale até as movimentações; repetir pula o que já está certo. |
+| Sem dump / CHD | Itens sem dump nunca são pedidos; CHD fica para a fase 4 (contado no plano). |
+| Origem em 7z/RAR | Extraída para uma pasta temporária no destino antes de montar (só o necessário). |
+| Links físicos/simbólicos, pasta temporária configurável, padrões de pasta por campo do DAT, "remover da origem sem quarentena" | Fora, por segurança ou por ora. |

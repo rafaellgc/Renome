@@ -9,6 +9,7 @@ pub mod export;
 pub mod filter;
 pub mod hash;
 pub mod pack;
+pub mod rebuild;
 pub mod rule;
 pub mod scan;
 
@@ -21,7 +22,7 @@ pub use export::{
 pub use filter::Filter;
 pub use hash::{Container, HashStore, Hashes};
 pub use pack::{Member, Packed, Source};
-pub use rule::{fixdats_for, folder_name, options_of, scan_files, trim_memory};
+pub use rule::{dats_of, fixdats_for, folder_name, options_of, scan_files, trim_memory};
 pub use scan::{
     DatReport, Dest, EntryReport, Expected, Fate, FileResult, Hint, ItemReport, Left, Options,
     Place, Report, State, Totals, Unknown, Verdict, Want, check_template, scan,

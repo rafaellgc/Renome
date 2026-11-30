@@ -9,7 +9,7 @@ import { api } from "$lib/api";
 import { notify } from "$lib/dialogs.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomDatFile, RomFile, RomOverview, RomShow, RomTotals } from "$lib/types";
+import type { RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
 
 /** Games (or files) one page of the report holds, and the most one list shows at once. */
@@ -35,6 +35,12 @@ export class Roms {
   show = $state<RomShow>({ complete: true, partial: true, absent: false });
   /** How far an export is (the report writes a DAT at a time). */
   exporting = $state<{ done: number; total: number } | null>(null);
+
+  /** The rebuild dialog: open, the last plan, what it did. */
+  rebuildOpen = $state(false);
+  plan = $state<RomPlanView | null>(null);
+  rebuilt = $state<RomRebuilt | null>(null);
+  rebuildError = $state("");
 
   /** What the DAT tools said last, and whether it went wrong. */
   toolMessage = $state("");
@@ -197,6 +203,44 @@ export class Roms {
     } catch (e) {
       this.diffText = "";
       this.#told(false, tError(e));
+    }
+  }
+
+  /** Works out what a rebuild would make from the files of the list. */
+  async planRebuild(options: RomRebuildOptions) {
+    const step = this.rule;
+    if (!step || step.rule.type !== "rom" || this.progress) return;
+    const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
+    this.plan = null;
+    this.rebuilt = null;
+    this.rebuildError = "";
+    this.progress = { done: 0, total: 0 };
+    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    try {
+      this.plan = await api.romRebuildPlan($state.snapshot(step.rule), paths, { ...options });
+    } catch (e) {
+      this.rebuildError = tError(e);
+    } finally {
+      off();
+      this.progress = null;
+    }
+  }
+
+  /** Makes the sets of the plan. */
+  async runRebuild() {
+    if (!this.plan || this.progress) return;
+    this.rebuildError = "";
+    this.progress = { done: 0, total: 0 };
+    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    try {
+      this.rebuilt = await api.romRebuildRun();
+      this.plan = null;
+      for (const [, why] of this.rebuilt.errors) this.rebuildError = tError(why);
+    } catch (e) {
+      this.rebuildError = tError(e);
+    } finally {
+      off();
+      this.progress = null;
     }
   }
 

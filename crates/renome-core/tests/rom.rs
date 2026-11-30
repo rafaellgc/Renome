@@ -547,3 +547,193 @@ fn a_dat_made_from_a_folder_identifies_it_and_the_fixdat_asks_only_for_what_is_g
         ]
     );
 }
+
+#[test]
+fn sets_are_rebuilt_replaced_quarantined_and_undone() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Action, Options as Rb};
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let (a, b, c) = (bytes(1, 300), bytes(2, 200), bytes(3, 100));
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.bin"), &a).unwrap();
+    let mut z = zip::ZipWriter::new(std::fs::File::create(src.join("pack.zip")).unwrap());
+    for (n, bytes) in [("b.bin", &b), ("c.bin", &c)] {
+        z.start_file(n, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(bytes).unwrap();
+    }
+    z.finish().unwrap();
+    // 7z and RAR sources too.
+    for (from, to) in [("rom-beta.7z", "x.7z"), ("rom-beta.rar", "y.rar")] {
+        std::fs::copy(Path::new("tests/fixtures").join(from), src.join(to)).unwrap();
+    }
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Parent"><rom name="p.rom" size="300" crc="{:08x}"/><rom name="shared.rom" size="200" crc="{:08x}"/></game>
+<game name="Clone" cloneof="Parent"><rom name="shared.rom" size="200" crc="{:08x}" merge="shared.rom"/><rom name="c.rom" size="100" crc="{:08x}"/></game>
+<game name="Beta Run"><rom name="beta.rom" size="500" crc="{:08x}"/><rom name="beta.dat" size="40" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&b),
+        crc32fast::hash(&b),
+        crc32fast::hash(&c),
+        crc32fast::hash(&bytes(2, 500)),
+        crc32fast::hash(&bytes(3, 40)),
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let out = d.path().join("out");
+    let history = History::new(d.path().join("hist"));
+    let go = |o: &Rb| {
+        let p = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        (
+            p.clone(),
+            rebuild::run(&p, o, &history, &Hooks::none(), &|| false),
+        )
+    };
+    let o = Rb {
+        dest: out.clone(),
+        ..Rb::default()
+    };
+    let (p, r) = go(&o);
+    assert_eq!(p.totals.complete, 3, "{:?}", p.totals);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(r.made, 3);
+    let inside = |zip: &Path| -> Vec<String> {
+        let mut z = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+        let mut v: Vec<String> = (0..z.len())
+            .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(inside(&out.join("Parent.zip")), ["p.rom", "shared.rom"]);
+    assert_eq!(
+        inside(&out.join("Clone.zip")),
+        ["c.rom"],
+        "split: not the parent's file"
+    );
+    assert_eq!(inside(&out.join("Beta Run.zip")), ["beta.dat", "beta.rom"]);
+    // Copy by default: every source is still there.
+    assert!(
+        src.join("a.bin").exists() && src.join("pack.zip").exists() && src.join("x.7z").exists()
+    );
+
+    // Again: nothing to do.
+    let (p, r) = go(&o);
+    assert!(p.games.iter().all(|g| g.action == Action::Same), "{p:?}");
+    assert_eq!(r.made, 0);
+
+    // Something wrong in the way goes to the replaced folder; the
+    // sources used go to the quarantine; everything is undone.
+    std::fs::write(out.join("Clone.zip"), b"not a zip").unwrap();
+    let quarantine = d.path().join("quarantine");
+    let o2 = Rb {
+        quarantine: Some(quarantine.clone()),
+        ..o.clone()
+    };
+    let (p, r) = go(&o2);
+    assert_eq!(
+        p.games
+            .iter()
+            .filter(|g| g.action == Action::Replace)
+            .count(),
+        1
+    );
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(inside(&out.join("Clone.zip")), ["c.rom"]);
+    assert_eq!(
+        std::fs::read(out.join("_replaced/Clone.zip")).unwrap(),
+        b"not a zip"
+    );
+    assert!(!src.join("a.bin").exists() && !src.join("pack.zip").exists());
+    assert!(
+        quarantine.join("00000-a.bin").exists()
+            || std::fs::read_dir(&quarantine).unwrap().count() >= 2
+    );
+    assert!(r.history_id.is_some());
+    history.undo(r.history_id.as_deref().unwrap()).unwrap();
+    assert!(src.join("a.bin").exists() && src.join("pack.zip").exists());
+    assert_eq!(std::fs::read(out.join("Clone.zip")).unwrap(), b"not a zip");
+}
+
+#[test]
+fn folders_output_and_merged_mode_and_the_destination_rule() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Mode, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (bytes(1, 300), bytes(2, 200));
+    let src = d.path().join("src");
+    std::fs::create_dir_all(src.join("deep")).unwrap();
+    std::fs::write(src.join("a.bin"), &a).unwrap();
+    std::fs::write(src.join("deep/b.bin"), &b).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Parent"><rom name="dir/p.rom" size="300" crc="{:08x}"/></game>
+<game name="Clone" cloneof="Parent"><rom name="c.rom" size="200" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&b)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let out = d.path().join("out");
+    let history = History::new(d.path().join("hist"));
+    let o = Rb {
+        dest: out.clone(),
+        mode: Mode::Merged,
+        output: Output::Folders,
+        by_dat: true,
+        ..Rb::default()
+    };
+    let p = rebuild::plan(
+        &dats,
+        std::slice::from_ref(&src),
+        &o,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let r = rebuild::run(&p, &o, &history, &Hooks::none(), &|| false);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let set = out.join("Made Up/Parent");
+    assert_eq!(std::fs::read(set.join("dir/p.rom")).unwrap(), a);
+    assert_eq!(
+        std::fs::read(set.join("c.rom")).unwrap(),
+        b,
+        "merged: the clone's file is in the parent"
+    );
+    assert!(!out.join("Made Up/Clone").exists());
+    history.undo(r.history_id.as_deref().unwrap()).unwrap();
+    assert!(
+        !out.join("Made Up/Parent").exists(),
+        "the set and its folders go with the undo"
+    );
+
+    // The destination may not be in the sources.
+    let inside = Rb {
+        dest: src.join("out2"),
+        ..Rb::default()
+    };
+    assert_eq!(
+        rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &inside,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false
+        )
+        .unwrap_err(),
+        "romRebuildDestInSource"
+    );
+}

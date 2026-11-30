@@ -33,6 +33,7 @@
   import MovieReview from "$lib/MovieReview.svelte";
   import Options from "$lib/Options.svelte";
   import RomReport from "$lib/RomReport.svelte";
+  import RomRebuild from "$lib/RomRebuild.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -1314,6 +1315,7 @@
                   onmakedat: (o) => roms.makeDat(o),
                   onfixdat: () => roms.fixdat(),
                   ondiff: () => roms.diff(),
+                  onrebuild: () => (roms.rebuildOpen = true),
                   toolMessage: roms.toolMessage,
                   toolFailed: roms.toolFailed,
                   diffText: roms.diffText,
@@ -1715,6 +1717,10 @@
 
 {#if roms.reportOpen}
   <RomReport {roms} onclose={() => (roms.reportOpen = false)} />
+{/if}
+
+{#if roms.rebuildOpen}
+  <RomRebuild {roms} onclose={() => (roms.rebuildOpen = false)} />
 {/if}
 
 {#if showOptions}

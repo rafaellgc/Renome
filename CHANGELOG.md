@@ -6,6 +6,14 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- ROMs, phase 3 of `docs/ROM-PLAN.md`: **Rebuild sets** (`rom rebuild`,
+  and *Rebuild sets…* in the Game rule's DAT tools) builds a zip or folder
+  per game from the files found in the folders (loose or inside zip, 7z
+  and RAR), arranged split, merged, non-merged or standalone as the DAT's
+  `merge`/`cloneof` say. Copies by default; a set already right is left; what
+  is in the way goes to a `_replaced` folder; used files can go to a
+  quarantine folder; the plan comes first; one History entry, undone as a
+  whole. CHD disks and arcade devices are not handled yet.
 - ROMs, phase 2 of `docs/ROM-PLAN.md`: the Game rule now reads **more DAT
   forms** (the text with parentheses that emulator libraries and the DOS
   collections publish, and the handheld scene lists, besides Logiqx XML);

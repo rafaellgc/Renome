@@ -1020,3 +1020,28 @@ export interface RomShow {
   partial: boolean;
   absent: boolean;
 }
+
+/** A set a rebuild would make (or replace). */
+export interface RomPlanGame {
+  dat: string; name: string; target: string; action: "create" | "replace" | "same"; complete: boolean;
+  items: { name: string; size: number; crc32: number }[]; missing: string[];
+}
+
+/** A rebuild plan at a glance: the counts and the first sets. */
+export interface RomPlanView {
+  totals: { files: number; complete: number; partial: number; absent: number; same: number; replaced: number; bytes: number; disks: number; conflicts: number };
+  todo: number; games: RomPlanGame[]; movable: number;
+  conflicts: { dat: string; game: string; item: string; why: string }[];
+}
+
+/** What a rebuild did. */
+export interface RomRebuilt {
+  historyId: string | null; made: number; replaced: number; same: number; moved: number;
+  errors: [string, string][]; stopped: boolean;
+}
+
+/** The options of a rebuild (the Rust ones). */
+export interface RomRebuildOptions {
+  dest: string; mode: "split" | "merged" | "nonMerged" | "standalone"; output: "zip" | "folders";
+  byDat: boolean; partial: boolean; quarantine: string | null;
+}

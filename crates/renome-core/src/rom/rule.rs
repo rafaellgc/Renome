@@ -90,9 +90,9 @@ pub fn scan_files(
     report
 }
 
-/// The DATs of what the last scan of this rule did not find (see
-/// [`super::fixdats`]): the rule's DATs are read again, with its filter.
-pub fn fixdats_for(rule: &Rule, report: &Report) -> Result<Vec<super::Dat>, String> {
+/// The DATs a ROM rule names, read, narrowed by its filter and system:
+/// the ones its scans use.
+pub fn dats_of(rule: &Rule) -> Result<Vec<super::Dat>, String> {
     let (paths, _) = options_of(rule).ok_or("romNoRule")?;
     let Rule::Rom { filter, system, .. } = rule else {
         return Err("romNoRule".into());
@@ -103,11 +103,22 @@ pub fn fixdats_for(rule: &Rule, report: &Report) -> Result<Vec<super::Dat>, Stri
     for d in &mut loaded.dats {
         filter.apply(d);
     }
-    // The scan used only the DATs of the system asked for.
     loaded
         .dats
         .retain(|d| system.is_empty() || d.name.to_lowercase().contains(&system));
-    Ok(super::fixdats(&loaded.dats, report))
+    if loaded.dats.is_empty() {
+        return Err(loaded
+            .errors
+            .first()
+            .map_or("romNoDatLoaded".to_string(), |e| e.1.clone()));
+    }
+    Ok(loaded.dats)
+}
+
+/// The DATs of what the last scan of this rule did not find (see
+/// [`super::fixdats`]): the rule's DATs are read again, with its filter.
+pub fn fixdats_for(rule: &Rule, report: &Report) -> Result<Vec<super::Dat>, String> {
+    Ok(super::fixdats(&dats_of(rule)?, report))
 }
 
 /// Gives the system the memory the program freed but still holds (the

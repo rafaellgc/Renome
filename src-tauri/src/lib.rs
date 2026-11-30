@@ -64,6 +64,14 @@ struct AppState {
     hashes: Mutex<HashCache>,
     /// The last ROM scan's report, for the lists written from it.
     rom_report: Mutex<Option<renome_core::rom::Report>>,
+    /// The last rebuild plan and the options it was made with, for the
+    /// run that follows it.
+    rom_plan: Mutex<
+        Option<(
+            renome_core::rom::rebuild::Plan,
+            renome_core::rom::rebuild::Options,
+        )>,
+    >,
     /// Fingerprints of the catalogues' covers, by address (`None`: could
     /// not be read).
     covers: renome_services::covers::Covers,
@@ -310,6 +318,7 @@ fn app_state(session: Session, history_dir: PathBuf) -> AppState {
         history: History::new(history_dir),
         hashes: Mutex::default(),
         rom_report: Mutex::default(),
+        rom_plan: Mutex::default(),
         covers: renome_services::covers::Covers::default(),
         pictures: Mutex::new(renome_core::similar::PictureCache::in_file(
             cache_root().join("pictures"),
@@ -360,6 +369,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         rom_fixdat,
         rom_make_dat,
         rom_diff,
+        rom_rebuild_plan,
+        rom_rebuild_run,
         rom_games,
         find_similar,
         picture_cards,

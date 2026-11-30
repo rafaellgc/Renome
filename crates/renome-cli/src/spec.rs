@@ -420,8 +420,9 @@ fn servers() -> Command {
         .subcommand(Command::new("test").about(t("srvTest", &[])).arg(id()))
 }
 
-/// The options `rom scan` and `rom rename` share.
-fn rom_options(c: Command) -> Command {
+/// What every `rom` command that reads files takes: the folders, the DATs
+/// and what to leave out.
+fn rom_input(c: Command) -> Command {
     c.arg(paths())
         .arg(
             Arg::new("dat")
@@ -466,18 +467,23 @@ fn rom_options(c: Command) -> Command {
                 .value_parser(clap::value_parser!(usize)),
         )
         .arg(
-            Arg::new("no-nodump")
-                .long("no-nodump")
-                .help(t("argRomNoNodump", &[]))
-                .action(ArgAction::SetTrue),
-        )
-        .arg(
             Arg::new("filter")
                 .long("filter")
                 .help(t("argRomFilter", &[]))
                 .action(ArgAction::Append)
                 .allow_hyphen_values(true)
                 .value_name("TERM"),
+        )
+}
+
+/// The options `rom scan` and `rom rename` share.
+fn rom_options(c: Command) -> Command {
+    rom_input(c)
+        .arg(
+            Arg::new("no-nodump")
+                .long("no-nodump")
+                .help(t("argRomNoNodump", &[]))
+                .action(ArgAction::SetTrue),
         )
         .arg(
             Arg::new("name")
@@ -533,6 +539,67 @@ fn rom() -> Command {
                         .value_name("FILE")
                         .value_parser(clap::value_parser!(std::path::PathBuf))
                         .value_hint(clap::ValueHint::FilePath),
+                ),
+        )
+        .subcommand(
+            rom_input(Command::new("rebuild").about(t("cmdRomRebuild", &[])))
+                .arg(
+                    Arg::new("to")
+                        .long("to")
+                        .help(t("argRomRebuildTo", &[]))
+                        .required(true)
+                        .value_name("DIR")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("mode")
+                        .long("mode")
+                        .help(t("argRomRebuildMode", &[]))
+                        .value_parser(["split", "merged", "non-merged", "standalone"])
+                        .default_value("split"),
+                )
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .help(t("argRomRebuildFormat", &[]))
+                        .value_parser(["zip", "folders"])
+                        .default_value("zip"),
+                )
+                .arg(
+                    Arg::new("by-dat")
+                        .long("by-dat")
+                        .help(t("argRomByDat", &[]))
+                        .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("partial")
+                        .long("partial")
+                        .help(t("argRomPartial", &[]))
+                        .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("quarantine")
+                        .long("quarantine")
+                        .help(t("argRomQuarantine", &[]))
+                        .value_name("DIR")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("replaced")
+                        .long("replaced")
+                        .help(t("argRomReplaced", &[]))
+                        .value_name("DIR")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("yes")
+                        .short('y')
+                        .long("yes")
+                        .help(t("argYes", &[]))
+                        .action(ArgAction::SetTrue),
                 ),
         )
         .subcommand(

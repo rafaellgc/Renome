@@ -2527,6 +2527,52 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   hash) or renamed (same content, other name)). A repeated game name
   counts once (the first). `--json` gives the structure.
 
+
+#### Phase 3 (`rom::rebuild`, `rom rebuild`)
+
+Sets are built from files found in the folders given (loose, or inside
+zip, 7z and RAR archives; the destination, replaced and quarantine folders
+are skipped) and matched to the DAT items by size and CRC-32 (or SHA-1 /
+MD5 when an item has no CRC), confirmed by the other hashes. Loose files
+are preferred to archived ones.
+
+- **Arrangements** (`Mode`), from the DAT's own `merge` / `cloneof` /
+  `romof`: `split` (an item with `merge` belongs to the parent or the BIOS
+  and is left out of the set), `merged` (a game without a known parent
+  holds its own files and those of all its descendants; descendants have
+  no set; two files of one name with different content are a `merged`
+  conflict and the later one is left out), `nonMerged` (every item the
+  game lists), `standalone` (non-merged plus the BIOS game's own items
+  not already present; devices are not followed). Items without dump and
+  disk images (CHD) are not built (the disks are counted).
+- **Output** (`Output`): `zip` per game (the deterministic zip of phase 1,
+  read back before it is put in place) or a `folders` per game, items at
+  their relative paths (cleaned, `..` refused as a `path` conflict). Two
+  games with one name in one folder (capitals aside): `name` conflict.
+  `by_dat` adds a folder per DAT. Only complete sets unless `partial`.
+- **Plan** (`rebuild::plan`): each set is `create`, `replace` (something
+  else is at the place, and does not hold every item) or `same` (it holds
+  them all: nothing is done). The destination may not be, or be inside,
+  any source folder (`romRebuildDestInSource`).
+- **Run** (`rebuild::run`): sets from 7z/RAR/zip sources are staged in
+  a temporary folder in the destination; every set is written beside its
+  place (`NAME.renome-new`) and checked; then, in one History entry, what
+  is in the way moves to the replaced folder (default `_replaced` in the
+  destination) and, with `quarantine`, the source files used move there
+  (archives only when every file in them was used; not at all if some set
+  was not made); then the sets are renamed into place and listed as created
+  files of the entry. Stop works before the moves. Undo deletes the new
+  sets (and the folders it made) and puts back what was replaced or
+  moved. Nothing goes to the bin.
+- **CLI**: `rom rebuild PATHS… --dat DAT… --to DIR [--mode
+  split|merged|non-merged|standalone] [--format zip|folders] [--by-dat]
+  [--partial] [--quarantine DIR] [--replaced DIR] [-y]` plus the input
+  options of 8.5; it prints the plan and asks (`--yes` required without a
+  terminal; `--json` prints the plan, or the outcome with `--yes`).
+- **Window**: *Rebuild sets…* in the rule card's DAT tools (the sources are
+  the files of the list): destination, arrangement, output, options, *Show
+  the plan*, then *Build*.
+
 ### Identical copies
 
 - After the list changes, files with identical content are looked for in

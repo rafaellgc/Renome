@@ -17,6 +17,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("scan", m)) => scan(m),
         Some(("rename", m)) => rename(m),
         Some(("fixdat", m)) => fixdat(m),
+        Some(("rebuild", m)) => rebuild(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
         _ => Ok(Exit::Usage),
@@ -465,4 +466,164 @@ fn diff(m: &ArgMatches) -> Result<Exit, String> {
         print!("{}", d.to_text(&|k| t(k, &[])));
     }
     Ok(Exit::Done)
+}
+
+/// `rom rebuild`: the plan, then (after asking) the sets.
+fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
+    use rom::rebuild::{self, Action, Mode, Output};
+    let mode = match m.get_one::<String>("mode").map(String::as_str) {
+        Some("merged") => Mode::Merged,
+        Some("non-merged") => Mode::NonMerged,
+        Some("standalone") => Mode::Standalone,
+        Some("split") | None => Mode::Split,
+        Some(other) => return Err(t("romRebuildBadMode", &[("name", &other)])),
+    };
+    let output = match m.get_one::<String>("format").map(String::as_str) {
+        Some("folders") => Output::Folders,
+        _ => Output::Zip,
+    };
+    let o = rebuild::Options {
+        dest: m.get_one::<PathBuf>("to").cloned().unwrap_or_default(),
+        mode,
+        output,
+        by_dat: m.get_flag("by-dat"),
+        partial: m.get_flag("partial"),
+        quarantine: m.get_one::<PathBuf>("quarantine").cloned(),
+        replaced: m.get_one::<PathBuf>("replaced").cloned(),
+        ignore: many(m, "ignore").into_iter().cloned().collect(),
+        extensions: many(m, "ext").into_iter().cloned().collect(),
+        threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
+        fresh: m.get_flag("fresh"),
+    };
+    let system = m
+        .get_one::<String>("system")
+        .cloned()
+        .unwrap_or_default()
+        .to_lowercase();
+    let mut dats = load(m)?;
+    dats.retain(|d| system.is_empty() || d.name.to_lowercase().contains(&system));
+    let roots: Vec<PathBuf> = m
+        .get_many::<PathBuf>("paths")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    let store = renome_services::rom_hashes();
+    let mut progress = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}   ", t("romScanning", &[("p", &(done * 100 / total))]));
+            if done == total {
+                eprintln!();
+            }
+        }
+    };
+    let Some(plan) = rebuild::plan(
+        &dats,
+        &roots,
+        &o,
+        &store,
+        &mut progress,
+        &crate::stop::requested,
+    )
+    .map_err(|e| t(&e, &[]))?
+    else {
+        out::note(&t("romStopped", &[]));
+        return Ok(Exit::Stopped);
+    };
+    let todo = plan
+        .games
+        .iter()
+        .filter(|g| g.action != Action::Same)
+        .count();
+    if !out::json() {
+        for g in plan.games.iter().filter(|g| g.action != Action::Same) {
+            let mark = if g.action == Action::Replace {
+                "~"
+            } else {
+                "+"
+            };
+            let miss = if g.missing.is_empty() {
+                String::new()
+            } else {
+                format!(" ({} ?)", g.missing.len())
+            };
+            println!("  {mark} {}{miss}", out::path(&g.target));
+        }
+        for c in &plan.conflicts {
+            out::error(&format!("{} / {}: {} {}", c.dat, c.game, c.why, c.item));
+        }
+        out::note(&t(
+            "romRebuildPlan",
+            &[
+                ("n", &todo),
+                ("replaced", &plan.totals.replaced),
+                ("same", &plan.totals.same),
+                ("partial", &plan.totals.partial),
+                ("absent", &plan.totals.absent),
+                ("disks", &plan.totals.disks),
+                ("conflicts", &plan.totals.conflicts),
+            ],
+        ));
+    }
+    if todo == 0 {
+        if out::json() {
+            println!("{}", json!({ "made": 0, "plan": plan }));
+        } else {
+            out::note(&t("romRebuildNothing", &[]));
+        }
+        return Ok(Exit::Done);
+    }
+    if !m.get_flag("yes") {
+        if out::json() {
+            println!("{}", json!({ "plan": plan }));
+            return Ok(Exit::Done);
+        }
+        if !std::io::stdin().is_terminal() {
+            return Err(t("needYes", &[]));
+        }
+        if !crate::run::ask(&format!("{} [s/N] ", t("romRebuildAsk", &[("n", &todo)]))) {
+            return Ok(Exit::Done);
+        }
+    }
+    let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
+    let history = renome_core::History::new(renome_services::history_dir());
+    let bytes = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}%", done * 100 / total);
+        }
+    };
+    let hooks = renome_core::apply::Hooks {
+        progress: &bytes,
+        stop: &crate::stop::requested,
+    };
+    let done = rebuild::run(&plan, &o, &history, &hooks, &crate::stop::requested);
+    if out::json() {
+        let errors: Vec<_> = done
+            .errors
+            .iter()
+            .map(|(p, e)| json!({ "path": p, "error": e }))
+            .collect();
+        println!(
+            "{}",
+            json!({ "made": done.made, "replaced": done.replaced, "moved": done.moved, "historyId": done.history_id, "errors": errors })
+        );
+    } else {
+        out::note(&out::green(&t(
+            "romRebuildDone",
+            &[
+                ("made", &done.made),
+                ("replaced", &done.replaced),
+                ("moved", &done.moved),
+            ],
+        )));
+        for (p, e) in &done.errors {
+            out::error(&format!("{}: {}", out::path(p), t(e, &[])));
+        }
+    }
+    if done.stopped || crate::stop::requested() {
+        return Ok(Exit::Stopped);
+    }
+    Ok(if done.errors.is_empty() {
+        Exit::Done
+    } else {
+        Exit::Failed
+    })
 }
