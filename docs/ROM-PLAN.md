@@ -645,5 +645,5 @@ SPEC §2.7 (Phase 2) e §8.5.
 
 **Medido com os DATs reais**: todos os DATs da pasta `DATS` abrem (os
 libretro, os do TDC de 300 a 400 MB e os do ADVANsCEne, que antes davam
-erro). **Conhecido**: nomes de jogo com `\` (TDC) viram nome de arquivo com
-essa barra; a regra de nome limpa o caractere, mas não vira subpasta.
+erro). **Conhecido**: nomes de jogo com `\` (TDC) ficam com `_` no lugar da barra
+(a regra de nome limpa o caractere); a pasta do nome não vira subpasta.
