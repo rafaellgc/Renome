@@ -154,8 +154,7 @@ fn scan_tells_what_is_complete_and_what_is_not() {
     );
     assert_eq!(t["identified"].as_u64(), Some(2));
     assert_eq!(t["unknown"].as_u64(), Some(1), "the text file");
-    // Only verifying: nothing planned, nothing changed.
-    assert_eq!(v["operations"].as_array().unwrap().len(), 0);
+    // A scan only tells: the files are where they were.
     assert!(p.files().join("x.bin").exists());
 
     // The lists, one game per line.
@@ -283,4 +282,364 @@ fn what_cannot_be_done_is_told() {
             .0,
         3
     );
+}
+
+// ----------------------------------------------------- the rule `rom:`
+
+/// `rom:dats=…` as the rule of `preview` and `apply`, like the window's
+/// card: the same scan, the files named in the list, the usual History.
+fn rule(p: &Place) -> String {
+    format!("rom:dats={}", p.dat())
+}
+
+#[test]
+fn the_rule_names_the_files_in_the_preview_and_apply() {
+    let p = Place::new("rule");
+    let files = p.files();
+    let (code, out, err) = p.run(&[
+        "preview",
+        files.to_str().unwrap(),
+        "-r",
+        &rule(&p),
+        "--json",
+        "--all",
+    ]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    let v = json(&out);
+    let items = v["items"].as_array().unwrap();
+    let last = |s: &Value| {
+        Path::new(s.as_str().unwrap())
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let named: Vec<(String, String)> = items
+        .iter()
+        .map(|i| (last(&i["path"]), last(&i["newPath"])))
+        .collect();
+    assert!(
+        named.contains(&("x.bin".into(), "Alpha Tale.bin".into())),
+        "{named:?}"
+    );
+    assert!(
+        named.contains(&("beta.BIN".into(), "Beta Run.bin".into())),
+        "{named:?}"
+    );
+    // What no DAT knows keeps its name.
+    assert!(
+        named.contains(&("junk.txt".into(), "junk.txt".into())),
+        "{named:?}"
+    );
+    // Nothing changed yet.
+    assert!(p.names(&p.files()).contains(&"x.bin".to_string()));
+
+    let (code, out, err) = p.run(&["apply", files.to_str().unwrap(), "-r", &rule(&p), "--yes"]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    let after = p.names(&p.files());
+    assert!(after.contains(&"Alpha Tale.bin".to_string()), "{after:?}");
+    assert!(after.contains(&"sub/Beta Run.bin".to_string()), "{after:?}");
+    assert!(after.contains(&"junk.txt".to_string()), "{after:?}");
+}
+
+#[test]
+fn with_a_destination_the_unknown_stay_unless_told() {
+    let p = Place::new("rule-to");
+    let files = p.files();
+    let library = p.root.join("library");
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "apply",
+            files.to_str().unwrap(),
+            "-r",
+            "rom:dats=PLACEHOLDER",
+            "--to",
+            library.to_str().unwrap(),
+            "--yes",
+        ];
+        args[3] = Box::leak(rule(&p).into_boxed_str());
+        args.extend_from_slice(extra);
+        p.run(&args)
+    };
+    let (code, out, err) = run(&[]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    assert!(
+        library.join("Alpha Tale.bin").is_file(),
+        "{:?}",
+        p.names(&library)
+    );
+    // The file nothing knew stays where it was, and the output says so.
+    assert!(p.files().join("junk.txt").is_file());
+    assert!(!library.join("junk.txt").exists());
+    assert!(
+        format!("{out}{err}").contains("not identified"),
+        "{out}\n{err}"
+    );
+    // With the flag it goes too, under its own name.
+    let (code, out, err) = run(&["--move-unidentified"]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    assert!(
+        library.join("junk.txt").is_file(),
+        "{:?}",
+        p.names(&library)
+    );
+}
+
+#[test]
+fn a_rule_without_dats_is_told() {
+    let p = Place::new("rule-none");
+    let files = p.files();
+    let (code, _, err) = p.run(&["preview", files.to_str().unwrap(), "-r", "rom:"]);
+    assert_ne!(code, 0);
+    assert!(!err.is_empty());
+}
+
+#[test]
+fn the_report_is_written_by_folder_as_text_csv_or_json() {
+    let p = Place::new("report");
+    let files = p.files();
+    let dir = files.to_str().unwrap();
+    let out_file = |name: &str| p.root.join(name);
+    let args = |format: &str, to: &Path| {
+        vec![
+            "rom".to_string(),
+            "scan".to_string(),
+            dir.to_string(),
+            "--dat".to_string(),
+            p.dat(),
+            "--show".to_string(),
+            "all".to_string(),
+            "--format".to_string(),
+            format.to_string(),
+            "-o".to_string(),
+            to.to_str().unwrap().to_string(),
+        ]
+    };
+    let run = |format: &str, name: &str| {
+        let to = out_file(name);
+        let a = args(format, &to);
+        let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+        let (code, _, err) = p.run(&refs);
+        assert_eq!(code, 0, "{err}");
+        std::fs::read_to_string(&to).unwrap()
+    };
+    // Text: the folder once, the names under it (no path on a file's line).
+    let txt = run("txt", "r.txt");
+    let line = txt.lines().find(|l| l.contains("junk.txt")).unwrap();
+    assert!(!line.contains(dir), "{line}");
+    assert_eq!(txt.lines().filter(|l| l.trim() == dir).count(), 1, "{txt}");
+    // CSV: a header, then a row per file with the folder in its own column.
+    let csv = run("csv", "r.csv");
+    assert!(csv.lines().next().unwrap().contains("folder"), "{csv}");
+    assert!(
+        csv.lines()
+            .any(|l| l.starts_with("unknown,") && l.contains("junk.txt") && l.contains(dir))
+    );
+    // JSON: the report, with the groups.
+    let v = json(&run("json", "r.json"));
+    assert!(
+        v["groups"]["unknown"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+    );
+    // An unknown format is told.
+    let (code, _, _) = p.run(&["rom", "scan", dir, "--dat", &p.dat(), "--format", "xml"]);
+    assert_ne!(code, 0);
+}
+
+/// A DAT of many games, of which the folder has two, and a second DAT
+/// nothing is found for.
+#[test]
+fn a_long_report_is_cut_on_the_screen_and_whole_in_a_file() {
+    let p = Place::new("long");
+    let (a, b) = (bytes(1, 300), bytes(2, 500));
+    let mut games = String::new();
+    for i in 0..700usize {
+        // The first two are the files there are; the others are not.
+        let (size, crc) = match i {
+            0 => (a.len(), crc32(&a)),
+            1 => (b.len(), crc32(&b)),
+            _ => (77 + i, 0x1000_0000u32 + i as u32),
+        };
+        games.push_str(&format!(
+            r#"<game name="Made Up Number {i:04}"><rom name="n{i:04}.bin" size="{size}" crc="{crc:08x}"/></game>"#
+        ));
+    }
+    std::fs::write(
+        p.root.join("long.dat"),
+        format!("<datafile><header><name>Long</name></header>{games}</datafile>"),
+    )
+    .unwrap();
+    std::fs::write(
+        p.root.join("idle.dat"),
+        r#"<datafile><header><name>Idle</name></header><game name="Never Here"><rom name="never.bin" size="5" crc="01020304"/></game></datafile>"#,
+    )
+    .unwrap();
+    let files = p.files();
+    let dir = files.to_str().unwrap();
+    let long = p.root.join("long.dat");
+    let idle = p.root.join("idle.dat");
+    // Two of the long DAT's games are really there.
+    p.put("n0000.bin", &a);
+    p.put("n0001.bin", &b);
+    let dats = [long.to_str().unwrap(), idle.to_str().unwrap()];
+    // On the screen: a part, and it is said.
+    let (code, out, err) = p.run(&[
+        "rom", "scan", dir, "--dat", dats[0], "--dat", dats[1], "--show", "all",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.matches("Made Up Number").count() <= 500,
+        "{}",
+        out.len()
+    );
+    assert!(err.contains("500"), "{err}");
+    // In a file: all of it.
+    let to = p.root.join("all.txt");
+    let (code, _, err) = p.run(&[
+        "rom",
+        "scan",
+        dir,
+        "--dat",
+        dats[0],
+        "--dat",
+        dats[1],
+        "--show",
+        "all",
+        "-o",
+        to.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let all = std::fs::read_to_string(&to).unwrap();
+    assert_eq!(all.matches("Made Up Number").count(), 700);
+    // The DAT nothing was found for is only counted, not listed.
+    assert!(!all.contains("Never Here"), "{all}");
+    assert!(
+        all.contains("Idle") || all.contains("DATs with no file"),
+        "{all}"
+    );
+}
+
+#[test]
+fn every_word_of_the_report_is_said() {
+    // The exports say their words through the translations: a key without
+    // one would be written as it is.
+    for key in renome_core::rom::LABELS {
+        assert!(renome_cli_text_has(key), "no translation for {key}");
+    }
+}
+
+/// Whether the shared texts have the key (the window's, in three languages).
+fn renome_cli_text_has(key: &str) -> bool {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib/i18n.ts"),
+    )
+    .unwrap();
+    text.matches(&format!("\n  {key}: ")).count() == 3
+}
+
+/// A DAT whose game has two files, and a folder with the pair loose, an
+/// archive with one of them, and one with something else besides.
+fn two_files(name: &str) -> Place {
+    let p = Place::new(name);
+    let (a, b) = (bytes(5, 400), bytes(6, 60));
+    std::fs::write(
+        p.root.join("made-up.dat"),
+        format!(
+            r#"<datafile><header><name>Made Up</name></header>
+<game name="Delta Quest"><rom name="delta.rom" size="{}" crc="{:08x}"/><rom name="delta.dat" size="{}" crc="{:08x}"/></game></datafile>"#,
+            a.len(),
+            crc32(&a),
+            b.len(),
+            crc32(&b)
+        ),
+    )
+    .unwrap();
+    std::fs::remove_file(p.files().join("x.bin")).unwrap();
+    std::fs::remove_dir_all(p.files().join("sub")).unwrap();
+    std::fs::remove_file(p.files().join("junk.txt")).unwrap();
+    p.put("one.bin", &a);
+    p.put("two.bin", &b);
+    p
+}
+
+fn zip_with(path: &Path, files: &[(&str, Vec<u8>)]) {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (n, b) in files {
+        z.start_file(*n, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(b).unwrap();
+    }
+    z.finish().unwrap();
+}
+
+#[test]
+fn a_game_whole_is_made_into_a_zip_and_the_undo_gives_the_files_back() {
+    let p = two_files("pack");
+    let files = p.files();
+    let dir = files.to_str().unwrap();
+    let before = p.names(&files);
+    let (code, out, err) = p.run(&[
+        "apply",
+        dir,
+        "-r",
+        &format!("rom:dats={},pack=true", p.dat()),
+        "--yes",
+    ]);
+    assert_eq!(code, 0, "{err}\n{out}");
+    // The loose files are in the zip now, named for the game.
+    assert_eq!(p.names(&files), vec!["Delta Quest.zip"], "{out}");
+    let (code, _, err) = p.run(&["undo", "last"]);
+    assert_eq!(code, 0, "{err}");
+    // The renames are back, and so are the files taken out of the zip.
+    assert_eq!(p.names(&files), before);
+}
+
+#[test]
+fn an_archive_that_falls_short_stays_where_it_is_unless_told() {
+    let p = two_files("held");
+    let files = p.files();
+    let library = p.root.join("library");
+    let (a, b) = (bytes(5, 400), bytes(6, 60));
+    zip_with(&files.join("half.zip"), &[("delta.rom", a.clone())]);
+    zip_with(
+        &files.join("extra.zip"),
+        &[
+            ("delta.rom", a),
+            ("delta.dat", b),
+            ("notes.txt", b"hi".to_vec()),
+        ],
+    );
+    let run = |extra: &[&str]| {
+        let rule = format!("rom:dats={}", p.dat());
+        let mut args = vec![
+            "apply",
+            files.to_str().unwrap(),
+            "-r",
+            &rule,
+            "--to",
+            library.to_str().unwrap(),
+            "--yes",
+        ];
+        args.extend_from_slice(extra);
+        p.run(&args)
+    };
+    let (code, out, err) = run(&[]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    // The loose pair went, as a game; the archives stay, and it is said how.
+    assert!(
+        library.join("delta.rom").is_file(),
+        "{:?}",
+        p.names(&library)
+    );
+    assert!(files.join("half.zip").is_file() && files.join("extra.zip").is_file());
+    assert!(!library.join("half.zip").exists() && !library.join("extra.zip").exists());
+    let said = format!("{out}{err}");
+    assert!(said.contains("incomplete game"), "{said}");
+    assert!(said.contains("leftovers"), "{said}");
+    // Told to, they go too, under the names they have.
+    let (code, out, err) = run(&["--move-unidentified"]);
+    assert!(code == 0 || code == 2, "{code} {err}\n{out}");
+    assert!(library.join("half.zip").is_file() && library.join("extra.zip").is_file());
 }

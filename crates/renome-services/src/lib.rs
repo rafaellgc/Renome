@@ -197,16 +197,27 @@ pub static ANSWERS: std::sync::LazyLock<renome_core::answers::Store> =
         renome_core::answers::Store::new(dir, cache_days(read_settings_file().as_ref()))
     });
 
-/// Where the program keeps what it can always fetch or work out again.
-/// On Windows not `%LOCALAPPDATA%\renome`: the installer puts the program
-/// itself in `%LOCALAPPDATA%\Renome`, the same folder there, so clearing
-/// the cache would take the program with it. The app's own data folder is
-/// used instead, which the uninstaller offers to delete.
 /// The hashes of ROM files kept between runs (in the cache folder).
 pub fn rom_hashes() -> renome_core::rom::HashStore {
     renome_core::rom::HashStore::open(&cache_root().join("roms").join("hashes.json"))
 }
 
+/// After a renaming (or sending) of a list with the ROM rule: what was
+/// kept of the files' hashes follows them to their new names, so the next
+/// scan does not read them again.
+pub fn rom_follow(preview: &renome_core::Preview, done: &[renome_core::Operation]) {
+    if preview.items.iter().any(|i| i.rom.is_some()) {
+        let store = rom_hashes();
+        store.follow(done);
+        store.save();
+    }
+}
+
+/// Where the program keeps what it can always fetch or work out again.
+/// On Windows not `%LOCALAPPDATA%\renome`: the installer puts the program
+/// itself in `%LOCALAPPDATA%\Renome`, the same folder there, so clearing
+/// the cache would take the program with it. The app's own data folder is
+/// used instead, which the uninstaller offers to delete.
 pub fn cache_root() -> PathBuf {
     if let Some(dir) = own_dir() {
         return dir.join("cache");

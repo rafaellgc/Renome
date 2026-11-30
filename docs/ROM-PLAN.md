@@ -549,8 +549,9 @@ acima. Este plano será revisado depois dessa leitura.
 **Feito** (`crates/renome-core/src/rom/`): leitor de DAT em XML (`dat.rs`),
 leitura e hash de arquivos soltos e de zip, 7z e RAR, em paralelo, com
 cache em disco, progresso e Parar (`hash.rs`), e o casamento, o relatório
-e o plano de renomeações (`scan.rs`). A janela (`RomDialog.svelte`) e o CLI
-(`rom scan`, `rom rename`) só chamam esse módulo. O plano sai como
+e o plano de renomeações (`scan.rs`). A janela (a regra Jogo e o relatório,
+`RomReport.svelte`) e o CLI (a regra `rom`, `rom scan` e `rom rename`) só
+chamam esse módulo. O plano sai como
 `Operation`s de `apply.rs`: Histórico e desfazer são os de sempre.
 Verificado com uma pasta sintética de 10 mil arquivos, renomeada, desfeita
 e renomeada de novo com o mesmo resultado (`tests/rom.rs`), arquivos 7z e
@@ -564,9 +565,13 @@ conservadora):
 | Q5 cache | Por caminho, tamanho e data de modificação, em `roms/hashes.json` na pasta de cache; sem inode. "Ler tudo de novo" ignora o guardado. |
 | Q6 DAT em texto | Só XML nesta fase. |
 | Q9 nomes | "ROM" e "DAT" ficam como na comunidade, com explicação curta no manual. |
-| Q10 uma regra ou tela | Janela própria (como a comparação de imagens) e subcomando próprio no CLI; não é uma regra do pipeline. A lista da janela principal não é usada. |
+| Q10 uma regra ou tela | **Revista pelo usuário (2026-11-29):** é uma **regra do pipeline** ("Jogo"), não uma tela à parte: os arquivos entram na lista principal como quaisquer outros, o card da regra guarda os DATs, as verificações, os filtros, os nomes e a opção de pasta por DAT; o botão Examinar lê os arquivos (progresso e Parar) e a prévia mostra o novo nome e a etiqueta de cada arquivo; Renomear, Histórico e desfazer são os de sempre; o destino é o "Mover/Copiar para outra pasta" de sempre, e um arquivo não identificado fica onde está até a pessoa mandar (como nos filmes). O relatório completo é o botão "Ver relatório" do card. No CLI a regra `rom` funciona em `preview` e `apply`; `rom scan` (relatório) e `rom rename` continuam, chamando o mesmo código. A primeira versão (botão na barra e janela própria, commit 497e41d) foi trocada por esta. |
 | Q16 sistema | O nome do DAT (cabeçalho, ou o do arquivo quando falta); o filtro "sistema" é um texto contido nesse nome. |
-| Q17 verificações | Todas ficam na interface, cada uma desligada, só verificar ou corrigir; só nomes e maiúsculas têm correção. |
+| Q17 verificações | **Revista pelo usuário (2026-11-29):** as seis verificações (faltando, nome, maiúsculas, tamanho, conteúdo, desnecessários) **saem da interface e do CLI**: tudo fica sempre ligado, e a prévia é o único controle. Nomes e maiúsculas são corrigidos no plano; o resto só informa. Regras salvas com os campos antigos continuam carregando (ignorados). |
+| Estado por jogo e padrão seguro | **Pedido pelo usuário (2026-11-29):** cada arquivo mostra, além do DAT, o estado do jogo (completo / *incompleto: faltam N* / *com sobras: N*), calculado em `renome-core` (`FileResult.missing`, `extra`, `Fate::Partial` e `Fate::Extras`). Um compactado incompleto ou com sobras **nunca é renomeado** e, com destino, fica onde está até a pessoa clicar na etiqueta (CLI: fica, avisa mesmo com `--yes`, `--move-unidentified` envia). A confirmação conta os compactados retidos e os jogos incompletos da lista. Os itens faltantes de jogos sem arquivo na lista vão para o relatório. |
+| Relatório | **Revisto (2026-11-29):** um jogo por bloco (nome, situação, pasta uma vez, itens presentes / faltando com tamanho e hashes esperados / sobrando); desconhecidos, repetidos e outros **agrupados por pasta**; resumo no alto; **exportação** em TXT, CSV (uma linha por arquivo, pasta em coluna) e JSON, no mesmo código da janela e do CLI (`rom::export`; `rom scan --format … -o`). |
+| Empacotar em zip | **Pedido pelo usuário (2026-11-29), feito de forma enxuta:** opção `pack` da regra: depois das renomeações, cada jogo com todos os arquivos na lista vira um zip (`archiveName`), na pasta do primeiro arquivo; só jogos completos. Zip determinístico (ordem fixa, uma data fixa, deflate 9, sem extras, `large_file` quando preciso), escrito em arquivo parcial, **relido por inteiro e comparado** antes de entrar no lugar; o Histórico guarda o registro (`packs`) **antes** de os originais saírem, e o desfazer devolve cada arquivo (com a data) e só então apaga o zip; zip alterado ou lugar ocupado: nada é mexido e o erro é dito. **Não é possível garantir** com a crate `zip` o zip canônico bit a bit das ferramentas de cena (o cabeçalho e os campos que a crate escreve não são controláveis); fica para a fase 4. |
+| Lista de DATs no card | **Pedido pelo usuário (2026-11-29):** altura máxima com rolagem, busca por nome, total, botão por linha e *Remover todos*; pasta adicionada entra arquivo a arquivo (o aviso diz quantos); caminho inexistente marcado *não encontrado*; só o nome na linha (caminho na dica). Lógica em `rom::inspect` (com cache por tamanho e data). |
 | Varredura rápida | O cache de hash faz o papel: só se relê o que mudou (tamanho ou data). Os conjuntos com problema não são guardados à parte. |
 | Itens sem dump | Nunca contam como faltantes; aparecem numa categoria própria, que dá para ocultar. (O plano falava em "mostrar só os faltantes entre eles": como não têm hash, nenhum pode ser achado.) |
 | "Nome certo, lugar errado" | Só existe com destino: arquivo com o nome certo que não está no destino é listado como fora do lugar. |
@@ -585,3 +590,39 @@ atualização de DATs, perfis e lote. **A conferir ainda**: as convenções de
 cada projeto de preservação (nenhuma é codificada: o nome vem do DAT), o
 significado de campos raros do DAT (`release`, `biosset`, `device_ref`) e o
 comportamento com DATs gigantes de arcade.
+
+### 13.1 Relatório com muitos DATs (2026-11-29)
+
+Um relatório de um exame contra 258 DATs (um deles com 394 jogos completos,
+os outros sem nenhum arquivo na lista; ~212 mil jogos "ausentes") travou a
+janela e o computador por alguns segundos. **Causa medida** (150 DATs de
+3.000 jogos, 10 arquivos em cada): cada clique num filtro refazia o
+relatório inteiro (cópia de todos os jogos, e o texto de quem falta), a
+resposta chegava com **60 mil jogos e 30 MB de JSON** e a janela desenhava
+dezenas de milhares de blocos; o comando rodava na thread principal do
+aplicativo; o processo guardava **~1,1 GB** (DATs lidos, índice com um
+vetor por chave, jogos de todos os DATs).
+
+Decisões:
+
+| Ponto | Decisão |
+|---|---|
+| DATs sem arquivo | `idle`: não entram na lista nem nas contagens de jogos (só `idle_dats` e `idle_games`); uma linha diz quantos são. Pedido do usuário. |
+| Jogos ausentes | Só nome, descrição e número de arquivos ficam (os itens de um jogo que não tem nada não são guardados); o tamanho e os códigos para procurar aparecem nos faltantes dos jogos **incompletos**. O Fixdat (fase 2) relê o DAT quando precisar de todos. |
+| Respostas | `overview` (pequena), `games_page` e `list_page` (no máximo 200 por chamada); a janela abre um DAT por vez, 100 jogos por página, até 500 na tela, com busca. |
+| Filtros | Padrão: Completos e Incompletos ligados, Ausentes desligado; mudar um filtro refaz só a página do DAT aberto, depois de 250 ms sem cliques, e descarta resposta velha. A mensagem de "nenhum jogo" diz o que há em cada categoria. |
+| Comandos | Todos assíncronos, em thread de trabalho (comandos síncronos do Tauri rodam na thread principal). |
+| Exportação | Sempre completa e por DAT, escrita em arquivo aos poucos (`export_to`), com andamento; a linha de comando mostra 500 jogos na tela e avisa (`-o ARQUIVO` grava todos). |
+| Memória | Índice por vetores ordenados (sem um vetor por chave), dicas de nome calculadas só para os desconhecidos, `malloc_trim` depois do exame. |
+
+Medições (build de release; `cargo test --release -p renome-core --test
+rom_perf -- --ignored --nocapture`):
+
+| Cenário | Antes | Depois |
+|---|---|---|
+| 150 DATs x 3.000 jogos, 10 arquivos em cada: memória guardada após o exame | ~1.089 MB | ~105 MB |
+| o mesmo: resposta da janela por clique (com Ausentes) | 0,84 s, 30 MB de JSON, 60.000 jogos | 2 ms, 32 KB (visão geral + 1 página) |
+| 258 DATs (um com 458 arquivos), memória após o exame | (não medido; ~1,7 GB relatado) | ~10 MB; 0,14 s de exame |
+| exportar o relatório (TXT / CSV / JSON), 450.000 jogos | uma única string na memória | 70 ms / 77 ms / ~1 s, escrita aos poucos |
+| janela real (Xvfb), 27 cliques seguidos nos filtros | travava | sem travar; processo `renome` 176 → 192 MB |
+

@@ -184,6 +184,53 @@ pub struct Jobs {
     pub video_tags: Vec<tmdb::VideoTagItem>,
     pub sub_tools: Vec<SubJob>,
     pub subtitles: Vec<subs::Write>,
+    /// Games made into zips (ROM rule).
+    pub rom_packs: Vec<RomPack>,
+}
+
+/// A game whole, made into a zip: where the zip goes and the files that
+/// go into it with their names there.
+pub struct RomPack {
+    pub zip: PathBuf,
+    pub members: Vec<(PathBuf, String)>,
+}
+
+/// The games whose every file (that can be found) is among the files
+/// that are where they go: one zip each, in the folder of the first.
+fn rom_pack_jobs(pairs: &[Pair]) -> Vec<RomPack> {
+    use renome_core::rom::Fate;
+    /// The zip's name, how many files the game has, and the ones found.
+    type Game = (String, usize, Vec<(PathBuf, String)>);
+    let mut games: std::collections::BTreeMap<(String, String), Game> =
+        std::collections::BTreeMap::new();
+    for p in pairs {
+        let Some(r) = p
+            .item
+            .rom
+            .as_ref()
+            .filter(|r| r.fate == Fate::Identified && !r.item.is_empty() && !r.pack.is_empty())
+        else {
+            continue;
+        };
+        let e = games
+            .entry((r.dat.clone(), r.game.clone()))
+            .or_insert_with(|| (r.pack.clone(), r.game_files, Vec::new()));
+        if !e.2.iter().any(|(_, n)| *n == r.item) {
+            e.2.push((p.to.clone(), r.item.clone()));
+        }
+    }
+    games
+        .into_values()
+        .filter(|(_, files, members)| *files > 0 && members.len() == *files)
+        .filter_map(|(pack, _, mut members)| {
+            members.sort();
+            let dir = members.first()?.0.parent()?.to_path_buf();
+            Some(RomPack {
+                zip: dir.join(format!("{pack}.zip")),
+                members,
+            })
+        })
+        .collect()
 }
 
 /// How much there is of each kind of work (for the question before
@@ -205,6 +252,8 @@ pub struct Counts {
     pub sub_tools: usize,
     /// Subtitle files to download.
     pub subtitles: usize,
+    /// Games to make into zips.
+    pub rom_packs: usize,
     /// Files with work besides the renames (named right already): what
     /// the Rename button counts beside the renames.
     pub besides: usize,
@@ -264,6 +313,9 @@ pub struct Ask {
     /// Asked even when the options say not to ask: old folders left
     /// behind and adverts sent to the trash are always told.
     pub always: bool,
+    /// The files that stay where they are (not identified, or archives
+    /// that fall short): told even when nothing is asked.
+    pub held: Vec<Line>,
 }
 
 /// What is said before renaming the list `preview`, with the work
@@ -289,12 +341,38 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
             ..Line::default()
         },
     });
+    // Archives of the ROM rule held back for falling short are told by how
+    // they do, apart from the files no lookup identified.
+    use renome_core::rom::Fate;
+    let held = |fate: Fate| {
+        preview
+            .items
+            .iter()
+            .filter(|i| i.unidentified && i.rom.as_ref().is_some_and(|r| r.fate == fate))
+            .count()
+    };
+    let (held_partial, held_extras) = (held(Fate::Partial), held(Fate::Extras));
+    // The games of loose files the list holds only part of.
+    let incomplete: HashSet<(&str, &str)> = preview
+        .items
+        .iter()
+        .filter_map(|i| i.rom.as_ref())
+        .filter(|r| r.fate == Fate::Identified && r.missing > 0)
+        .map(|r| (r.dat.as_str(), r.game.as_str()))
+        .collect();
+    let unidentified = preview.unidentified - held_partial - held_extras;
+    let held_lines = lines(&[
+        ("confirmUnidentified", unidentified),
+        ("confirmRomHeldPartial", held_partial),
+        ("confirmRomHeldExtras", held_extras),
+    ]);
     let mut said = counts.lines.clone();
     said.extend(lines(&[
         ("confirmConflicts", preview.real_conflicts()),
         ("confirmSameThere", preview.same_there),
-        ("confirmUnidentified", preview.unidentified),
     ]));
+    said.extend(held_lines.clone());
+    said.extend(lines(&[("confirmRomIncomplete", incomplete.len())]));
     if ads > 0 {
         said.push(Line {
             key: "confirmTrashAds",
@@ -314,6 +392,7 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
             ..Line::default()
         }),
         always: !preview.left_folders.is_empty() || ads > 0,
+        held: held_lines,
     }
 }
 
@@ -363,6 +442,7 @@ impl Counts {
             ("confirmInside", self.inside + self.video_tags),
             ("confirmSubTools", self.sub_tools),
             ("confirmSubs", self.subtitles),
+            ("confirmRomPacks", self.rom_packs),
         ])
     }
 }
@@ -379,6 +459,7 @@ impl Jobs {
             video_tags: self.video_tags.len(),
             sub_tools: self.sub_tools.len(),
             subtitles: self.subtitles.iter().map(|w| w.langs.len()).sum(),
+            rom_packs: self.rom_packs.len(),
             besides: self.movie_sidecars.len()
                 + self.tv_sidecars.len()
                 + self.book_sidecars.len()
@@ -389,7 +470,8 @@ impl Jobs {
                 + self.inside.len()
                 + self.video_tags.len()
                 + self.sub_tools.len()
-                + self.subtitles.len(),
+                + self.subtitles.len()
+                + self.rom_packs.len(),
             lines: Vec::new(),
         };
         c.lines = c.lines();
@@ -482,6 +564,9 @@ pub fn plan(
     if k.movie.bool("subtitles") || k.series.bool("subtitles") {
         jobs.subtitles = subtitle_writes(chosen, &pairs);
     }
+    if k.rom.on() && k.rom.bool("pack") {
+        jobs.rom_packs = rom_pack_jobs(&pairs);
+    }
     jobs
 }
 
@@ -494,6 +579,7 @@ struct Kinds<'a> {
     book: Opts<'a>,
     comic: Opts<'a>,
     subtitle: Opts<'a>,
+    rom: Opts<'a>,
 }
 
 impl<'a> Kinds<'a> {
@@ -505,6 +591,7 @@ impl<'a> Kinds<'a> {
             book: Opts::of(rules, "book"),
             comic: Opts::of(rules, "comic"),
             subtitle: Opts::of(rules, "subtitle"),
+            rom: Opts::of(rules, "rom"),
         }
     }
 }
@@ -712,6 +799,18 @@ fn subtitle_writes(chosen: &Chosen, pairs: &[Pair]) -> Vec<subs::Write> {
 /// subtitles of every file that is not in conflict.
 pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
     let mut c = plan(rules, preview, chosen, &HashMap::new()).counts();
+    // The games to make into zips count where their files will be after the
+    // renames (they are work of their own, not of the files named right).
+    if Opts::of(rules, "rom").bool("pack") {
+        let going: HashMap<PathBuf, PathBuf> = preview
+            .items
+            .iter()
+            .filter(|i| i.status == Status::Ok)
+            .map(|i| (i.path.clone(), i.target()))
+            .collect();
+        c.rom_packs = rom_pack_jobs(&pairs(preview, &going)).len();
+        c.lines = c.lines();
+    }
     let subtitles =
         Opts::of(rules, "movie").bool("subtitles") || Opts::of(rules, "series").bool("subtitles");
     c.subtitles = if subtitles {
@@ -963,6 +1062,9 @@ pub struct Report {
     pub sub_fixed: usize,
     pub sub_extracted: usize,
     pub subtitles: usize,
+    /// Games made into zips.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rom_packs: usize,
     /// Downloads left today on OpenSubtitles.
     pub remaining: Option<i64>,
     pub troubles: Vec<Trouble>,
@@ -998,6 +1100,7 @@ impl Report {
             ("tagsN", self.tags),
             ("audioTagsN", self.audio_tags),
             ("insideN", self.inside),
+            ("romPacksN", self.rom_packs),
             ("insideDrawnN", self.drawn),
         ])
     }
@@ -1011,6 +1114,10 @@ impl Report {
             });
         }
     }
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn stage(host: &dyn Host, name: &str, total: usize) {
@@ -1055,6 +1162,7 @@ pub async fn run(
     w.video_tags(jobs.video_tags).await;
     w.sub_tools(jobs.sub_tools).await;
     w.subtitles(jobs.subtitles).await;
+    w.rom_packs(jobs.rom_packs);
     host.report("after-stage", json!({ "stage": Value::Null }));
     w.out.lines = w.out.lines();
     w.out
@@ -1231,6 +1339,70 @@ impl Work<'_> {
             }
             Err(e) => self.out.trouble("inside", 0, vec![(String::new(), e)]),
         }
+    }
+
+    /// The games whose files are all there become zips: each is written
+    /// and read back, recorded in the History, and only then do its files
+    /// go (undo puts them back).
+    fn rom_packs(&mut self, jobs: Vec<RomPack>) {
+        if jobs.is_empty() {
+            return;
+        }
+        stage(self.host, "packing", jobs.len());
+        let stop = self.host.stop_signal();
+        let total = jobs.len();
+        let mut errors = Vec::new();
+        for (n, job) in jobs.into_iter().enumerate() {
+            if stop() {
+                break;
+            }
+            self.host
+                .report("inside-progress", json!({ "done": n, "total": total }));
+            let sources: Vec<renome_core::rom::Source> = job
+                .members
+                .iter()
+                .filter(|(p, _)| p.is_file())
+                .map(|(path, name)| renome_core::rom::Source {
+                    path: path.clone(),
+                    name: name.clone(),
+                })
+                .collect();
+            if sources.len() != job.members.len() {
+                continue;
+            }
+            let packed = match renome_core::rom::pack::pack(&job.zip, &sources, &*stop) {
+                Ok(Some(p)) => p,
+                Ok(None) => break,
+                Err(e) => {
+                    errors.push((job.zip.display().to_string(), e));
+                    continue;
+                }
+            };
+            // The record first: with it, a stop right here is undone.
+            let saved = match &self.id {
+                Some(id) => self.history.add_packs(id, vec![packed.clone()]),
+                None => self.history.record_packs(vec![packed.clone()]).map(|id| {
+                    self.id = Some(id);
+                }),
+            };
+            if let Err(e) = saved {
+                let _ = std::fs::remove_file(&packed.zip);
+                errors.push((job.zip.display().to_string(), format!("err.history: {e}")));
+                continue;
+            }
+            renome_core::rom::pack::finish(&packed);
+            // The files are in the zip now: the window takes them off its list.
+            self.out.trashed.extend(
+                packed
+                    .members
+                    .iter()
+                    .filter(|m| !m.path.exists())
+                    .map(|m| m.path.clone()),
+            );
+            self.out.rom_packs += 1;
+        }
+        let done = self.out.rom_packs;
+        self.out.trouble("packing", done, errors);
     }
 
     async fn tv_sidecars(&mut self, items: Vec<tmdb::TvSidecarItem>) {

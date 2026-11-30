@@ -521,6 +521,42 @@ pub enum Rule {
         #[serde(default)]
         set_modified: bool,
     },
+    /// Names ROMs and disc images by what they are: each file is
+    /// identified by its size and hash in the DAT files and takes the
+    /// name the DAT gives it (see [`crate::rom`]); files no DAT knows are
+    /// left alone. The app reads the files; this rule only names.
+    Rom {
+        /// The DAT files (or folders of them), one path per line.
+        #[serde(default)]
+        dats: String,
+        /// Only the DATs whose name has this text.
+        #[serde(default)]
+        system: String,
+        /// A loose file's name, from the DAT's fields (`{game}`, `{file}`…).
+        #[serde(default = "rom_loose")]
+        loose_name: String,
+        /// The name of an archive that holds a whole game.
+        #[serde(default = "rom_archive")]
+        archive_name: String,
+        /// Names (with `*` and `?`) of files that do not belong, one per
+        /// line.
+        #[serde(default)]
+        ignore: String,
+        /// Only files with these extensions, separated by commas (empty:
+        /// all).
+        #[serde(default)]
+        extensions: String,
+        /// Each file goes into a folder named for its DAT.
+        #[serde(default)]
+        by_dat: bool,
+        /// Everything is read again, not trusting what was kept.
+        #[serde(default)]
+        fresh: bool,
+        /// Each game whole is made into one zip (the app does it after the
+        /// renames; the files go into it, and the undo takes them out).
+        #[serde(default)]
+        pack: bool,
+    },
     /// Subtitle tools (see [`crate::subtext`], [`crate::mkvsubs`]): other
     /// text formats named `.srt` (the app then makes them SubRip); the
     /// rest (encoding, cleaning, times, tracks taken out of videos) is
@@ -549,6 +585,14 @@ pub enum Rule {
         #[serde(default)]
         extract_langs: String,
     },
+}
+
+fn rom_loose() -> String {
+    "{file}".into()
+}
+
+fn rom_archive() -> String {
+    "{game}".into()
 }
 
 fn photo_folder() -> String {
@@ -666,6 +710,8 @@ pub struct Ctx<'a> {
     pub as_folder: bool,
     /// What the photo rule names this file by (its photo's date).
     pub photo: Option<&'a crate::photos::Named>,
+    /// What the scan made of this file, for the ROM rule.
+    pub rom: Option<&'a crate::rom::FileResult>,
     /// For each step with its own filter ([`Step::only`]), the places of
     /// the files it takes among themselves.
     pub step_places: Option<&'a [Option<Places>]>,
@@ -907,6 +953,13 @@ impl Pipeline {
         })
     }
 
+    /// Whether a ROM rule is on.
+    pub fn roms(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|s| matches!(s, Compiled::Plain(Rule::Rom { .. })))
+    }
+
     /// The music rule's `(from_name, folders)`, when one is on.
     /// A movie rule is on.
     pub fn movie(&self) -> bool {
@@ -1131,6 +1184,21 @@ fn rule_move(rule: &Rule, ctx: &Ctx, stem: &str) -> Option<Move> {
             });
         }
     }
+    if !ctx.file.is_dir
+        && let Rule::Rom { by_dat: true, .. } = rule
+        && let Some(r) = ctx.rom
+        && r.fate != crate::rom::Fate::Ignored
+        && !r.dat.is_empty()
+    {
+        let folder = crate::rom::folder_name(&r.dat);
+        // Already in its DAT's folder: it stays.
+        if !folder.is_empty() && ctx.file.dir != ctx.file.base.join(&folder) {
+            moved = Some(Move::Into {
+                root: ctx.file.base.clone(),
+                folders: vec![folder],
+            });
+        }
+    }
     if let Rule::Music {
         folders: true,
         folder_template,
@@ -1201,6 +1269,18 @@ fn compile(rule: &Rule) -> Result<Option<Compiled>, (&'static str, String)> {
         // longer text would never be it.
         Rule::CharAt { only_if, .. } if text::graphemes(only_if).len() > 1 => {
             return Err(("onlyIfOne", only_if.clone()));
+        }
+        Rule::Rom {
+            loose_name,
+            archive_name,
+            ..
+        } => {
+            for t in [loose_name, archive_name] {
+                if crate::rom::check_template(t).is_err() {
+                    return Err(("romTemplateField", t.clone()));
+                }
+            }
+            return Ok(Some(Compiled::Plain(rule.clone())));
         }
         Rule::List { names, pairs } => {
             let names: Vec<String> = names
@@ -1635,6 +1715,16 @@ fn comic_rule(rule: &Rule, stem: &mut String, ext: &mut String, ctx: &Ctx) {
     }
 }
 
+/// Names a ROM or disc image as the DAT it was identified in names it
+/// (the whole file name, extension too).
+fn rom_rule(stem: &mut String, ext: &mut String, ctx: &Ctx) {
+    if let Some(name) = ctx.rom.and_then(|r| r.name.as_deref()) {
+        let (s, e) = split_name(name);
+        *stem = s.to_string();
+        *ext = e.to_string();
+    }
+}
+
 /// Names a photo from its date with the photo template.
 fn photo_rule(rule: &Rule, stem: &mut String, ctx: &Ctx) {
     let Rule::Photo { template, .. } = rule else {
@@ -1718,6 +1808,8 @@ fn apply_plain(rule: &Rule, stem: &mut String, ext: &mut String, ctx: &Ctx) {
         Rule::Comic { .. } => comic_rule(rule, stem, ext, ctx),
 
         Rule::Photo { .. } => photo_rule(rule, stem, ctx),
+
+        Rule::Rom { .. } => rom_rule(stem, ext, ctx),
 
         Rule::Subtitle { to_srt: true, .. } => {
             if !ctx.file.is_dir && crate::subtext::converts(ext, ctx.file.subtitle()) {
@@ -2172,6 +2264,7 @@ mod tests {
             video: None,
             as_folder: false,
             photo: None,
+            rom: None,
         });
         join_name(&s, &e)
     }
@@ -2935,6 +3028,7 @@ mod tests {
             video: None,
             as_folder: false,
             photo: None,
+            rom: None,
         });
         assert_eq!(s, "a");
     }

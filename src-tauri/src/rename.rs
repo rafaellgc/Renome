@@ -169,6 +169,7 @@ pub(crate) async fn apply(
             stop: &stop,
         };
         let mut report = state.history.apply_with(&ops, &hooks);
+        renome_services::rom_follow(&plan, &report.done);
         if let Some(id) = &report.history_id {
             let times: Vec<(PathBuf, i64)> = report
                 .done
@@ -280,11 +281,13 @@ pub(crate) async fn after_rename(
     .await;
     {
         let s = &mut *state.session.locked();
+        // The files follow where they went first: what a zip took in is
+        // listed by its new place.
+        report.followed = followed(&mut s.files, &report.moved);
         if !report.trashed.is_empty() {
             s.files
                 .retain(|f| !report.trashed.iter().any(|t| f.path.starts_with(t)));
         }
-        report.followed = followed(&mut s.files, &report.moved);
     }
     forget_tags_of(&state, report.retagged.clone());
     // With what is said of each stage that went wrong (the command line

@@ -59,6 +59,15 @@ pub fn failed(e: &OpError) -> Line {
             "opErrorDetail",
             vec![("why", kind), ("detail", e.detail.clone())],
         ),
+        // The zip of a game that could not be undone: the text key says why.
+        ErrorKind::Pack => (
+            match e.detail.as_str() {
+                "romPackChanged" => "romUndoPackChanged",
+                "romPackTaken" => "romUndoPackTaken",
+                _ => "romUndoPackVerify",
+            },
+            Vec::new(),
+        ),
         // The temporary name it was left under, to find it.
         ErrorKind::RestoreFailed if !e.detail.is_empty() => (
             "opErrorDetail",
@@ -488,6 +497,46 @@ fn with(key: &'static str, n: usize, more: Vec<(&'static str, String)>) -> Line 
     }
 }
 
+/// What the ROM rule says of a file the scan looked at: the DAT it was
+/// identified in, or why it was not.
+fn rom_tag(r: &renome_core::rom::FileResult) -> Option<(Line, Line)> {
+    use renome_core::rom::Fate;
+    Some(match r.fate {
+        Fate::Identified => (
+            with("romRowOk", 1, vec![("dat", r.dat.clone())]),
+            with(
+                "romRowOkTip",
+                1,
+                vec![("dat", r.dat.clone()), ("game", r.game.clone())],
+            ),
+        ),
+        Fate::Repeated => (line("romRowRepeated", 1), line("romRowRepeatedTip", 1)),
+        Fate::Ambiguous => (line("romRowAmbiguous", 1), line("romRowAmbiguousTip", 1)),
+        Fate::Unreadable => (line("romRowUnreadable", 1), line("romRowUnreadableTip", 1)),
+        // How the game falls short in the archive: what is missing, and
+        // what is there that the DAT does not know.
+        Fate::Partial => (
+            with("romRowPartial", r.missing, vec![("game", r.game.clone())]),
+            with(
+                "romRowPartialTip",
+                r.missing,
+                vec![("game", r.game.clone())],
+            ),
+        ),
+        Fate::Extras => (
+            with("romRowExtras", r.extra, vec![("game", r.game.clone())]),
+            with(
+                "romRowExtrasTip",
+                r.extra,
+                vec![("game", r.game.clone()), ("missing", r.missing.to_string())],
+            ),
+        ),
+        Fate::Unknown => (line("romRowUnknown", 1), line("romRowUnknownTip", 1)),
+        Fate::Ignored => (line("romRowIgnored", 1), line("romRowIgnoredTip", 1)),
+        Fate::Pending => return None,
+    })
+}
+
 /// What a row of the list is tagged with besides its name (the window's
 /// list and the command line's preview alike): left alone by the lookup
 /// rule, pages drawn, locked by DRM, a movie's extra, a release's advert,
@@ -532,12 +581,63 @@ pub fn tags(i: &PreviewItem, warn_windows: bool) -> Vec<Tag> {
         out.push(tag("name", line(text, 1), line(tip, 1)));
     }
     if i.unidentified || i.unidentified_ok {
-        let (text, tip) = if i.unidentified_ok {
-            ("unidentifiedOkRow", "unidentifiedOkTip")
+        // The ROM rule's files are told by what the DATs know of them
+        // (see `rom_tag`), not by TMDB; an archive that falls short says
+        // how, and is still sent by clicking the mark.
+        let held = i.rom.as_ref().and_then(|r| match r.fate {
+            renome_core::rom::Fate::Partial => Some((r, r.missing, "romHeldPartial")),
+            renome_core::rom::Fate::Extras => Some((r, r.extra, "romHeldExtras")),
+            _ => None,
+        });
+        if let Some((r, n, base)) = held {
+            let (text, tip) = match (base, i.unidentified_ok) {
+                ("romHeldPartial", false) => ("romHeldPartial", "romHeldPartialTip"),
+                ("romHeldPartial", true) => ("romHeldPartialOk", "romHeldPartialOkTip"),
+                (_, false) => ("romHeldExtras", "romHeldExtrasTip"),
+                (_, true) => ("romHeldExtrasOk", "romHeldExtrasOkTip"),
+            };
+            let more = vec![
+                ("game", r.game.clone()),
+                ("missing", r.missing.to_string()),
+                ("extra", r.extra.to_string()),
+            ];
+            out.push(tag("name", with(text, n, more.clone()), with(tip, n, more)));
         } else {
-            ("unidentifiedRow", "unidentifiedTip")
-        };
-        out.push(tag("name", line(text, 1), line(tip, 1)));
+            let rom = i.rom.is_some();
+            let (text, tip) = match (i.unidentified_ok, rom) {
+                (true, false) => ("unidentifiedOkRow", "unidentifiedOkTip"),
+                (false, false) => ("unidentifiedRow", "unidentifiedTip"),
+                (true, true) => ("unidentifiedOkRow", "romUnidentifiedOkTip"),
+                (false, true) => ("unidentifiedRow", "romUnidentifiedTip"),
+            };
+            out.push(tag("name", line(text, 1), line(tip, 1)));
+        }
+    }
+    if let Some(r) = &i.rom
+        && !(i.unidentified || i.unidentified_ok)
+        && let Some((text, tip)) = rom_tag(r)
+    {
+        out.push(tag("name", text, tip));
+    }
+    // The game's state besides: what of it is missing, for a file that is
+    // part of a game.
+    if let Some(r) = &i.rom
+        && r.fate == renome_core::rom::Fate::Identified
+        && r.missing > 0
+    {
+        out.push(tag(
+            "name",
+            with(
+                "romRowGameIncomplete",
+                r.missing,
+                vec![("game", r.game.clone())],
+            ),
+            with(
+                "romRowGameIncompleteTip",
+                r.missing,
+                vec![("game", r.game.clone())],
+            ),
+        ));
     }
     if let Some(f) = &i.sub_fix {
         if f.no_fps {
@@ -623,6 +723,7 @@ pub fn troubles(r: &super::after::Report) -> Vec<Trouble> {
                 "tags" => ("tagsTitle", count("tagsN")),
                 "audioTags" => ("tagsTitle", count("audioTagsN")),
                 "inside" => ("insideTitle", count("insideN")),
+                "packing" => ("romPackTitle", count("romPacksN")),
                 "subTools" => (
                     "subToolsTitle",
                     r.lines

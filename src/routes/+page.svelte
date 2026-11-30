@@ -13,6 +13,7 @@
   import { Series } from "$lib/page/series.svelte";
   import { Subtitles } from "$lib/page/subtitles.svelte";
   import { Photos } from "$lib/page/photos.svelte";
+  import { Roms } from "$lib/page/roms.svelte";
   import { baseName, type PageCtx } from "$lib/page/common";
   import Dialog from "$lib/Dialog.svelte";
   import Icon from "$lib/Icon.svelte";
@@ -31,7 +32,7 @@
   import type { Ghost } from "$lib/missing";
   import MovieReview from "$lib/MovieReview.svelte";
   import Options from "$lib/Options.svelte";
-  import RomDialog from "$lib/RomDialog.svelte";
+  import RomReport from "$lib/RomReport.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -66,7 +67,6 @@
   let dragging = $state(false);
   let history = $state<HistoryEntry[] | null>(null);
   let showOptions = $state(false);
-  let showRom = $state(false);
   let help = $state<"manual" | "about" | "licenses" | null>(null);
   /** Identical copies of each file in the list. */
   let copies = $state<Record<string, Copies>>({});
@@ -126,6 +126,8 @@
   const subs = new Subtitles(ctx, movies, tv);
   /** Dates typed in for the photo rule. */
   const photos = new Photos(ctx);
+  /** What the ROM rule's scan made of each file. */
+  const roms = new Roms(ctx);
   /** The work after the renames under way: its stage (see
    *  `flow::after`), how far it got and, for a video being read, how far
    *  into it (`part`). */
@@ -176,7 +178,7 @@
     const counted = (label: string, p: { done: number; total: number }, stop: boolean) => ({ label, done: p.done, total: p.total, stop });
     if (afterProgress) {
       const p = afterProgress;
-      const label = ({ covers: "coversWriting", tags: "tagsWriting", audioTags: "tagsWriting", inside: "insideWriting", subTools: "subToolsWorking", subtitles: "subsWriting" } as Record<string, string>)[p.stage] ?? "sidecarsWriting";
+      const label = ({ covers: "coversWriting", tags: "tagsWriting", audioTags: "tagsWriting", inside: "insideWriting", packing: "romPacking", subTools: "subToolsWorking", subtitles: "subsWriting" } as Record<string, string>)[p.stage] ?? "sidecarsWriting";
       return { label: t(label as "insideWriting", { done: p.done, total: p.total }), done: p.done + Math.min(p.part ?? 0, 0.99), total: p.total, stop: p.stage === "subTools" || p.stage === "subtitles" };
     }
     if (subs.progress)
@@ -191,6 +193,8 @@
         music.progress,
         music.progress.kind === "search" || music.progress.kind === "listen",
       );
+    if (roms.progress)
+      return { label: t("romScanning", { p: roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0 }), done: roms.progress.done, total: roms.progress.total, stop: true };
     if (tv.progress) return { label: tv.progress, stop: true };
     if (comics.progress && !comics.pick) return { label: comics.progress, stop: true };
     if (task === "rename" && applyProgress?.total)
@@ -323,7 +327,7 @@
   let ruleMenu = $state(false);
   let table = $state<FileTable>();
 
-  const view = $derived<View>({ filter, sortByNewName: sortKey === "newName", descending: sortDesc, identicalOnly, alikeOnly, similarOnly, movies: movies.matches, episodes: tv.matches, songs: music.matches, books: books.matches, comics: comics.matches, dates: photos.dates, leftoverSuffix: t("leftoverSuffix"), lang: settings.lang, numberClashes: settings.numberClashes, sendTo, moveUnidentified: [...sendUnidentified] });
+  const view = $derived<View>({ filter, sortByNewName: sortKey === "newName", descending: sortDesc, identicalOnly, alikeOnly, similarOnly, movies: movies.matches, episodes: tv.matches, songs: music.matches, books: books.matches, comics: comics.matches, dates: photos.dates, roms: roms.files, leftoverSuffix: t("leftoverSuffix"), lang: settings.lang, numberClashes: settings.numberClashes, sendTo, moveUnidentified: [...sendUnidentified] });
   /** The lookup rule in the stack (on or off): the others wait until it
    *  is removed. */
   const lookupType = $derived(steps.find((s) => isKindRule(s.rule.type))?.rule.type ?? null);
@@ -870,14 +874,14 @@
     if (!moved?.length) return;
     const to = new Map(moved);
     const follow = (p: string) => to.get(p) ?? p;
-    for (const m of [movies, tv, subs, books, comics, music, photos]) m.follow(follow);
+    for (const m of [movies, tv, subs, books, comics, music, photos, roms]) m.follow(follow);
   }
 
   /** What the lookups found per file, kept along each list checkpoint
    *  that takes files out (null: the edit left them as they were). */
-  type Found = { movies: ReturnType<Movies["snapshot"]>; tv: ReturnType<Series["snapshot"]>; books: ReturnType<Books["snapshot"]>; music: ReturnType<Music["snapshot"]>; comics: ReturnType<Comics["snapshot"]>; photos: ReturnType<Photos["snapshot"]> };
+  type Found = { movies: ReturnType<Movies["snapshot"]>; tv: ReturnType<Series["snapshot"]>; books: ReturnType<Books["snapshot"]>; music: ReturnType<Music["snapshot"]>; comics: ReturnType<Comics["snapshot"]>; photos: ReturnType<Photos["snapshot"]>; roms: ReturnType<Roms["snapshot"]> };
   let foundUndo: (Found | null)[] = [];
-  const found = (): Found => ({ movies: movies.snapshot(), tv: tv.snapshot(), books: books.snapshot(), music: music.snapshot(), comics: comics.snapshot(), photos: photos.snapshot() });
+  const found = (): Found => ({ movies: movies.snapshot(), tv: tv.snapshot(), books: books.snapshot(), music: music.snapshot(), comics: comics.snapshot(), photos: photos.snapshot(), roms: roms.snapshot() });
   const remember = (keep: Found | null = null) => {
     if (foundUndo.length === 100) foundUndo.shift();
     foundUndo.push(keep);
@@ -891,7 +895,7 @@
    *  with the shows and series picked, when the list is cleared), so a
    *  file added again starts fresh. */
   function forget(paths: Set<string> | null) {
-    for (const m of [movies, tv, subs, books, comics, music, photos]) m.forget(paths);
+    for (const m of [movies, tv, subs, books, comics, music, photos, roms]) m.forget(paths);
   }
 
   /** Undoes the last edit to the list (Ctrl+Z). Renames are undone in the History. */
@@ -910,6 +914,7 @@
       books.restore(was.books);
       music.restore(was.music);
       photos.restore(was.photos);
+      roms.restore(was.roms);
     }
     overrides = prev;
     await refresh();
@@ -1031,7 +1036,7 @@
       addMenu = ruleMenu = sendMenu = false;
       history = null;
       showOptions = false;
-      showRom = false;
+      roms.reportOpen = false;
       help = null;
       movies.review = null;
       tv.review = null;
@@ -1052,7 +1057,7 @@
       help ??= "manual";
       return;
     }
-    if (history || showOptions || showRom || help || movies.review || tv.review || music.review || books.review || comics.review || comics.pick || tv.pick || compare || subs.review || comics.edit || photos.edit || books.edit || music.edit || busy || working) return;
+    if (history || showOptions || roms.reportOpen || help || movies.review || tv.review || music.review || books.review || comics.review || comics.pick || tv.pick || compare || subs.review || comics.edit || photos.edit || books.edit || music.edit || busy || working) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     // These work even while typing in a rule.
@@ -1235,7 +1240,6 @@
     <div class="spacer"></div>
     <div class="group menu-host">
       <button class="icon" title={t("history")} aria-label={t("history")} onclick={openHistory}><Icon name="history" size={18} /></button>
-      <button class="icon" title={t("romButton")} aria-label={t("romButton")} onclick={() => (showRom = true)}><Icon name="disc" size={18} /></button>
       <button class="send with-icon" class:on={!!sendTo} title={sendTo ? sendTo.dir : t("sendHint")} disabled={!!working} aria-haspopup="menu" aria-expanded={sendMenu} onclick={() => (sendMenu = !sendMenu)}>
         <span class="send-label">{sendTo ? t(sendTo.copy ? "sendCopyShort" : "sendMoveShort", { dir: basename(sendTo.dir) }) : t("sendHere")}</span><Icon name="chevron-down" size={14} />
       </button>
@@ -1299,6 +1303,16 @@
             last={i === steps.length - 1}
             onmove={(d) => moveStep(i, d)}
             onremove={() => steps.splice(i, 1)}
+            rom={step.rule.type === "rom"
+              ? {
+                  progress: roms.progress ? t("romScanning", { p: roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0 }) : null,
+                  ...roms.counts,
+                  scanned: !!roms.totals,
+                  files: roms.datFiles,
+                  onscan: () => roms.scan(),
+                  onreport: () => roms.openReport(),
+                }
+              : undefined}
             subs={step.rule.type === "movie" || step.rule.type === "series"
               ? {
                   progress: subs.progress ? t(subs.progress.kind === "search" ? "subsSearching" : "subsWriting", subs.progress) : null,
@@ -1693,8 +1707,8 @@
   <Help bind:tab={help} onclose={() => (help = null)} />
 {/if}
 
-{#if showRom}
-  <RomDialog onclose={() => (showRom = false)} />
+{#if roms.reportOpen}
+  <RomReport {roms} onclose={() => (roms.reportOpen = false)} />
 {/if}
 
 {#if showOptions}

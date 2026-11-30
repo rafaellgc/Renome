@@ -27,6 +27,7 @@ pub fn preview_or_apply(
     let mut view = build_view(m, settings, &mut files);
     let overrides = names_by_hand(m)?;
     read_photo_dates(&steps, &files);
+    read_roms(&steps, &files, &mut view)?;
     let lookup_rule = lookup_rule_of(&steps_json);
     let edits = parse_edits(m, &steps, lookup_rule.as_ref(), &mut view)?;
     view.trash_ads = renome_core::catalog::trash_ads(&steps_json);
@@ -165,6 +166,40 @@ fn read_photo_dates(steps: &[Step], files: &[FileEntry]) {
         let list: Vec<&FileEntry> = files.iter().collect();
         renome_core::photos::read_all(&list, &|_, _| {});
     }
+}
+
+/// The files hashed and matched with the DATs, when a ROM rule is on:
+/// what the scan made of each file goes in the view, as the window does.
+/// With Stop pressed the files stay unlooked-at (told by the caller).
+fn read_roms(steps: &[Step], files: &[FileEntry], view: &mut View) -> Result<(), String> {
+    let Some(step) = steps
+        .iter()
+        .find(|s| s.enabled && matches!(s.rule, renome_core::Rule::Rom { .. }))
+    else {
+        return Ok(());
+    };
+    let paths: Vec<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
+    let store = renome_services::rom_hashes();
+    let mut progress = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}   ", t("romScanning", &[("p", &(done * 100 / total))]));
+            if done == total {
+                eprintln!();
+            }
+        }
+    };
+    let report = renome_core::rom::scan_files(
+        &step.rule,
+        &paths,
+        &store,
+        &mut progress,
+        &crate::stop::requested,
+    )
+    .map_err(|e| t(&e, &[]))?;
+    if let Some(report) = report {
+        view.roms = report.files.into_iter().collect();
+    }
+    Ok(())
 }
 
 /// The first rule that is on and needs a catalogue lookup, as saved.
@@ -503,9 +538,11 @@ fn finish(
         for line in crate::lookup::planned(&said) {
             out::note(&line);
         }
-    } else if !out::json() && preview.unidentified > 0 {
+    } else if !out::json() && !said.held.is_empty() {
         // Told even with --yes: they stay where they are.
-        out::note(&t("confirmUnidentified", &[("n", &preview.unidentified)]));
+        for line in crate::lookup::said(&said.held) {
+            out::note(&line);
+        }
     }
     if !m.get_flag("yes") {
         if !std::io::stdin().is_terminal() {
@@ -579,6 +616,7 @@ fn rename(
         stop: &crate::stop::requested,
     };
     let report = history.apply_with(&ops, &hooks);
+    renome_services::rom_follow(preview, &report.done);
     if shown.get() {
         eprintln!();
     }

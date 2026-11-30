@@ -9,7 +9,7 @@
 //! how good the dump is, the name in the parent and the BIOS it belongs
 //! to. Anything else is ignored.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -188,6 +188,120 @@ pub fn load(paths: &[std::path::PathBuf]) -> Loaded {
     out
 }
 
+/// A DAT file of a list, as the card of the rule shows it: where it is,
+/// what it is called and how many games it has, or why it is not one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DatFile {
+    /// The line of the list it comes from (a folder's DATs share it).
+    pub line: usize,
+    /// The file, as a path.
+    pub path: String,
+    /// Found in a folder named on the line, not named itself.
+    pub in_folder: bool,
+    pub name: String,
+    pub description: String,
+    pub version: String,
+    pub games: usize,
+    /// Why it is not a DAT (a text key): `datNotFound`, `datUnreadable`,
+    /// `datTooBig`, `datBroken`, `datNotDat`, `datEmptyFolder`.
+    pub error: Option<String>,
+}
+
+type Known = (u64, Option<std::time::SystemTime>, DatFile);
+
+/// What was read of each file, while it is as it was (a list of a
+/// hundred DATs is asked for again at each edit).
+static KNOWN: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Known>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn describe(file: &Path) -> DatFile {
+    let meta = std::fs::metadata(file).ok();
+    let key = meta.as_ref().map(|m| (m.len(), m.modified().ok()));
+    if let Some((len, time)) = key
+        && let Some((l, t, d)) = KNOWN.lock().ok().and_then(|k| k.get(file).cloned())
+        && l == len
+        && t == time
+    {
+        return d;
+    }
+    let mut out = DatFile {
+        path: file.to_string_lossy().into_owned(),
+        ..DatFile::default()
+    };
+    if meta.is_none() {
+        out.error = Some("datNotFound".into());
+        return out;
+    }
+    match read(file) {
+        Ok(d) => {
+            out.name = if d.name.is_empty() {
+                file.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            } else {
+                d.name
+            };
+            out.description = d.description;
+            out.version = d.version;
+            out.games = d.entries.len();
+        }
+        Err(e) => out.error = Some(e),
+    }
+    if let (Some((len, time)), Ok(mut k)) = (key, KNOWN.lock()) {
+        k.insert(file.to_path_buf(), (len, time, out.clone()));
+    }
+    out
+}
+
+/// The files of a list of lines (files and folders), one entry for each
+/// DAT: a folder gives its `.dat` and `.xml` files (subfolders too); a
+/// line that is not there, or a folder with none, is an entry with its
+/// error.
+pub fn inspect(lines: &[PathBuf]) -> Vec<DatFile> {
+    let mut out = Vec::new();
+    for (n, p) in lines.iter().enumerate() {
+        if p.is_dir() {
+            let before = out.len();
+            for f in dat_files_in(p) {
+                let mut d = describe(&f);
+                d.line = n;
+                d.in_folder = true;
+                out.push(d);
+            }
+            if out.len() == before {
+                out.push(DatFile {
+                    line: n,
+                    path: p.to_string_lossy().into_owned(),
+                    error: Some("datEmptyFolder".into()),
+                    ..DatFile::default()
+                });
+            }
+        } else {
+            let mut d = describe(p);
+            d.line = n;
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// The `.dat` and `.xml` files in a folder, with its subfolders.
+fn dat_files_in(dir: &Path) -> Vec<PathBuf> {
+    walkdir::WalkDir::new(dir)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .map(walkdir::DirEntry::into_path)
+        .filter(|f| {
+            f.extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| matches!(x.to_ascii_lowercase().as_str(), "dat" | "xml"))
+        })
+        .collect()
+}
+
 pub fn parse(text: &str) -> Result<Dat, String> {
     let opts = roxmltree::ParsingOptions {
         allow_dtd: true,
@@ -358,5 +472,62 @@ mod tests {
         assert_eq!(from_hex::<2>("0aF"), None);
         assert_eq!(from_hex::<2>("zz00"), None);
         assert_eq!(hex(&[1, 255]), "01ff");
+    }
+
+    #[test]
+    fn the_list_of_dats_is_told_file_by_file() {
+        let d = tempfile::tempdir().unwrap();
+        let dats = d.path().join("dats");
+        std::fs::create_dir_all(dats.join("deeper")).unwrap();
+        std::fs::write(dats.join("one.dat"), SAMPLE).unwrap();
+        std::fs::write(dats.join("deeper/two.xml"), SAMPLE).unwrap();
+        std::fs::write(dats.join("note.xml"), "<note/>").unwrap();
+        std::fs::write(dats.join("readme.txt"), "not looked at").unwrap();
+        let empty = d.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let lines = vec![
+            dats.clone(),
+            d.path().join("gone.dat"),
+            empty,
+            dats.join("one.dat"),
+        ];
+        let l = inspect(&lines);
+        let by = |name: &str| {
+            l.iter()
+                .find(|f| f.path.ends_with(name))
+                .unwrap_or_else(|| panic!("{name} not listed: {l:?}"))
+        };
+        // A folder gives its DAT files, one entry each, under its line.
+        let (one, two) = (by("one.dat"), by("two.xml"));
+        assert!(one.error.is_none() && two.error.is_none());
+        assert!(one.games > 0 && !one.name.is_empty());
+        assert!(one.in_folder && one.line == 0 && two.line == 0);
+        // What is not a DAT says why, and what is not there is told.
+        assert_eq!(by("note.xml").error.as_deref(), Some("datNotDat"));
+        assert_eq!(by("gone.dat").error.as_deref(), Some("datNotFound"));
+        assert_eq!(by("gone.dat").line, 1);
+        // A folder with none, and a file named on its own line.
+        assert!(
+            l.iter()
+                .any(|f| f.error.as_deref() == Some("datEmptyFolder") && f.line == 2)
+        );
+        assert!(
+            l.iter()
+                .any(|f| f.line == 3 && !f.in_folder && f.error.is_none())
+        );
+        assert!(!l.iter().any(|f| f.path.ends_with("readme.txt")));
+        // Asked again, the same (what was read is kept while a file is as it was).
+        assert_eq!(inspect(&lines), l);
+        // A changed file is read again.
+        std::fs::write(dats.join("one.dat"), "<datafile></datafile>").unwrap();
+        let again = inspect(&lines);
+        assert_eq!(
+            again
+                .iter()
+                .find(|f| f.path.ends_with("one.dat") && f.line == 0)
+                .unwrap()
+                .games,
+            0
+        );
     }
 }

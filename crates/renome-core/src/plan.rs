@@ -91,6 +91,10 @@ pub struct View {
     /// other comics are named from what they say about themselves.
     #[serde(default)]
     pub comics: HashMap<PathBuf, crate::comics::ComicMatch>,
+    /// What the scan made of each file, for the ROM rule (see
+    /// [`crate::rom`]); a file not here has not been looked at yet.
+    #[serde(default)]
+    pub roms: HashMap<PathBuf, crate::rom::FileResult>,
     /// Dates typed in for photos and videos (`2018-03-27`, with the time
     /// after a space when typed), by path, over what the photo rule reads.
     #[serde(default)]
@@ -298,6 +302,10 @@ pub struct PreviewItem {
     /// The same, sent anyway because the person said so.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unidentified_ok: bool,
+    /// With the ROM rule, what the scan made of this file and the DAT and
+    /// game it was identified in; `None` when it has not been scanned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rom: Option<crate::rom::FileResult>,
     /// A release's advertisement that goes to the trash (see
     /// [`View::trash_ads`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -2402,6 +2410,8 @@ struct Batch<'a> {
     movie_rule: bool,
     /// Rules that move a release's videos out of its folder.
     video_rule: bool,
+    /// The ROM rule is on.
+    rom_rule: bool,
     converts: Option<bool>,
     book_to: Option<crate::bookconv::Target>,
     comic_ebook: Option<(crate::comicbook::Format, bool)>,
@@ -2492,6 +2502,7 @@ impl<'a> Batch<'a> {
             now: Local::now(),
             movie_rule,
             video_rule: movie_rule || pipeline.series(),
+            rom_rule: pipeline.roms(),
             converts: pipeline.converts_comics(),
             book_to: pipeline.converts_books(),
             comic_ebook: pipeline.comic_ebook(),
@@ -2547,6 +2558,7 @@ impl<'a> Batch<'a> {
             },
             as_folder: false,
             photo: self.photos.get(file.path.as_path()),
+            rom: view.roms.get(&file.path),
         }
     }
 
@@ -2668,6 +2680,17 @@ impl<'a> Batch<'a> {
             .filter(|(_, draw)| crate::rules::to_ebook(file, *draw))
             .map(|(t, _)| t);
         let (extra, release_junk) = extra_state(file, view, self.movie_rule, self.video_rule);
+        // The ROM rule: what the scan made of the file, or that it has not
+        // been looked at yet.
+        let rom = (self.rom_rule && !file.is_dir).then(|| {
+            view.roms
+                .get(&file.path)
+                .cloned()
+                .unwrap_or(crate::rom::FileResult {
+                    fate: crate::rom::Fate::Pending,
+                    ..Default::default()
+                })
+        });
         let photo_set = self.photo_rule.as_ref().is_some_and(|(_, set)| *set);
         PreviewItem {
             kinds: kinds_of(file),
@@ -2691,8 +2714,12 @@ impl<'a> Batch<'a> {
                 && extra.is_none()
                 && !release_junk
                 && !view.movies.contains_key(&file.path)
-                && !view.episodes.contains_key(&file.path),
+                && !view.episodes.contains_key(&file.path)
+                || self.rom_rule
+                    && view.send_to.is_some()
+                    && rom.as_ref().is_some_and(|r| r.fate.unidentified()),
             unidentified_ok: false,
+            rom,
             extra,
             release_junk,
             to_trash: release_junk

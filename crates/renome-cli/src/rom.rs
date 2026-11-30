@@ -5,9 +5,7 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use clap::ArgMatches;
-use renome_core::rom::{
-    self, Checks, Dat, Dest, Hint, Mode, Options, Place, Report, State, Verdict,
-};
+use renome_core::rom::{self, Dat, Dest, Format, Options, Report};
 use serde_json::json;
 
 use crate::Exit;
@@ -28,38 +26,8 @@ fn many<'a>(m: &'a ArgMatches, name: &str) -> Vec<&'a String> {
         .unwrap_or_default()
 }
 
-/// `NAME=MODE` for each `--check`.
-fn checks(m: &ArgMatches, fixing: bool) -> Result<Checks, String> {
-    let mut c = if fixing {
-        Checks::fixing()
-    } else {
-        Checks::default()
-    };
-    for spec in many(m, "check") {
-        let bad = || t("romBadCheck", &[("name", spec)]);
-        let (name, mode) = spec.split_once('=').ok_or_else(bad)?;
-        let mode = match mode {
-            "off" => Mode::Off,
-            "verify" => Mode::Verify,
-            "fix" => Mode::Fix,
-            _ => return Err(bad()),
-        };
-        match name {
-            "missing" => c.missing = mode,
-            "name" => c.name = mode,
-            "case" => c.case = mode,
-            "size" => c.size = mode,
-            "hash" => c.hash = mode,
-            "unneeded" => c.unneeded = mode,
-            _ => return Err(bad()),
-        }
-    }
-    Ok(c)
-}
-
-fn options(m: &ArgMatches, fixing: bool) -> Result<Options, String> {
+fn options(m: &ArgMatches) -> Result<Options, String> {
     let mut o = Options {
-        checks: checks(m, fixing)?,
         system: m.get_one::<String>("system").cloned().unwrap_or_default(),
         ignore: many(m, "ignore").into_iter().cloned().collect(),
         extensions: many(m, "ext").into_iter().cloned().collect(),
@@ -103,8 +71,8 @@ fn load(m: &ArgMatches) -> Result<Vec<Dat>, String> {
 }
 
 /// Runs the scan, with progress on stderr when a person is watching.
-fn run(m: &ArgMatches, fixing: bool) -> Result<Option<Report>, String> {
-    let opts = options(m, fixing)?;
+fn run(m: &ArgMatches) -> Result<Option<Report>, String> {
+    let opts = options(m)?;
     let dats = load(m)?;
     let roots: Vec<PathBuf> = m
         .get_many::<PathBuf>("paths")
@@ -151,67 +119,66 @@ fn shown(m: &ArgMatches) -> Result<(bool, bool, bool), String> {
 
 fn scan(m: &ArgMatches) -> Result<Exit, String> {
     let show = shown(m)?;
-    let Some(mut report) = run(m, false)? else {
+    let Some(report) = run(m)? else {
         out::note(&t("romStopped", &[]));
         return Ok(Exit::Stopped);
     };
     if let Some(which) = m.get_one::<String>("list") {
         let d = m.get_flag("description");
-        let lines = if which == "present" {
-            report.present_list(d)
-        } else {
-            report.missing_list(d)
-        };
+        let mut bytes = Vec::new();
+        report
+            .write_list(which == "present", d, &mut bytes)
+            .map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&bytes);
         if out::json() {
+            let lines: Vec<&str> = text.lines().collect();
             println!("{}", json!(lines));
         } else {
-            for l in lines {
-                println!("{l}");
-            }
+            print!("{text}");
         }
         return Ok(Exit::Done);
     }
-    report.only(show.0, show.1, show.2);
-    if out::json() {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report).unwrap_or_default()
-        );
-    } else {
-        print_text(&report);
+    // The report as the window's export writes it: games as blocks, the
+    // files by folder (text), one row per file (CSV), or as it is (JSON).
+    let format = match m.get_one::<String>("format") {
+        Some(f) => Format::from_name(f).ok_or_else(|| t("romBadFormat", &[("name", f)]))?,
+        None if out::json() => Format::Json,
+        None => Format::Txt,
+    };
+    let label = |k: &str| t(k, &[]);
+    let mut quiet = |_: usize, _: usize| {};
+    match m.get_one::<PathBuf>("output") {
+        // To a file, all of it, a DAT at a time.
+        Some(path) => {
+            let file =
+                std::fs::File::create(path).map_err(|e| format!("{}: {e}", out::path(path)))?;
+            let mut w = std::io::BufWriter::new(file);
+            rom::export_to(&report, format, show, &label, &mut w, &mut quiet)
+                .map_err(|e| format!("{}: {e}", out::path(path)))?;
+            out::note(&t("romExported", &[]));
+        }
+        // On the screen, the first games: a collection can have hundreds
+        // of thousands.
+        None => {
+            let mut cap = rom::Cap::of(Some(SCREEN_GAMES));
+            let stdout = std::io::stdout();
+            let mut w = std::io::BufWriter::new(stdout.lock());
+            rom::export_capped(&report, format, show, &label, &mut w, &mut quiet, &mut cap)
+                .map_err(|e| e.to_string())?;
+            drop(w);
+            if cap.omitted > 0 {
+                out::note(&t(
+                    "romCapped",
+                    &[("shown", &SCREEN_GAMES), ("omitted", &cap.omitted)],
+                ));
+            }
+        }
     }
     Ok(Exit::Done)
 }
 
-fn where_of(p: &Place) -> String {
-    match &p.inner {
-        Some(i) => format!("{} → {i}", out::path(&p.path)),
-        None => out::path(&p.path),
-    }
-}
-
-fn verdict(v: Verdict) -> String {
-    match v {
-        Verdict::Complete => out::green(&t("romVerdictComplete", &[])),
-        Verdict::Partial => out::yellow(&t("romVerdictPartial", &[])),
-        Verdict::Absent => out::dim(&t("romVerdictAbsent", &[])),
-        Verdict::Empty => out::dim(&t("romVerdictEmpty", &[])),
-    }
-}
-
-fn state(s: State) -> String {
-    t(
-        match s {
-            State::Ok => "romStateOk",
-            State::WrongName => "romStateWrongName",
-            State::CaseOnly => "romStateCaseOnly",
-            State::BadDump => "romStateBadDump",
-            State::Missing => "romStateMissing",
-            State::NoDump => "romStateNoDump",
-        },
-        &[],
-    )
-}
+/// The most games the report writes on the screen (all go to a file).
+const SCREEN_GAMES: usize = 500;
 
 fn print_totals(r: &Report) {
     let n = &r.totals;
@@ -241,72 +208,20 @@ fn print_totals(r: &Report) {
         }
     }
     println!("{}", out::bold(&lines.join(" · ")));
-}
-
-fn print_text(r: &Report) {
-    print_totals(r);
-    for d in &r.dats {
-        if d.entries.is_empty() {
-            continue;
-        }
+    if n.idle_dats > 0 {
         println!(
             "{}",
-            out::bold(&t(
-                "romSection",
-                &[("name", &d.name), ("n", &d.entries.len())]
+            out::dim(&t(
+                "romIdleDats",
+                &[("dats", &n.idle_dats), ("games", &n.idle_games)]
             ))
         );
-        for e in &d.entries {
-            println!("  {} {}", verdict(e.verdict), e.name);
-            if e.verdict == Verdict::Absent {
-                continue;
-            }
-            for i in e.items.iter().filter(|i| i.state != State::Ok) {
-                println!("      {}: {}", i.name, state(i.state));
-            }
-        }
-    }
-    section(
-        &t("romTabUnknown", &[]),
-        r.unknown.iter().map(|u| {
-            let hint = match u.hint {
-                Hint::OtherSize => format!(" — {}", t("romHintOtherSize", &[])),
-                Hint::OtherContent => format!(" — {}", t("romHintOtherContent", &[])),
-                Hint::None => String::new(),
-            };
-            format!("{}{}", where_of(&u.place), out::dim(&hint))
-        }),
-    );
-    section(
-        &t("romTabRepeated", &[]),
-        r.repeated.iter().map(|g| {
-            g.iter()
-                .map(where_of)
-                .collect::<Vec<_>>()
-                .join(&out::dim("  =  "))
-        }),
-    );
-    section(&t("romAmbiguous", &[]), r.ambiguous.iter().map(where_of));
-    section(
-        &t("romUnreadable", &[]),
-        r.unreadable.iter().map(|p| out::path(p)),
-    );
-}
-
-fn section(title: &str, lines: impl Iterator<Item = String>) {
-    let lines: Vec<String> = lines.collect();
-    if lines.is_empty() {
-        return;
-    }
-    println!("{}", out::bold(&format!("{title} ({})", lines.len())));
-    for l in lines {
-        println!("  {l}");
     }
 }
 
 fn rename(m: &ArgMatches) -> Result<Exit, String> {
     let yes = m.get_flag("yes");
-    let Some(report) = run(m, true)? else {
+    let Some(report) = run(m)? else {
         out::note(&t("romStopped", &[]));
         return Ok(Exit::Stopped);
     };

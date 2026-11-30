@@ -2285,7 +2285,8 @@ them as the DAT does and reports what is complete, partial, absent or
 unknown. The program ships no DAT and no game data: every name comes from
 the user's DATs at run time. Examples here and in the manual use made-up
 names. Phase 1 of `docs/ROM-PLAN.md`; the same code (`renome_core::rom`)
-serves the window and `renome-cli rom` (8.5).
+serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
+8.5).
 
 - **DATs**: XML in the Logiqx form (`datafile`, `header`, `game` /
   `machine` / `resource`, `rom` / `disk` / `sample` with `size`, `crc`,
@@ -2312,18 +2313,18 @@ serves the window and `renome-cli rom` (8.5).
 - **Matching**: size and CRC (or SHA-1, MD5 when the item has no CRC),
   confirmed by the other hashes when both sides have them. The name never
   matches; it only gives a hint to an unknown file named as an item: of
-  another size (`size` check) or of its size with other content (`hash`
-  check).
+  another size or of its size with other content.
 - **Per game** (`DatReport`): *complete* (every item that can be found,
   found), *partial*, *absent*, or *nothing to find* (all without dump).
   Items without dump never count as missing (listed, or hidden with
   `show_nodump` off); a found file that matches a bad dump is counted and
   flagged; per item: right name, other name, capitals only, bad dump,
   missing, no dump.
-- **Checks**: `missing`, `name`, `case`, `size`, `hash`, `unneeded`, each
-  *off*, *verify* (default: tells) or *fix* (tells, and goes into the
-  plan). Only `name` and `case` have a fix; `rom rename` and the window's
-  default turn them to *fix*.
+- **Checks**: always all on (missing items, name, capitals, size,
+  content, leftovers); the names and capitals are put right in the plan,
+  the rest only tell. They had been switchable one by one; the person
+  asked to take that away, the preview being the control. A saved rule
+  with the old `check…` fields still loads (they are ignored).
 - **Names**: a loose file takes the item's name (`{file}`); an archive
   that holds every item of a game, and nothing the DATs do not know, takes
   the game's name (`{game}`) and keeps its extension. Fields: `{file}`,
@@ -2341,16 +2342,90 @@ serves the window and `renome-cli rom` (8.5).
   every identified file goes there with its right name, and files already
   named right but elsewhere are listed as misplaced. Nothing is ever
   deleted.
-- **Report**: totals; the games by verdict; unknown files (with hints);
-  groups of the same content in several places; ambiguous; unreadable;
-  ignored; the plan and what was left out. Lists of complete and of
+- **Report**: totals; the games by verdict (*complete*, *incomplete*,
+  *absent*); unknown files (with hints); groups of the same content in
+  several places; ambiguous; unreadable; ignored; the plan and what was
+  left out. Everything is always checked (names and capitals, sizes,
+  content, missing items, leftovers): there are no checks to switch on or
+  off, the preview is the control. Each game is a block with its items
+  (*present*, *missing* with the size and hashes to look for it by,
+  *left over* in an archive); the file lists come **by folder** (the path
+  once, then names: `Report::grouped`). The report is **exported** as
+  text (blocks per game, files by folder), CSV (a row per file, the folder
+  in a column of its own) or JSON (`rom::export`; `rom scan --format
+  txt|csv|json -o FILE`, the window's *Export report*); the words come
+  from the caller's translations (`rom::LABELS`). Lists of complete and of
   not-complete games, one per line (with the description when asked).
+  The report is kept whole in memory, but **what is asked of it is cut**:
+  `Report::overview` (the counts and the DATs that have a file of the list,
+  with theirs), `games_page` (one DAT's games of the verdicts shown, with
+  the words searched for, at most `PAGE_MAX` = 200 per call) and
+  `list_page` (the lists of files, by folder) are what the window asks
+  for; the window opens one DAT at a time, 100 games a page, 500 at most
+  on screen. A DAT **no file of the list is a game of** is `idle`: its
+  games are neither kept nor counted in the totals (`idle_dats`,
+  `idle_games` say how many); of a game nothing was found of only the
+  name, description and number of files are kept. Exports are written a
+  DAT at a time to a writer (`rom::export_to`, with a progress callback;
+  `export_capped` for the command line, which shows 500 games on the
+  screen and says how many were left out: `-o FILE` writes all). After a
+  scan the memory the DATs took is given back (`rom::trim_memory`).
   *Fast scan* is the cache: only changed files are read again.
-- **Window**: a button in the top bar opens the dialog (DATs, folders,
-  checks, filters, names, destination, Scan / Stop, tabs Games, Unknown,
-  Repeated, Plan, Other). Its choices and last report are kept while the
-  program is open; the main list is not used. The plan's button renames,
-  copies or moves (a confirmation for a move) and scans again.
+- **The rule `rom`** ("Game"): the way in is the main list, like any
+  other rule. The files are added as usual; the rule's card holds the
+  DATs (one path per line: files or folders; the card lists them one by
+  one, by name, with a search, a scroll of its own, a button per row and
+  *Remove all*; a folder added goes in as its files; a missing file shows
+  as *not found*: `rom::inspect`), `system`, `extensions` (comma
+  separated), `ignore` (one pattern per line), `looseName`, `archiveName`,
+  `byDat`, `fresh` and `pack`. A scan (the card's button; the command line
+  does it before the preview) reads the DATs and the files of the list
+  and gives each file a result (`FileResult`: *identified*, *partial* (an
+  archive with some of a game and nothing else), *extras* (an archive
+  with files the DAT does not know), *repeated*, *ambiguous*,
+  *unreadable*, *unknown*, *ignored*, or *pending* when the list changed
+  since), with `missing` (the game's files lacking: in the list for a
+  loose or whole file, in the archive for one left alone) and `extra`
+  (files in an archive that are not the game's); the preview
+  (`View.roms`) names each file by it: an identified file takes the name
+  the DAT gives it (nothing when the name is right), a repeated one keeps
+  its own, the others are left alone, and each carries the state of its
+  game as a tag (*incomplete game: N missing* beside the DAT's, *incomplete:
+  N missing*, *leftovers: N*). With `byDat` the file goes into a folder
+  named for its DAT, inside the folder it was added with (with a
+  destination, inside the destination); one already there stays.
+- **Pack** (`pack`): after the renames, each game whose every file (that
+  can be found) is among the files where they go becomes one zip named
+  with `archiveName`, in the folder of its first file, the items inside
+  under the DAT's names (a game of one file too). The zip is written the
+  same way every time (names in a fixed order, one fixed date, deflate
+  level 9, no extra fields), written to a part file, **read back whole and
+  compared** with what went in, and only then renamed into place; the
+  History entry gets the record (`packs`: the zip and, for each file, its
+  place, size, sum and date) **before** the originals are taken away.
+  Undo puts every file back where it was, with its date, checks it, and
+  only then deletes the zip; a zip that changed since, or a place something
+  else took, is left as it is and told (`romUndoPackChanged`,
+  `romUndoPackTaken`). Incomplete games are not packed. The zip is not
+  claimed to equal, byte for byte, the canonical zips of other tools.
+- **Destination and not identified**: with "Move/Copy to another folder"
+  (SPEC 4) the rule works as the movie rule does: a file that is not
+  *identified* or *repeated* (also *pending*), and an archive that is
+  *partial* or has *extras*, stays where it is, with its tag, until the
+  person clicks it (or, on the command line, passes
+  `--move-unidentified`); the bar and the confirmation count them (apart:
+  archives that fall short, and the games of the list that are
+  incomplete). A file already where it goes needs nothing. An archive that
+  falls short is never renamed.
+- **Window**: the card shows the DATs (see above), `Scan` (progress by
+  bytes in the box over the list, with Stop) and `View report`. The report
+  window has a summary on top, the games as blocks (the folder once, the
+  items with an icon each, the missing ones with what to look for them
+  by), the unknown, the repeated and the rest by folder, and *Export
+  report* (TXT, CSV, JSON) beside the lists of present and missing games.
+  It only shows, the renaming is the list's. What was found follows the
+  files renamed and is forgotten with them, and Ctrl+Z restores it with
+  the list.
 - **Not in this phase**: rebuilding sets (split / merged / non-merged),
   recompressing, canonical zip, ROM headers, CHD, profiles, batch,
   quarantine, DATs in text form, DAT creation and update (phases 2 to 5).
@@ -3121,12 +3196,19 @@ English in every language; messages, help and descriptions follow
   files to the Trash after a confirmation (not undoable, as in the
   window).
 - `rom scan PATHS… --dat DAT…` / `rom rename PATHS… --dat DAT…` (2.7):
+  the same identification is the `rom` rule of `preview` and `apply`
+  (`-r rom:dats=FILE.dat`, with `--to`, `--copy`, `--move-unidentified`
+  as for any rule; `pack=true` makes each whole game a zip after the
+  renames; archives that fall short stay where they are, told even with
+  `--yes`; the files are scanned before the preview, with Stop).
   `scan` reports without changing anything (`--list present|missing
-  [--description]`, `--show complete,partial,absent`, `--json`); `rename`
+  [--description]`, `--show complete,partial,absent`, `--json`; the report
+  as `--format txt|csv|json`, to a file with `-o FILE`: text by folder,
+  CSV with a row per file, JSON as it is); `rename`
   shows the plan and asks (`-y/--yes` skips it; required when stdin is
   not a terminal), then renames, recorded in the History; `--to DIR
   [--copy] [--by-dat]` sends the identified files. Shared options:
-  `--system`, `--ignore GLOB`, `--ext EXT`, `--check NAME=off|verify|fix`,
+  `--system`, `--ignore GLOB`, `--ext EXT`,
   `--name`, `--archive-name`, `--fresh`, `--threads N`, `--no-nodump`.
   Exit 3 on a usage error (no DAT, a file that is not a DAT, a bad
   option), 130 when stopped (what was renamed stays and can be undone).

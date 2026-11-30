@@ -54,6 +54,9 @@ pub enum ErrorKind {
     History,
     /// A song's old tags could not be put back; `detail` says why.
     Tags,
+    /// The files of a game could not be taken out of the zip they were
+    /// made into; `detail` is a text key of why.
+    Pack,
     /// A folder moved to another disk, whose original could not all be
     /// deleted: what is left of it stays under its old name.
     PartlyLeft,
@@ -1028,6 +1031,10 @@ struct Journal {
     /// How many songs had their tags written (for the list).
     #[serde(default)]
     tagged: usize,
+    /// Zips made of games (their files are in them, away from where they
+    /// were); undo puts the files back and takes the zip away.
+    #[serde(default)]
+    packs: Vec<crate::rom::Packed>,
     /// Each copy made as it was left (after its lists and tags), for undo.
     #[serde(default)]
     stamps: Vec<(PathBuf, Stamp)>,
@@ -1341,6 +1348,7 @@ impl History {
                                 lists: Vec::new(),
                                 tags: Vec::new(),
                                 tagged: 0,
+                                packs: Vec::new(),
                                 stamps,
                                 times: Vec::new(),
                             },
@@ -1381,8 +1389,11 @@ impl History {
         j.tagged += joined;
         trashed_originals(&mut j, &done);
         j.tags.extend(done);
-        let empty =
-            j.ops.is_empty() && j.extra_files.is_empty() && j.lists.is_empty() && j.tags.is_empty();
+        let empty = j.ops.is_empty()
+            && j.extra_files.is_empty()
+            && j.lists.is_empty()
+            && j.tags.is_empty()
+            && j.packs.is_empty();
         let kept = if empty {
             self.delete(id).is_ok()
         } else {
@@ -1406,8 +1417,11 @@ impl History {
         j.ops
             .retain(|op| !back.contains(&(op.from.as_path(), op.to.as_path())));
         j.reverted += before - j.ops.len();
-        j.undone =
-            j.ops.is_empty() && j.extra_files.is_empty() && j.lists.is_empty() && j.tags.is_empty();
+        j.undone = j.ops.is_empty()
+            && j.extra_files.is_empty()
+            && j.lists.is_empty()
+            && j.tags.is_empty()
+            && j.packs.is_empty();
         self.write(id, &j)
     }
 
@@ -1468,6 +1482,7 @@ impl History {
                 lists,
                 tags: Vec::new(),
                 tagged: 0,
+                packs: Vec::new(),
                 stamps: copy_stamps(&report.done),
                 times: Vec::new(),
             };
@@ -1535,6 +1550,31 @@ impl History {
             lists: Vec::new(),
             tags: Vec::new(),
             tagged: 0,
+            packs: Vec::new(),
+            stamps: Vec::new(),
+            times: Vec::new(),
+        };
+        self.write(&id, &j)?;
+        Ok(id)
+    }
+
+    /// A history entry for zips made without any rename (the games' files
+    /// were named right already), so undo puts the files back.
+    pub fn record_packs(&self, packs: Vec<crate::rom::Packed>) -> Result<String, String> {
+        let created = Local::now();
+        let id = self.new_id(&created);
+        let j = Journal {
+            created,
+            undone: false,
+            ops: Vec::new(),
+            reverted: 0,
+            failed: 0,
+            extra_files: Vec::new(),
+            dirs: Vec::new(),
+            lists: Vec::new(),
+            tags: Vec::new(),
+            tagged: 0,
+            packs,
             stamps: Vec::new(),
             times: Vec::new(),
         };
@@ -1546,6 +1586,14 @@ impl History {
     pub fn add_created(&self, id: &str, paths: &[PathBuf]) -> Result<(), String> {
         let mut j = self.read(id)?;
         j.extra_files.extend_from_slice(paths);
+        self.write(id, &j)
+    }
+
+    /// Records zips made of games along with a rename: undo puts their
+    /// files back and takes the zips away.
+    pub fn add_packs(&self, id: &str, packs: Vec<crate::rom::Packed>) -> Result<(), String> {
+        let mut j = self.read(id)?;
+        j.packs.extend(packs);
         self.write(id, &j)
     }
 
@@ -1632,7 +1680,12 @@ impl History {
     /// Deletes entry `id` when nothing is left in it to undo.
     pub fn drop_if_empty(&self, id: &str) -> Result<(), String> {
         let j = self.read(id)?;
-        if j.ops.is_empty() && j.extra_files.is_empty() && j.lists.is_empty() && j.tags.is_empty() {
+        if j.ops.is_empty()
+            && j.extra_files.is_empty()
+            && j.lists.is_empty()
+            && j.tags.is_empty()
+            && j.packs.is_empty()
+        {
             self.delete(id)?;
         }
         Ok(())
@@ -1688,6 +1741,7 @@ impl History {
             return Err("alreadyUndone".into());
         }
         remove_created(&mut j);
+        let pack_errors = restore_packs(&mut j);
         let copies = remove_copies(&mut j);
         let backups = self.backups(id)?;
         let (errors, stopped) = self.restore_tags(id, &mut j, &backups, hooks, tags);
@@ -1736,6 +1790,7 @@ impl History {
         j.reverted += report.done.len();
         forget_undone(&mut j, &report, times);
         report.errors.extend(errors);
+        report.errors.extend(pack_errors);
         j.failed = report.errors.len();
         if j.ops.is_empty() {
             // Innermost first; a folder that is not empty (the user put
@@ -1745,8 +1800,11 @@ impl History {
             }
             j.dirs.clear();
         }
-        j.undone =
-            j.ops.is_empty() && j.extra_files.is_empty() && j.lists.is_empty() && j.tags.is_empty();
+        j.undone = j.ops.is_empty()
+            && j.extra_files.is_empty()
+            && j.lists.is_empty()
+            && j.tags.is_empty()
+            && j.packs.is_empty();
         self.write(id, &j)?;
         if let Some(p) = pending {
             let _ = fs::remove_file(p);
@@ -1844,6 +1902,29 @@ fn remove_created(j: &mut Journal) {
             Err(e) => e.kind() != std::io::ErrorKind::NotFound,
         }
     });
+}
+
+/// Zips made of games: the files go back where they were, then the zip
+/// goes. A zip that cannot be undone (it changed, or something else took a
+/// file's place) stays in the entry, with its files in it.
+fn restore_packs(j: &mut Journal) -> Vec<OpError> {
+    let mut errors = Vec::new();
+    // Last made, first undone.
+    j.packs.reverse();
+    j.packs.retain(|p| match crate::rom::pack::unpack(p) {
+        Ok(()) => false,
+        Err(detail) => {
+            errors.push(OpError {
+                from: p.zip.clone(),
+                to: p.zip.clone(),
+                kind: ErrorKind::Pack,
+                detail,
+            });
+            true
+        }
+    });
+    j.packs.reverse();
+    errors
 }
 
 /// What was done about the copies an undo found.

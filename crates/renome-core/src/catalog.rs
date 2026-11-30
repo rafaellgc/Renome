@@ -1243,6 +1243,34 @@ pub const RULES: &[RuleSpec] = &[
         ],
     },
     RuleSpec {
+        kind: "rom",
+        hint: Some("romRuleHint"),
+        whole_name: true,
+        options: &[
+            o("dats", Kind::Lines, EMPTY, "romDats", Some("romDatsHint")),
+            o("system", Kind::Text, EMPTY, "romSystem", None),
+            o(
+                "looseName",
+                Kind::Template,
+                Default::Text("{file}"),
+                "romLooseName",
+                Some("romNamesHint"),
+            ),
+            o(
+                "archiveName",
+                Kind::Template,
+                Default::Text("{game}"),
+                "romArchiveName",
+                None,
+            ),
+            o("ignore", Kind::Lines, EMPTY, "romIgnore", None),
+            o("extensions", Kind::Text, EMPTY, "romExts", None),
+            o("byDat", Kind::Bool, NO, "romByDat", Some("romByDatHint")),
+            o("fresh", Kind::Bool, NO, "romFresh", None),
+            o("pack", Kind::Bool, NO, "romPack", Some("romPackHint")),
+        ],
+    },
+    RuleSpec {
         kind: "subtitle",
         hint: Some("subToolsHint"),
         whole_name: false,
@@ -1554,7 +1582,7 @@ fn is_kind(kind: &str) -> bool {
 const ONCE: &[&str] = &["subtitle"];
 /// Kind rules whose files are not videos: the subtitle rule has nothing to
 /// do beside them (and they nothing beside it).
-const NOT_VIDEO: &[&str] = &["music", "book", "comic", "photo"];
+const NOT_VIDEO: &[&str] = &["music", "book", "comic", "photo", "rom"];
 
 /// Why a rule cannot join the rules there (`types`), the same for the
 /// window's menu and the command line.

@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use renome_core::apply::History;
-use renome_core::rom::{self, Checks, HashStore, Options, Verdict, dat};
+use renome_core::rom::{self, HashStore, Options, Verdict, dat};
 
 /// The same bytes as the unit tests make (and the fixtures hold).
 fn bytes(seed: u8, len: usize) -> Vec<u8> {
@@ -51,7 +51,6 @@ fn zip_7z_and_rar_archives_are_read_and_named_for_the_game() {
         std::fs::copy(Path::new("tests/fixtures").join(from), d.path().join(to)).unwrap();
     }
     let opts = Options {
-        checks: Checks::fixing(),
         ..Options::default()
     };
     let r = run(&beta_dat(), d.path(), &opts);
@@ -89,7 +88,6 @@ fn a_big_folder_is_renamed_undone_and_renamed_again() {
     }
     let xml = format!("<datafile><header><name>Big</name></header>{games}</datafile>");
     let opts = Options {
-        checks: Checks::fixing(),
         threads: 4,
         ..Options::default()
     };
@@ -142,4 +140,314 @@ fn a_big_folder_is_renamed_undone_and_renamed_again() {
     assert_eq!(a, b);
     assert!(history.apply(&r2.operations).errors.is_empty());
     assert_eq!(names(&root), renamed);
+}
+
+// ----------------------------------------------------- the rule in a list
+
+use std::collections::HashSet;
+
+use renome_core::rom::Fate;
+use renome_core::{Rule, ScanOptions, Step, View, plan, preview, scan};
+
+/// A ROM rule that names by the DAT in `dat_path`.
+fn rule(dat_path: &Path, by_dat: bool) -> Step {
+    let rule: Rule = serde_json::from_value(serde_json::json!({
+        "type": "rom",
+        "dats": dat_path.to_string_lossy(),
+        "byDat": by_dat,
+    }))
+    .unwrap();
+    Step {
+        enabled: true,
+        rule,
+        only: String::new(),
+    }
+}
+
+/// Three files in a folder: a ROM with a wrong name, a copy of it, and a
+/// file no DAT knows. The DAT names the first and only the first.
+fn folder_of_three(d: &Path) -> (PathBuf, PathBuf) {
+    let root = d.join("roms");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a-wrong-name.bin"), bytes(2, 500)).unwrap();
+    std::fs::write(root.join("b-copy.bin"), bytes(2, 500)).unwrap();
+    std::fs::write(root.join("c-unknown.bin"), bytes(9, 77)).unwrap();
+    let a = bytes(2, 500);
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Beta Run"><rom name="beta.rom" size="{}" crc="{:08x}"/></game></datafile>"#,
+        a.len(),
+        crc32fast::hash(&a)
+    );
+    let dat_path = d.join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    (root, dat_path)
+}
+
+/// The preview of the rule over the folder, with what a scan found.
+fn rule_preview(root: &Path, step: &Step, send_to: Option<plan::SendTo>) -> renome_core::Preview {
+    let found = scan(
+        &[root.to_path_buf()],
+        &ScanOptions::default(),
+        &HashSet::new(),
+    );
+    let paths: Vec<PathBuf> = found.files.iter().map(|f| f.path.clone()).collect();
+    let report = rom::scan_files(
+        &step.rule,
+        &paths,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let view = View {
+        roms: report.files.into_iter().collect(),
+        send_to,
+        ..View::default()
+    };
+    preview(
+        &found.files,
+        std::slice::from_ref(step),
+        &Default::default(),
+        &view,
+    )
+}
+
+fn row<'a>(p: &'a renome_core::Preview, name: &str) -> &'a renome_core::PreviewItem {
+    p.items.iter().find(|i| i.original == name).unwrap()
+}
+
+#[test]
+fn the_rule_names_what_the_dat_knows_and_leaves_the_rest() {
+    let d = tempfile::tempdir().unwrap();
+    let (root, dat_path) = folder_of_three(d.path());
+    let p = rule_preview(&root, &rule(&dat_path, false), None);
+    let a = row(&p, "a-wrong-name.bin");
+    assert_eq!(a.new_name, "beta.rom");
+    assert_eq!(a.rom.as_ref().unwrap().fate, Fate::Identified);
+    assert_eq!(a.rom.as_ref().unwrap().dat, "Made Up");
+    // The copy has the same content: it does not take the name too.
+    let b = row(&p, "b-copy.bin");
+    assert_eq!(b.rom.as_ref().unwrap().fate, Fate::Repeated);
+    assert_eq!(b.new_name, "b-copy.bin");
+    // What no DAT knows keeps its name.
+    let c = row(&p, "c-unknown.bin");
+    assert_eq!(c.rom.as_ref().unwrap().fate, Fate::Unknown);
+    assert_eq!(c.new_name, "c-unknown.bin");
+    assert!(
+        !c.unidentified,
+        "nothing is held back without a destination"
+    );
+}
+
+#[test]
+fn files_not_looked_at_are_left_alone_and_told_so() {
+    let d = tempfile::tempdir().unwrap();
+    let (root, dat_path) = folder_of_three(d.path());
+    let step = rule(&dat_path, false);
+    let found = scan(&[root], &ScanOptions::default(), &HashSet::new());
+    let p = preview(&found.files, &[step], &Default::default(), &View::default());
+    assert!(p.items.iter().all(|i| i.new_name == i.original));
+    assert!(
+        p.items
+            .iter()
+            .all(|i| i.rom.as_ref().unwrap().fate == Fate::Pending)
+    );
+}
+
+#[test]
+fn with_a_destination_the_unknown_stay_until_the_person_says() {
+    let d = tempfile::tempdir().unwrap();
+    let (root, dat_path) = folder_of_three(d.path());
+    let to = plan::SendTo {
+        dir: d.path().join("library"),
+        copy: false,
+    };
+    let step = rule(&dat_path, true);
+    let p = rule_preview(&root, &step, Some(to.clone()));
+    // Identified: into its DAT's folder, with its name.
+    let a = row(&p, "a-wrong-name.bin");
+    assert_eq!(a.dest, Some(to.dir.join("Made Up")));
+    assert_eq!(a.new_name, "beta.rom");
+    // Unknown: stays where it is (told, to be sent on a word).
+    let c = row(&p, "c-unknown.bin");
+    assert!(c.unidentified);
+    assert_eq!(c.dest, None);
+    assert_eq!(p.unidentified, 1);
+    // The person says to send it anyway.
+    let found = scan(
+        std::slice::from_ref(&root),
+        &ScanOptions::default(),
+        &HashSet::new(),
+    );
+    let paths: Vec<PathBuf> = found.files.iter().map(|f| f.path.clone()).collect();
+    let report = rom::scan_files(
+        &step.rule,
+        &paths,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let view = View {
+        roms: report.files.into_iter().collect(),
+        send_to: Some(to.clone()),
+        move_unidentified: HashSet::from([root.join("c-unknown.bin")]),
+        ..View::default()
+    };
+    let p = preview(&found.files, &[step], &Default::default(), &view);
+    let c = row(&p, "c-unknown.bin");
+    assert!(c.unidentified_ok);
+    assert_eq!(c.dest, Some(to.dir));
+}
+
+#[test]
+fn a_file_already_in_its_dats_folder_stays() {
+    let d = tempfile::tempdir().unwrap();
+    let (root, dat_path) = folder_of_three(d.path());
+    // The root is the DAT's own folder under the folder it was added with.
+    let inside = root.join("Made Up");
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::rename(root.join("a-wrong-name.bin"), inside.join("beta.rom")).unwrap();
+    let step = rule(&dat_path, true);
+    let found = scan(
+        std::slice::from_ref(&root),
+        &ScanOptions::default(),
+        &HashSet::new(),
+    );
+    let paths: Vec<PathBuf> = found.files.iter().map(|f| f.path.clone()).collect();
+    let report = rom::scan_files(
+        &step.rule,
+        &paths,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let view = View {
+        roms: report.files.into_iter().collect(),
+        ..View::default()
+    };
+    let p = preview(&found.files, &[step], &Default::default(), &view);
+    let a = row(&p, "beta.rom");
+    assert_eq!(
+        a.dest, None,
+        "already named and in its folder: nothing to do"
+    );
+    assert_eq!(a.new_name, "beta.rom");
+}
+
+#[test]
+fn the_rule_reads_its_options_as_the_scan_takes_them() {
+    let step = rule(Path::new("/x/one.dat"), false);
+    let (dats, opts) = rom::options_of(&step.rule).unwrap();
+    assert_eq!(dats, vec![PathBuf::from("/x/one.dat")]);
+    assert_eq!(opts.loose_name, "{file}");
+    assert!(
+        rom::options_of(&serde_json::from_str(r#"{"type":"case","mode":"lower"}"#).unwrap())
+            .is_none()
+    );
+    // A missing DAT is told, not scanned.
+    let err = rom::scan_files(
+        &step.rule,
+        &[],
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    );
+    assert!(err.is_err());
+}
+
+#[test]
+fn a_game_made_into_a_zip_is_found_whole_and_the_undo_gives_the_files_back() {
+    let d = tempfile::tempdir().unwrap();
+    let games = d.path().join("games");
+    std::fs::create_dir_all(&games).unwrap();
+    std::fs::write(games.join("beta.rom"), bytes(2, 500)).unwrap();
+    std::fs::write(games.join("beta.dat"), bytes(3, 40)).unwrap();
+    let before = rom::scan(
+        &[dat::parse(&beta_dat()).unwrap()],
+        std::slice::from_ref(&games),
+        &Options::default(),
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let sources: Vec<rom::Source> = before
+        .files
+        .iter()
+        .map(|(p, f)| rom::Source {
+            path: p.clone(),
+            name: f.item.clone(),
+        })
+        .collect();
+    assert_eq!(sources.len(), 2);
+    assert!(
+        before
+            .files
+            .values()
+            .all(|f| f.game_files == 2 && f.missing == 0)
+    );
+    let zip = games.join(format!(
+        "{}.zip",
+        before.files.values().next().unwrap().pack
+    ));
+    assert!(zip.ends_with("Beta Run.zip"));
+
+    // Made, recorded, then the files go.
+    let history = History::new(d.path().join("history"));
+    let packed = rom::pack::pack(&zip, &sources, &|| false).unwrap().unwrap();
+    let id = history.record_packs(vec![packed.clone()]).unwrap();
+    assert_eq!(rom::pack::finish(&packed), 2);
+    assert!(!games.join("beta.rom").exists());
+
+    // The zip is the game whole, under the name of the DAT.
+    let after = run(&beta_dat(), &games, &Options::default());
+    assert_eq!(after.dats[0].entries[0].verdict, Verdict::Complete);
+    assert!(after.operations.is_empty(), "{:?}", after.operations);
+    assert_eq!(after.files.len(), 1);
+
+    // Undo: the files are back as they were, the zip is gone.
+    let r = history.undo(&id).unwrap();
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(
+        std::fs::read(games.join("beta.rom")).unwrap(),
+        bytes(2, 500)
+    );
+    assert_eq!(std::fs::read(games.join("beta.dat")).unwrap(), bytes(3, 40));
+    assert!(!zip.exists());
+    let back = run(&beta_dat(), &games, &Options::default());
+    assert_eq!(back.dats[0].entries[0].verdict, Verdict::Complete);
+}
+
+#[test]
+fn an_undo_that_cannot_give_the_files_back_leaves_the_zip_in_the_entry() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("a.rom");
+    std::fs::write(&a, b"some bytes of a game").unwrap();
+    let zip = d.path().join("g.zip");
+    let src = [rom::Source {
+        path: a.clone(),
+        name: "a.rom".into(),
+    }];
+    let history = History::new(d.path().join("history"));
+    let packed = rom::pack::pack(&zip, &src, &|| false).unwrap().unwrap();
+    let id = history.record_packs(vec![packed.clone()]).unwrap();
+    rom::pack::finish(&packed);
+    // Something else took the file's place.
+    std::fs::write(&a, b"other").unwrap();
+    let r = history.undo(&id).unwrap();
+    assert_eq!(r.errors.len(), 1);
+    assert_eq!(r.errors[0].detail, "romPackTaken");
+    assert!(zip.exists(), "the zip is not taken away");
+    assert_eq!(std::fs::read(&a).unwrap(), b"other");
+    // Still there to undo once the place is free.
+    std::fs::remove_file(&a).unwrap();
+    assert!(history.undo(&id).unwrap().errors.is_empty());
+    assert_eq!(std::fs::read(&a).unwrap(), b"some bytes of a game");
+    assert!(!zip.exists());
 }

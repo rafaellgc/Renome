@@ -6,17 +6,39 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
-- ROMs and disc images (new, phase 1 of `docs/ROM-PLAN.md`): a window (the
-  disc button) and `renome-cli rom scan|rename` identify files by size and
-  hash (CRC-32, MD5, SHA-1) against DAT files you bring (XML, Logiqx
-  form), also inside zip, 7z and RAR archives, and report what is
-  complete, partial, absent, unknown or repeated, with checks that can be
-  turned on, off or to fix one by one. Names and capitals can be put
-  right (an archive with a whole game takes the game's name); the plan is
-  shown first, goes into the History and can be undone, and the files can
-  be copied or moved to a folder instead. Nothing is deleted. What was
-  read is kept between runs. Rebuilding sets, recompressing, headers and
-  CHD come in later phases. No DAT or game data is included.
+- ROMs and disc images (new, phase 1 of `docs/ROM-PLAN.md`): the **Game**
+  rule gives ROMs and disc images the name a DAT file you bring gives them
+  (XML, Logiqx form), identifying each file by size and hash (CRC-32,
+  MD5, SHA-1), also inside zip, 7z and RAR archives. Files are added to
+  the list like any other; the rule's card holds the DATs (listed by name
+  with the count, a search, a scroll of its own, a button to take each off
+  and *Remove all*; a folder goes in as its files; a missing file shows
+  as not found), and `Scan` reads the files (progress, Stop; what was
+  read is kept between runs). Everything is always checked, with no
+  switches: the preview is the control. The list shows each file's new
+  name and tags: the DAT it was identified in, unknown, repeated… and the
+  state of its game (*incomplete game: N missing*; an archive with part of
+  a game or with files the DAT does not know is *incomplete* or has
+  *leftovers*, is **never renamed**, and with "Move/Copy to another
+  folder" stays where it is until you click its tag, as a file no DAT
+  identified does; the question before renaming counts them). A report
+  window shows each game as a block (the folder once; present, missing
+  with the size and hashes to look for it by, left over), the unknown, the
+  repeated and the rest **by folder**, and **exports** the report as TXT,
+  CSV or JSON (`rom scan --format txt|csv|json -o FILE` too). The option
+  **Make each whole game into a zip** writes each complete game as one
+  zip (always the same bytes, read back and compared before the files
+  leave), recorded in the History: undo gives the files back with their
+  dates and deletes the zip. Names and capitals are put right (an archive
+  with a whole game takes the game's name); renaming goes into the History
+  and can be undone. Also on the command line: `-r rom:dats=FILE.dat`
+  (with `pack=true`) in `preview` and `apply`, and `renome-cli rom
+  scan|rename`. Nothing is deleted but the files a zip now holds. Rebuilding
+  sets, recompressing, headers and CHD come in later phases. No DAT or
+  game data is included.
+- The "not identified" text of the confirmation before sending files is
+  now the same for every rule that holds files back (it no longer names
+  TMDB).
 - Book conversion: three more targets. KEPUB (`.kepub.epub`: the EPUB with
   its text cut into the sentences Kobo's reader counts reading time and
   marks words by), Markdown (headings, emphasis, lists, tables, links,
@@ -61,6 +83,18 @@ changed in the code between releases and is kept for the unreleased work.
   drawn pages) show with either conversion.
 
 ### Fixes
+- ROM report with many DATs froze the window (and the computer for a few
+  seconds): the report cloned and sent every game of every DAT on each
+  click, and the window drew tens of thousands of them. It now holds a
+  page: the DATs with a file of the list, each with its counts; one DAT's
+  games open at a time, 100 per page (up to 500 on screen) with a search;
+  the filters answer with a page, on a worker, once the clicks stop. DATs
+  no file of the list is a game of are not listed or counted (one line says
+  how many); games nothing was found of keep only their name; the memory
+  the DATs took is given back after the scan (a scan against 150 DATs of
+  3,000 games went from about 1.1 GB to about 0.1 GB held). Exports are
+  whole and written a DAT at a time, with progress; the command line shows
+  the first 500 games on the screen and says so (`-o FILE` writes all).
 - PDF to e-book: pictures read from a page and then dropped (a background
   under a text layer, pages shown as a picture) no longer stay in the book
   as files nothing refers to.

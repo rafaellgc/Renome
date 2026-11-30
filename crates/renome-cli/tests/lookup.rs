@@ -349,7 +349,7 @@ fn a_video_the_catalogue_did_not_identify_is_not_sent_unless_told() {
     );
     assert!(!library.join("Zzyzx.Cena.Solta.mp4").exists());
     assert!(
-        format!("{out}{err}").contains("did not identify"),
+        format!("{out}{err}").contains("not identified"),
         "{out}\n{err}"
     );
     // With the flag, it goes too, under its own name.
@@ -402,7 +402,7 @@ fn an_episode_the_catalogue_did_not_identify_is_not_sent_unless_told() {
     );
     assert!(!library.join("Zzyzx.Cena.Solta.mp4").exists());
     assert!(
-        format!("{out}{err}").contains("did not identify"),
+        format!("{out}{err}").contains("not identified"),
         "{out}\n{err}"
     );
     // The flag sends it too, under its own name.

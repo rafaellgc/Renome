@@ -3,12 +3,21 @@
 //! The window and the command line use this and nothing else (SPEC §2.7).
 
 pub mod dat;
+pub mod export;
 pub mod hash;
+pub mod pack;
+pub mod rule;
 pub mod scan;
 
-pub use dat::{Dat, Entry, Item, Kind, Loaded, Status, load};
+pub use dat::{Dat, DatFile, Entry, Item, Kind, Loaded, Status, inspect, load};
+pub use export::{
+    Cap, DatSummary, Format, GamesPage, Group, GroupFile, Groups, LABELS, ListKind, ListPage,
+    Overview, PAGE_MAX, Show, export, export_capped, export_to,
+};
 pub use hash::{Container, HashStore, Hashes};
+pub use pack::{Member, Packed, Source};
+pub use rule::{folder_name, options_of, scan_files, trim_memory};
 pub use scan::{
-    Checks, DatReport, Dest, EntryReport, Hint, ItemReport, Left, Mode, Options, Place, Report,
-    State, Totals, Unknown, Verdict, check_template, scan,
+    DatReport, Dest, EntryReport, Expected, Fate, FileResult, Hint, ItemReport, Left, Options,
+    Place, Report, State, Totals, Unknown, Verdict, Want, check_template, scan,
 };

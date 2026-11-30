@@ -88,6 +88,11 @@ export type Rule =
       folders: boolean; folderTemplate: string; setModified: boolean;
     }
   | {
+      /** ROMs and disc images named by the DATs (one path per line in `dats`). */
+      type: "rom"; dats: string; system: string; looseName: string; archiveName: string;
+      ignore: string; extensions: string; byDat: boolean; fresh: boolean; pack: boolean;
+    }
+  | {
       type: "subtitle"; toSrt: boolean; utf8: boolean; ads: boolean; hearing: boolean;
       /** Milliseconds added to every time; frame rates to retime from and to (0: not). */
       shiftMs: number; fpsFrom: number; fpsTo: number;
@@ -197,6 +202,8 @@ export interface PreviewItem {
    *  folder, until the person says so (`unidentifiedOk`: said). */
   unidentified?: boolean;
   unidentifiedOk?: boolean;
+  /** With the ROM rule: what the scan made of this file. */
+  rom?: RomFile;
   /** With a photo rule, where a photo's date came from ("none": it has none). */
   photoDate?: "typed" | "inside" | "name" | "modified" | "none";
   /** The name the lookups read, when the rules above the first lookup rule
@@ -267,6 +274,8 @@ export interface View {
   comics: Record<string, ComicMatch>;
   /** Dates typed in for photos (`2018-03-27`, `2018-03-27 14:05`), by path. */
   dates?: Record<string, string>;
+  /** What the last scan made of each file, for the ROM rule. */
+  roms?: Record<string, RomFile>;
   /** What a show's old folder is called after when files stay in it. */
   leftoverSuffix: string;
   /** The UI's language: countries' names. */
@@ -882,26 +891,47 @@ export interface ComicState {
 }
 
 // ROMs and disc images (Rust's `renome_core::rom`).
-export type RomMode = "off" | "verify" | "fix";
-export interface RomChecks {
-  missing: RomMode;
-  name: RomMode;
-  case: RomMode;
-  size: RomMode;
-  hash: RomMode;
-  unneeded: RomMode;
+/** What a scan made of a file (Rust's `rom::FileResult`): `partial` is an archive with some of a game, `extras` one with files the DAT does not know. */
+export type RomFate = "unknown" | "identified" | "partial" | "extras" | "repeated" | "ambiguous" | "unreadable" | "ignored" | "pending";
+export interface RomFile {
+  fate: RomFate;
+  /** The whole name it is to have, when it is not that already. */
+  name?: string | null;
+  dat: string;
+  game: string;
+  /** How many of the game's files are missing, and how many in an archive are not its own. */
+  missing?: number;
+  extra?: number;
 }
-export interface RomOptions {
-  checks: RomChecks;
-  system: string;
-  ignore: string[];
-  extensions: string[];
-  threads: number;
-  fresh: boolean;
-  showNodump: boolean;
-  looseName: string;
-  archiveName: string;
-  dest: { dir: string; copy: boolean; byDat: boolean } | null;
+/** A DAT file of the rule's list (Rust's `rom::DatFile`). */
+export interface RomDatFile {
+  line: number;
+  path: string;
+  inFolder: boolean;
+  name: string;
+  description: string;
+  version: string;
+  games: number;
+  /** Why it is not a DAT: a text key. */
+  error: string | null;
+}
+export interface RomExpected {
+  size: number | null;
+  crc32: string;
+  md5: string;
+  sha1: string;
+}
+export interface RomGroupFile {
+  name: string;
+  inner: string | null;
+  size: number | null;
+  hint: "none" | "otherSize" | "otherContent" | null;
+  named: string | null;
+  why: string;
+}
+export interface RomGroup {
+  dir: string;
+  files: RomGroupFile[];
 }
 export interface RomPlace {
   path: string;
@@ -914,24 +944,18 @@ export interface RomItem {
   status: string;
   state: RomState;
   found: RomPlace[];
+  /** What to look for a missing file by. */
+  expect?: RomExpected;
 }
 export interface RomEntry {
   name: string;
   description: string;
   verdict: RomVerdict;
+  /** How many files the game has (the items of a game nothing was found of are not kept). */
+  files: number;
   items: RomItem[];
-}
-export interface RomDat {
-  name: string;
-  description: string;
-  version: string;
-  entries: RomEntry[];
-}
-export interface RomUnknown {
-  place: RomPlace;
-  size: number;
-  hint: "none" | "otherSize" | "otherContent";
-  named: string | null;
+  /** Files in archives of this game that the DAT does not know. */
+  extras?: RomPlace[];
 }
 export interface RomTotals {
   files: number;
@@ -951,18 +975,45 @@ export interface RomTotals {
   badDumps: number;
   renames: number;
   notRenamed: number;
+  /** DATs no file of the list is a game of, and their games (not in the counts above). */
+  idleDats: number;
+  idleGames: number;
 }
-export interface RomReport {
-  dats: RomDat[];
-  unknown: RomUnknown[];
-  repeated: RomPlace[][];
-  misplaced: RomPlace[];
-  ambiguous: RomPlace[];
-  ignored: string[];
-  unreadable: string[];
-  operations: { from: string; to: string; copy?: boolean; within?: string | null }[];
-  left: { from: string; to: string; why: string }[];
+/** One DAT a file of the list is a game of, with how its games came out. */
+export interface RomDatSummary {
+  /** What `romGames` asks for. */
+  index: number;
+  name: string;
+  version: string;
+  games: number;
+  complete: number;
+  partial: number;
+  absent: number;
+}
+/** The last scan's report at a glance (Rust's `rom::Overview`). */
+export interface RomOverview {
   totals: RomTotals;
+  dats: RomDatSummary[];
+  unknown: number;
+  repeated: number;
+  ambiguous: number;
+  unreadable: number;
+  ignored: number;
+  left: number;
+}
+/** A page of the games of one DAT. */
+export interface RomGamesPage {
+  total: number;
+  offset: number;
+  entries: RomEntry[];
+}
+export type RomListKind = "unknown" | "repeated" | "ambiguous" | "unreadable" | "ignored" | "left";
+/** A page of a list of files, by folder (the repeated come in sets). */
+export interface RomListPage {
+  total: number;
+  offset: number;
+  groups: RomGroup[];
+  sets: RomGroup[][];
 }
 export interface RomShow {
   complete: boolean;

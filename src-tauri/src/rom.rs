@@ -20,14 +20,6 @@ pub(crate) struct Dats {
     errors: Vec<(PathBuf, String)>,
 }
 
-/// Which games the report keeps (the rest are only counted).
-#[derive(serde::Deserialize)]
-pub(crate) struct Show {
-    complete: bool,
-    partial: bool,
-    absent: bool,
-}
-
 /// What the DATs in these files and folders are.
 #[tauri::command]
 pub(crate) async fn rom_dats(app: AppHandle, paths: Vec<PathBuf>) -> Result<Dats, String> {
@@ -50,26 +42,37 @@ pub(crate) async fn rom_dats(app: AppHandle, paths: Vec<PathBuf>) -> Result<Dats
     .await
 }
 
-/// Examines the folders against the DATs. `None` when Stop was pressed.
-/// Emits `rom-progress` while reading.
+/// The DATs the lines name (files, and the files of folders), each with
+/// its name and how many games it has, or why it is not one.
+#[tauri::command]
+pub(crate) async fn rom_dat_files(
+    app: AppHandle,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<rom::DatFile>, String> {
+    in_background(app, move |_| rom::inspect(&paths)).await
+}
+
+/// What a scan of the list hands the page: what became of each file (the
+/// preview names them by it) and the counts.
+#[derive(Serialize)]
+pub(crate) struct Scanned {
+    files: std::collections::BTreeMap<PathBuf, rom::FileResult>,
+    totals: rom::Totals,
+}
+
+/// Examines the files of the list for the ROM rule: the DATs the rule
+/// names are read, the files hashed (kept between runs) and matched.
+/// `None` when Stop was pressed. Emits `rom-progress` while reading; the
+/// whole report is kept for `rom_report`.
 #[tauri::command]
 pub(crate) async fn rom_scan(
     app: AppHandle,
-    dats: Vec<PathBuf>,
-    roots: Vec<PathBuf>,
-    options: rom::Options,
-    show: Show,
-) -> Result<Option<rom::Report>, String> {
+    rule: renome_core::rules::Rule,
+    paths: Vec<PathBuf>,
+) -> Result<Option<Scanned>, String> {
     let stop = stop_signal(&app);
     let emitter = app.clone();
     in_background(app, move |state| {
-        let loaded = rom::load(&dats);
-        if loaded.dats.is_empty() {
-            return Err(loaded
-                .errors
-                .first()
-                .map_or("romNoDatLoaded".to_string(), |e| e.1.clone()));
-        }
         let _disk = state.busy_disk.locked();
         let store = renome_services::rom_hashes();
         let last = std::cell::Cell::new(Instant::now());
@@ -82,82 +85,138 @@ pub(crate) async fn rom_scan(
                 );
             }
         };
-        let Some(report) = rom::scan(&loaded.dats, &roots, &options, &store, &mut progress, &stop)?
-        else {
+        let Some(report) = rom::scan_files(&rule, &paths, &store, &mut progress, &stop)? else {
             return Ok(None);
         };
-        let mut shown = report.clone();
-        shown.only(show.complete, show.partial, show.absent);
+        let scanned = Scanned {
+            files: report.files.clone(),
+            totals: report.totals.clone(),
+        };
         *state.rom_report.locked() = Some(report);
-        Ok(Some(shown))
+        Ok(Some(scanned))
     })
     .await?
 }
 
-/// Does the renames (or sends) of a plan, in the History.
+/// The last scan's report at a glance: the counts, the DATs with a file of
+/// the list and how long each list is. Small whatever the DATs hold.
 #[tauri::command]
-pub(crate) async fn rom_apply(
-    app: AppHandle,
-    operations: Vec<renome_core::apply::Operation>,
-) -> Result<Applied, String> {
-    let stop = stop_signal(&app);
-    let emitter = app.clone();
-    in_background(app, move |state| {
-        let _disk = state.busy_disk.locked();
-        // Not while the command line renames.
-        let _lock = renome_services::RenameLock::take(|| ()).ok();
-        let last = std::cell::Cell::new(Instant::now());
-        let progress = |done: u64, total: u64| {
-            if last.get().elapsed().as_millis() >= 200 || done == total {
-                last.set(Instant::now());
-                let _ = emitter.emit(
-                    "apply-progress",
-                    serde_json::json!({ "done": done, "total": total }),
-                );
-            }
-        };
-        let hooks = renome_core::apply::Hooks {
-            progress: &progress,
-            stop: &stop,
-        };
-        let report = state.history.apply_with(&operations, &hooks);
-        // The next scan finds what was read under the new names.
-        let store = renome_services::rom_hashes();
-        store.follow(&report.done);
-        store.save();
-        Applied::new(report, Vec::new())
+pub(crate) async fn rom_overview(app: AppHandle) -> Result<Option<rom::Overview>, String> {
+    in_background(app, |state| {
+        state.rom_report.locked().as_ref().map(|r| r.overview())
     })
     .await
 }
 
-/// The games of the last scan by verdict, at most `limit` of each DAT
-/// (the lists the dialog shows).
+/// A page of the games of the DAT at `dat` of the overview: those of the
+/// verdicts in `show` that have the words of `search`, `limit` of them
+/// from `offset` (the report cuts the page, whatever is asked).
 #[tauri::command]
-pub(crate) fn rom_games(state: State<AppState>, show: Show, limit: usize) -> Vec<rom::DatReport> {
-    state
-        .rom_report
-        .locked()
-        .as_ref()
-        .map(|r| r.games(show.complete, show.partial, show.absent, limit))
-        .unwrap_or_default()
+pub(crate) async fn rom_games(
+    app: AppHandle,
+    dat: usize,
+    show: rom::Show,
+    search: String,
+    offset: usize,
+    limit: usize,
+) -> Result<rom::GamesPage, String> {
+    in_background(app, move |state| {
+        state
+            .rom_report
+            .locked()
+            .as_ref()
+            .map(|r| r.games_page(dat, show, &search, offset, limit))
+            .unwrap_or_default()
+    })
+    .await
+}
+
+/// A page of a list of files of the report (unknown, repeated, ambiguous,
+/// unreadable, ignored, left out).
+#[tauri::command]
+pub(crate) async fn rom_list(
+    app: AppHandle,
+    kind: rom::ListKind,
+    offset: usize,
+    limit: usize,
+) -> Result<rom::ListPage, String> {
+    in_background(app, move |state| {
+        state
+            .rom_report
+            .locked()
+            .as_ref()
+            .map(|r| r.list_page(kind, offset, limit))
+            .unwrap_or_default()
+    })
+    .await
+}
+
+/// The words the exports use (their keys): the page says them.
+#[tauri::command]
+pub(crate) fn rom_labels() -> &'static [&'static str] {
+    rom::LABELS
+}
+
+/// Writes the last scan's report to `path` as `format` (`txt`, `csv` or
+/// `json`), with the games of the verdicts in `show` and the words in
+/// `labels` (see [`rom_labels`]), a DAT at a time (`rom-export-progress`
+/// says how far). Returns how many bytes.
+#[tauri::command]
+pub(crate) async fn rom_export_report(
+    app: AppHandle,
+    show: rom::Show,
+    format: String,
+    labels: std::collections::HashMap<String, String>,
+    path: PathBuf,
+) -> Result<u64, String> {
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let guard = state.rom_report.locked();
+        let report = guard.as_ref().ok_or("romNothing")?;
+        let format = rom::Format::from_name(&format).ok_or("romBadFormat")?;
+        let label = |k: &str| labels.get(k).cloned().unwrap_or_else(|| k.to_string());
+        let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+        let mut out = std::io::BufWriter::new(file);
+        let last = std::cell::Cell::new(Instant::now());
+        let mut progress = |done: usize, total: usize| {
+            if last.get().elapsed() > Duration::from_millis(150) {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-export-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        rom::export_to(
+            report,
+            format,
+            show.tuple(),
+            &label,
+            &mut out,
+            &mut progress,
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await?
 }
 
 /// Writes the games of the last scan that are complete (`present`) or not
 /// (`missing`), one per line, to `path`. Returns how many.
 #[tauri::command]
-pub(crate) fn rom_export(
-    state: State<AppState>,
+pub(crate) async fn rom_export(
+    app: AppHandle,
     which: String,
     description: bool,
     path: PathBuf,
 ) -> Result<usize, String> {
-    let guard = state.rom_report.locked();
-    let report = guard.as_ref().ok_or("romNothing")?;
-    let lines = if which == "present" {
-        report.present_list(description)
-    } else {
-        report.missing_list(description)
-    };
-    std::fs::write(&path, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
-    Ok(lines.len())
+    in_background(app, move |state| {
+        let guard = state.rom_report.locked();
+        let report = guard.as_ref().ok_or("romNothing")?;
+        let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+        let mut out = std::io::BufWriter::new(file);
+        report
+            .write_list(which == "present", description, &mut out)
+            .map_err(|e| e.to_string())
+    })
+    .await?
 }

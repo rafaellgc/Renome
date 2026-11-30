@@ -12,70 +12,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::dat::{Dat, Entry, Item, Kind, Status};
+use super::export::Groups;
 use super::hash::{self, Container, HashStore, Hashes, Reading};
 use crate::apply::Operation;
 
 // ---------------------------------------------------------------- options
-
-/// What a check does.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Mode {
-    Off,
-    /// Tells what it finds.
-    #[default]
-    Verify,
-    /// Tells, and puts it right in the plan.
-    Fix,
-}
-
-impl Mode {
-    pub fn on(self) -> bool {
-        self != Mode::Off
-    }
-}
-
-/// The checks, each on its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Checks {
-    /// Items of the DAT that were not found. (Only tells.)
-    pub missing: Mode,
-    /// Files with another name than the DAT gives them.
-    pub name: Mode,
-    /// The same, when the name differs only in capitals.
-    pub case: Mode,
-    /// Files named as an item but of another size. (Only tells.)
-    pub size: Mode,
-    /// Files named as an item, of its size, with other content. (Only tells.)
-    pub hash: Mode,
-    /// Files that do not belong (by the ignore list). (Only tells.)
-    pub unneeded: Mode,
-}
-
-impl Default for Checks {
-    fn default() -> Self {
-        Checks {
-            missing: Mode::Verify,
-            name: Mode::Verify,
-            case: Mode::Verify,
-            size: Mode::Verify,
-            hash: Mode::Verify,
-            unneeded: Mode::Verify,
-        }
-    }
-}
-
-impl Checks {
-    /// Names and capitals put right.
-    pub fn fixing() -> Checks {
-        Checks {
-            name: Mode::Fix,
-            case: Mode::Fix,
-            ..Checks::default()
-        }
-    }
-}
 
 /// Where identified files are sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,7 +32,6 @@ pub struct Dest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Options {
-    pub checks: Checks,
     /// Only the DATs whose name has this text (capitals do not matter).
     pub system: String,
     /// Names (with `*` and `?`) of files that do not belong.
@@ -114,7 +54,6 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            checks: Checks::default(),
             system: String::new(),
             ignore: Vec::new(),
             extensions: Vec::new(),
@@ -190,6 +129,43 @@ pub struct ItemReport {
     pub status: Status,
     pub state: State,
     pub found: Vec<Place>,
+    /// What the DAT says the file is (kept as numbers; [`Report::filled`]
+    /// turns what a list shows into text in `expect`).
+    #[serde(skip)]
+    pub want: Want,
+    /// The size and hashes of a missing file, as text, to look for it by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<Expected>,
+}
+
+/// The size and hashes a DAT gives a file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Want {
+    pub size: Option<u64>,
+    pub crc32: Option<u32>,
+    pub md5: Option<[u8; 16]>,
+    pub sha1: Option<[u8; 20]>,
+}
+
+/// [`Want`] as text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Expected {
+    pub size: Option<u64>,
+    pub crc32: String,
+    pub md5: String,
+    pub sha1: String,
+}
+
+impl Want {
+    pub fn text(&self) -> Expected {
+        Expected {
+            size: self.size,
+            crc32: self.crc32.map(|c| format!("{c:08x}")).unwrap_or_default(),
+            md5: self.md5.map(|h| super::dat::hex(&h)).unwrap_or_default(),
+            sha1: self.sha1.map(|h| super::dat::hex(&h)).unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,7 +184,16 @@ pub struct EntryReport {
     pub name: String,
     pub description: String,
     pub verdict: Verdict,
+    /// How many files the game has in the DAT (those of a game nothing
+    /// was found of are not kept: a collection can hold hundreds of
+    /// thousands of them).
+    #[serde(default)]
+    pub files: usize,
     pub items: Vec<ItemReport>,
+    /// Files inside archives that hold this game and something the DAT
+    /// does not know (the leftovers).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<Place>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -217,6 +202,13 @@ pub struct DatReport {
     pub name: String,
     pub description: String,
     pub version: String,
+    /// How many games the DAT has.
+    #[serde(default)]
+    pub games: usize,
+    /// No file of the list is any game of it: its games are not listed
+    /// (they would all be missing) and are not counted in the totals.
+    #[serde(default)]
+    pub idle: bool,
     pub entries: Vec<EntryReport>,
 }
 
@@ -271,11 +263,87 @@ pub struct Totals {
     pub bad_dumps: usize,
     pub renames: usize,
     pub not_renamed: usize,
+    /// DATs none of whose games has a file in the list, and their games
+    /// (not in the counts of games above).
+    #[serde(default)]
+    pub idle_dats: usize,
+    #[serde(default)]
+    pub idle_games: usize,
+}
+
+/// What became of a file (loose, or an archive) in the scan: the rule
+/// names the file by it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fate {
+    /// Nothing in it is in a DAT.
+    #[default]
+    Unknown,
+    /// Identified (and named, unless it already is).
+    Identified,
+    /// An archive that holds some of a game's files and nothing else, but
+    /// not all of them: the game is incomplete in it.
+    Partial,
+    /// An archive that holds files the DAT does not know besides (or
+    /// instead of) a game's: it has leftovers.
+    Extras,
+    /// The same content as an earlier file, which took the name.
+    Repeated,
+    /// Fits several games and no name decides.
+    Ambiguous,
+    /// Could not be read.
+    Unreadable,
+    /// Left out by the ignore list or the extensions.
+    Ignored,
+    /// Not looked at yet (the list changed since the last scan).
+    Pending,
+}
+
+impl Fate {
+    /// A file the program cannot say what it is (or has not looked at):
+    /// it is not sent anywhere until the person says.
+    pub fn unidentified(self) -> bool {
+        !matches!(self, Fate::Identified | Fate::Repeated)
+    }
+}
+
+/// One file's result: what the rom rule reads to name it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileResult {
+    pub fate: Fate,
+    /// The whole file name it is to have, when it is not that already.
+    pub name: Option<String>,
+    /// The DAT it was identified in.
+    pub dat: String,
+    /// The game (its name in the DAT); for an archive left alone, the
+    /// game it comes closest to.
+    pub game: String,
+    /// For a loose file, its name in the DAT (the name it has in a zip made
+    /// of the game).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub item: String,
+    /// For a loose file, the name a zip made of its game has (without the
+    /// extension).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pack: String,
+    /// For a loose file, how many files the game has that can be found
+    /// (what a zip of it holds when whole).
+    pub game_files: usize,
+    /// How many of the game's files are missing: in the collection for a
+    /// loose or whole file, in the archive for one left alone.
+    pub missing: usize,
+    /// How many files in an archive the DAT does not know (or that are
+    /// not the game's).
+    pub extra: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
+    /// What became of each file examined (the rule's view of the scan).
+    #[serde(default)]
+    pub files: BTreeMap<PathBuf, FileResult>,
     pub dats: Vec<DatReport>,
     pub unknown: Vec<Unknown>,
     /// The same content in more than one place.
@@ -287,24 +355,16 @@ pub struct Report {
     /// Left out by the ignore list or the extensions.
     pub ignored: Vec<PathBuf>,
     pub unreadable: Vec<PathBuf>,
+    /// The lists above by folder (see [`Report::grouped`]); what the
+    /// window's report and the exports show.
+    #[serde(default)]
+    pub groups: Groups,
     pub operations: Vec<Operation>,
     pub left: Vec<Left>,
     pub totals: Totals,
 }
 
 impl Report {
-    /// The games the lists show: leave out those whose verdict is not
-    /// wanted.
-    pub fn only(&mut self, complete: bool, partial: bool, absent: bool) {
-        for d in &mut self.dats {
-            d.entries.retain(|e| match e.verdict {
-                Verdict::Complete => complete,
-                Verdict::Partial => partial,
-                Verdict::Absent | Verdict::Empty => absent,
-            });
-        }
-    }
-
     /// The games of the verdicts wanted, at most `limit` of each DAT (the
     /// window shows long lists in parts).
     pub fn games(
@@ -320,6 +380,8 @@ impl Report {
                 name: d.name.clone(),
                 description: d.description.clone(),
                 version: d.version.clone(),
+                games: d.games,
+                idle: d.idle,
                 entries: d
                     .entries
                     .iter()
@@ -367,21 +429,50 @@ impl Report {
 
 // ------------------------------------------------------------------ index
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct Ref {
     dat: u32,
     entry: u32,
     item: u32,
 }
 
+/// Items by a key, kept sorted: a lookup is a binary search, and nothing
+/// is allocated per key (a collection of DATs can hold millions of items).
+struct Sorted<K>(Vec<(K, Ref)>);
+
+impl<K: Ord + Copy> Sorted<K> {
+    fn new() -> Self {
+        Sorted(Vec::new())
+    }
+
+    fn add(&mut self, key: K, r: Ref) {
+        self.0.push((key, r));
+    }
+
+    /// Once all are added: by key, and by place in the DATs within a key
+    /// (so the first item of a DAT comes first).
+    fn finish(&mut self) {
+        self.0.sort_unstable();
+        self.0.shrink_to_fit();
+    }
+
+    /// The items with this key, in the order of the DATs.
+    fn get<'s>(&'s self, key: &'s K) -> impl Iterator<Item = Ref> + 's {
+        let at = self.0.partition_point(|e| e.0 < *key);
+        self.0[at..]
+            .iter()
+            .take_while(move |e| e.0 == *key)
+            .map(|e| e.1)
+    }
+}
+
 /// The DATs' files by what identifies them.
 struct Index<'a> {
     dats: Vec<&'a Dat>,
-    by_size_crc: HashMap<(u64, u32), Vec<Ref>>,
-    by_crc: HashMap<u32, Vec<Ref>>,
-    by_sha1: HashMap<[u8; 20], Vec<Ref>>,
-    by_md5: HashMap<[u8; 16], Vec<Ref>>,
-    by_name: HashMap<String, Vec<Ref>>,
+    by_size_crc: Sorted<(u64, u32)>,
+    by_crc: Sorted<u32>,
+    by_sha1: Sorted<[u8; 20]>,
+    by_md5: Sorted<[u8; 16]>,
     sizes: HashSet<u64>,
     sizeless: bool,
     needs_strong: bool,
@@ -395,11 +486,10 @@ impl<'a> Index<'a> {
     fn new(dats: &[&'a Dat]) -> Self {
         let mut i = Index {
             dats: dats.to_vec(),
-            by_size_crc: HashMap::new(),
-            by_crc: HashMap::new(),
-            by_sha1: HashMap::new(),
-            by_md5: HashMap::new(),
-            by_name: HashMap::new(),
+            by_size_crc: Sorted::new(),
+            by_crc: Sorted::new(),
+            by_sha1: Sorted::new(),
+            by_md5: Sorted::new(),
             sizes: HashSet::new(),
             sizeless: false,
             needs_strong: false,
@@ -412,10 +502,6 @@ impl<'a> Index<'a> {
                         entry: e as u32,
                         item: n as u32,
                     };
-                    i.by_name
-                        .entry(base(&item.name).to_lowercase())
-                        .or_default()
-                        .push(r);
                     if item.status == Status::NoDump {
                         continue;
                     }
@@ -426,22 +512,50 @@ impl<'a> Index<'a> {
                         None => i.sizeless = true,
                     }
                     match (item.crc32, item.size) {
-                        (Some(c), Some(s)) => i.by_size_crc.entry((s, c)).or_default().push(r),
-                        (Some(c), None) => i.by_crc.entry(c).or_default().push(r),
+                        (Some(c), Some(s)) => i.by_size_crc.add((s, c), r),
+                        (Some(c), None) => i.by_crc.add(c, r),
                         (None, _) => {
                             i.needs_strong = true;
                             if let Some(h) = item.sha1 {
-                                i.by_sha1.entry(h).or_default().push(r);
+                                i.by_sha1.add(h, r);
                             }
                             if let Some(h) = item.md5 {
-                                i.by_md5.entry(h).or_default().push(r);
+                                i.by_md5.add(h, r);
                             }
                         }
                     }
                 }
             }
         }
+        i.by_size_crc.finish();
+        i.by_crc.finish();
+        i.by_sha1.finish();
+        i.by_md5.finish();
         i
+    }
+
+    /// The first item of the DATs for each of these names (lower case, the
+    /// last part of the name): what an unknown file is named like.
+    fn first_named(&self, names: &HashSet<String>) -> HashMap<String, Ref> {
+        let mut out = HashMap::new();
+        if names.is_empty() {
+            return out;
+        }
+        for (d, dat) in self.dats.iter().enumerate() {
+            for (e, entry) in dat.entries.iter().enumerate() {
+                for (n, item) in entry.items.iter().enumerate() {
+                    let low = base(&item.name).to_lowercase();
+                    if names.contains(&low) {
+                        out.entry(low).or_insert(Ref {
+                            dat: d as u32,
+                            entry: e as u32,
+                            item: n as u32,
+                        });
+                    }
+                }
+            }
+        }
+        out
     }
 
     fn item(&self, r: Ref) -> &Item {
@@ -458,12 +572,14 @@ impl<'a> Index<'a> {
 
     /// The items a file with these hashes can be.
     fn candidates(&self, h: &Hashes) -> Vec<Ref> {
-        let mut all: Vec<Ref> = Vec::new();
-        let mut add = |v: Option<&Vec<Ref>>| all.extend(v.into_iter().flatten().copied());
-        add(self.by_size_crc.get(&(h.size, h.crc32)));
-        add(self.by_crc.get(&h.crc32));
-        add(h.sha1.as_ref().and_then(|s| self.by_sha1.get(s)));
-        add(h.md5.as_ref().and_then(|s| self.by_md5.get(s)));
+        let mut all: Vec<Ref> = self.by_size_crc.get(&(h.size, h.crc32)).collect();
+        all.extend(self.by_crc.get(&h.crc32));
+        if let Some(s) = &h.sha1 {
+            all.extend(self.by_sha1.get(s));
+        }
+        if let Some(s) = &h.md5 {
+            all.extend(self.by_md5.get(s));
+        }
         let mut seen = HashSet::new();
         all.retain(|r| seen.insert(*r) && consistent(self.item(*r), h));
         all
@@ -507,7 +623,7 @@ struct Found {
 
 /// Characters a file name cannot have on some system, and the dots and
 /// spaces that cannot end one.
-fn clean(name: &str) -> String {
+pub(super) fn clean(name: &str) -> String {
     let s: String = name
         .chars()
         .map(|c| match c {
@@ -719,13 +835,24 @@ pub fn scan(
 
     // The tree: games, their files.
     let mut t = Totals::default();
+    // The DATs a file of the list is a game of: only those are listed (a
+    // DAT nothing was found for would list all its games as missing).
+    let touched: HashSet<u32> = have.keys().map(|r| r.dat).collect();
     for (d, dat) in index.dats.iter().enumerate() {
         let mut dr = DatReport {
             name: dat.name.clone(),
             description: dat.description.clone(),
             version: dat.version.clone(),
+            games: dat.entries.len(),
+            idle: !touched.contains(&(d as u32)),
             entries: Vec::new(),
         };
+        if dr.idle {
+            t.idle_dats += 1;
+            t.idle_games += dat.entries.len();
+            report.dats.push(dr);
+            continue;
+        }
         for (e, entry) in dat.entries.iter().enumerate() {
             let mut items = Vec::new();
             let (mut real, mut got) = (0usize, 0usize);
@@ -771,6 +898,13 @@ pub fn scan(
                     status: item.status,
                     state,
                     found: places.iter().map(|p| found[*p].place.clone()).collect(),
+                    want: Want {
+                        size: item.size,
+                        crc32: item.crc32,
+                        md5: item.md5,
+                        sha1: item.sha1,
+                    },
+                    expect: None,
                 });
             }
             let verdict = if real == 0 {
@@ -789,20 +923,25 @@ pub fn scan(
                 Verdict::Absent => t.absent += 1,
                 Verdict::Empty => t.empty += 1,
             }
+            let files = items.len();
+            if verdict == Verdict::Absent {
+                items = Vec::new();
+            }
             dr.entries.push(EntryReport {
                 name: entry.name.clone(),
                 description: entry.description.clone(),
                 verdict,
+                files,
                 items,
+                extras: Vec::new(),
             });
         }
         report.dats.push(dr);
     }
 
     // The files that are not in any DAT, with a hint when named as an item.
-    for f in found.iter().filter(|f| f.refs.is_empty()) {
-        let name = f
-            .place
+    let name_of = |f: &Found| -> String {
+        f.place
             .inner
             .as_deref()
             .map(base)
@@ -813,12 +952,19 @@ pub fn scan(
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+    };
+    let names: HashSet<String> = found
+        .iter()
+        .filter(|f| f.refs.is_empty())
+        .map(|f| name_of(f).to_lowercase())
+        .collect();
+    let named_like = index.first_named(&names);
+    for f in found.iter().filter(|f| f.refs.is_empty()) {
         let mut hint = Hint::None;
         let mut named = None;
-        if let Some(rs) = index.by_name.get(&name.to_lowercase()) {
-            let r = rs[0];
-            let item = index.item(r);
+        if let Some(r) = named_like.get(&name_of(f).to_lowercase()) {
+            let item = index.item(*r);
             if item.status != Status::NoDump {
                 named = Some(item.name.clone());
                 hint = match (item.size, &f.hashes) {
@@ -827,12 +973,6 @@ pub fn scan(
                     _ => Hint::None,
                 };
             }
-        }
-        if (hint == Hint::OtherSize && !opts.checks.size.on())
-            || (hint == Hint::OtherContent && !opts.checks.hash.on())
-        {
-            hint = Hint::None;
-            named = None;
         }
         report.unknown.push(Unknown {
             place: f.place.clone(),
@@ -854,7 +994,16 @@ pub fn scan(
     report.repeated = same.into_values().filter(|g| g.len() > 1).collect();
 
     // Renames and sends.
-    plan(&index, &found, &root_of, roots, opts, &mut report);
+    let extras = plan(&index, &found, &root_of, roots, opts, &mut report);
+    for ((d, e), places) in extras {
+        report.dats[d as usize].entries[e as usize].extras = places;
+    }
+    for p in &report.unreadable {
+        report.files.entry(p.clone()).or_default().fate = Fate::Unreadable;
+    }
+    for p in &report.ignored {
+        report.files.entry(p.clone()).or_default().fate = Fate::Ignored;
+    }
 
     t.files = containers.len();
     t.bytes = containers.iter().map(|c| c.size).sum();
@@ -866,6 +1015,7 @@ pub fn scan(
     t.renames = report.operations.len();
     t.not_renamed = report.left.len();
     report.totals = t;
+    report.grouped();
     Ok(Some(report))
 }
 
@@ -912,12 +1062,30 @@ fn plan(
     roots: &[PathBuf],
     opts: &Options,
     report: &mut Report,
-) {
-    let fix_name = opts.checks.name == Mode::Fix;
-    let fix_case = opts.checks.case == Mode::Fix;
-    if !fix_name && !fix_case && opts.dest.is_none() {
-        return;
+) -> HashMap<(u32, u32), Vec<Place>> {
+    // The leftovers of archives, by the game they come closest to.
+    let mut extras: HashMap<(u32, u32), Vec<Place>> = HashMap::new();
+    // What of each game was found anywhere.
+    let mut game_have: HashMap<(u32, u32), HashSet<u32>> = HashMap::new();
+    for f in found {
+        for r in &f.refs {
+            game_have
+                .entry((r.dat, r.entry))
+                .or_default()
+                .insert(r.item);
+        }
     }
+    let game_missing = |d: u32, e: u32| -> usize {
+        let have = game_have.get(&(d, e));
+        index.dats[d as usize].entries[e as usize]
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(n, i)| {
+                i.status != Status::NoDump && !have.is_some_and(|h| h.contains(&(*n as u32)))
+            })
+            .count()
+    };
     // The files of each container.
     let mut by_path: BTreeMap<&Path, Vec<&Found>> = BTreeMap::new();
     for f in found {
@@ -932,7 +1100,34 @@ fn plan(
         } else {
             loose_name(index, parts[0], opts, report)
         };
-        let Some((new_stem_or_name, dat)) = target else {
+        let Some((new_stem_or_name, dat, game)) = target else {
+            // Nothing a DAT names it by: unknown, or an archive that holds
+            // only part of a game (or more than one), or a file that fits
+            // several.
+            let mut result = FileResult::default();
+            if report.ambiguous.iter().any(|p| p.path == *path) {
+                result.fate = Fate::Ambiguous;
+            } else if parts.iter().all(|f| f.refs.is_empty()) {
+                result.fate = Fate::Unknown;
+            } else if let Some(c) = closest(index, parts) {
+                result.fate = if c.extra > 0 {
+                    Fate::Extras
+                } else {
+                    Fate::Partial
+                };
+                result.dat = index.dats[c.key.0 as usize].name.clone();
+                result.game = index.dats[c.key.0 as usize].entries[c.key.1 as usize]
+                    .name
+                    .clone();
+                result.missing = c.missing;
+                result.extra = c.extra;
+                if !c.leftovers.is_empty() {
+                    extras.entry(c.key).or_default().extend(c.leftovers);
+                }
+            } else {
+                result.fate = Fate::Partial;
+            }
+            report.files.insert(path.to_path_buf(), result);
             continue;
         };
         let current = path
@@ -949,12 +1144,53 @@ fn plan(
             new_stem_or_name
         };
         let differs = new_name != current;
-        let case_only = differs && new_name.to_lowercase() == current.to_lowercase();
-        let rename = differs && ((case_only && fix_case) || (!case_only && fix_name));
+        let rename = differs;
+        let (item, missing, pack, game_files) = match locate(index, parts[0], &dat, &game) {
+            // A loose file: its name in the DAT, what the game still lacks
+            // anywhere, and the name of a zip of the game.
+            Some(r) if !archive => (
+                base(&index.item(r).name).to_string(),
+                game_missing(r.dat, r.entry),
+                render(
+                    &opts.archive_name,
+                    index.dats[r.dat as usize],
+                    index.entry(r),
+                    None,
+                ),
+                index
+                    .entry(r)
+                    .items
+                    .iter()
+                    .filter(|i| i.status != Status::NoDump)
+                    .count(),
+            ),
+            _ => (String::new(), 0, String::new(), 0),
+        };
+        let mut result = FileResult {
+            fate: Fate::Identified,
+            name: rename.then(|| new_name.clone()),
+            dat: dat.clone(),
+            game,
+            item,
+            pack,
+            game_files,
+            missing,
+            extra: 0,
+        };
         // Two copies of one file: only the first is named.
         if !archive
             && let Some(h) = &parts[0].hashes
             && !taken_content.insert((h.size, h.crc32))
+        {
+            result.fate = Fate::Repeated;
+            result.name = None;
+        }
+        report.files.insert(path.to_path_buf(), result);
+        if !archive
+            && report
+                .files
+                .get(*path)
+                .is_some_and(|r| r.fate == Fate::Repeated)
             && (rename || opts.dest.is_some())
         {
             report.left.push(Left {
@@ -1027,19 +1263,76 @@ fn plan(
             }
         }
     }
+    extras
+}
+
+/// The reference of the DAT and game named, among what `f` was found to be.
+fn locate(index: &Index, f: &Found, dat: &str, game: &str) -> Option<Ref> {
+    f.refs
+        .iter()
+        .copied()
+        .find(|r| index.dats[r.dat as usize].name == dat && index.entry(*r).name == game)
+}
+
+/// The game an archive left alone comes closest to, and how it falls
+/// short.
+struct Closest {
+    key: (u32, u32),
+    /// Files of the game (that can be found) the archive lacks.
+    missing: usize,
+    /// Files in the archive that are not the game's.
+    extra: usize,
+    leftovers: Vec<Place>,
+}
+
+fn closest(index: &Index, parts: &[&Found]) -> Option<Closest> {
+    let mut by_game: HashMap<(u32, u32), HashSet<u32>> = HashMap::new();
+    for f in parts {
+        for r in &f.refs {
+            by_game.entry((r.dat, r.entry)).or_default().insert(r.item);
+        }
+    }
+    let size = |g: &(u32, u32)| index.dats[g.0 as usize].entries[g.1 as usize].items.len();
+    let key = by_game
+        .iter()
+        .max_by(|a, b| {
+            a.1.len()
+                .cmp(&b.1.len())
+                .then(size(b.0).cmp(&size(a.0)))
+                .then(b.0.cmp(a.0))
+        })
+        .map(|(k, _)| *k)?;
+    let matched = &by_game[&key];
+    let entry = &index.dats[key.0 as usize].entries[key.1 as usize];
+    let missing = entry
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(n, i)| i.status != Status::NoDump && !matched.contains(&(*n as u32)))
+        .count();
+    let leftovers: Vec<Place> = parts
+        .iter()
+        .filter(|f| !f.refs.iter().any(|r| (r.dat, r.entry) == key))
+        .map(|f| f.place.clone())
+        .collect();
+    Some(Closest {
+        key,
+        missing,
+        extra: leftovers.len(),
+        leftovers,
+    })
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
     matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
-/// The name of a loose file that was identified, and the DAT it is from.
-fn loose_name(
-    index: &Index,
-    f: &Found,
-    opts: &Options,
-    report: &mut Report,
-) -> Option<(String, String)> {
+/// What a file is called by a DAT: the name, the DAT and the game.
+type Named = (String, String, String);
+
+/// The name of a loose file that was identified, and the DAT and game it
+/// is from.
+fn loose_name(index: &Index, f: &Found, opts: &Options, report: &mut Report) -> Option<Named> {
     if f.refs.is_empty() {
         return None;
     }
@@ -1049,31 +1342,37 @@ fn loose_name(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let names: Vec<(String, &Dat)> = f
+    let names: Vec<(String, &Dat, &str)> = f
         .refs
         .iter()
         .map(|r| {
             let dat = index.dats[r.dat as usize];
+            let entry = index.entry(*r);
             (
-                render(&opts.loose_name, dat, index.entry(*r), Some(index.item(*r))),
+                render(&opts.loose_name, dat, entry, Some(index.item(*r))),
                 dat,
+                entry.name.as_str(),
             )
         })
         .collect();
     // Already named as one of them: left as it is.
-    if let Some((n, dat)) = names.iter().find(|(n, _)| *n == current) {
-        return Some((n.clone(), dat.name.clone()));
+    if let Some((n, dat, game)) = names.iter().find(|(n, _, _)| *n == current) {
+        return Some((n.clone(), dat.name.clone(), game.to_string()));
     }
-    let distinct: HashSet<&String> = names.iter().map(|(n, _)| n).collect();
+    let distinct: HashSet<&String> = names.iter().map(|(n, _, _)| n).collect();
     if distinct.len() == 1 {
-        return Some((names[0].0.clone(), names[0].1.name.clone()));
+        return Some((
+            names[0].0.clone(),
+            names[0].1.name.clone(),
+            names[0].2.to_string(),
+        ));
     }
     report.ambiguous.push(f.place.clone());
     None
 }
 
 /// The name an archive gets when it holds one whole game, and the DAT.
-fn archive_name(index: &Index, parts: &[&Found], opts: &Options) -> Option<(String, String)> {
+fn archive_name(index: &Index, parts: &[&Found], opts: &Options) -> Option<Named> {
     if parts.iter().any(|f| f.refs.is_empty()) || parts.is_empty() {
         return None;
     }
@@ -1118,27 +1417,34 @@ fn archive_name(index: &Index, parts: &[&Found], opts: &Options) -> Option<(Stri
         .file_stem()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let named: Vec<(String, &Dat)> = best
+    let named: Vec<(String, &Dat, &str)> = best
         .iter()
         .map(|(d, e)| {
             let dat = index.dats[*d as usize];
+            let entry = &dat.entries[*e as usize];
             (
-                render(&opts.archive_name, dat, &dat.entries[*e as usize], None),
+                render(&opts.archive_name, dat, entry, None),
                 dat,
+                entry.name.as_str(),
             )
         })
         .collect();
-    if let Some((n, dat)) = named.iter().find(|(n, _)| *n == current) {
-        return Some((n.clone(), dat.name.clone()));
+    if let Some((n, dat, game)) = named.iter().find(|(n, _, _)| *n == current) {
+        return Some((n.clone(), dat.name.clone(), game.to_string()));
     }
     if named.len() == 1 {
-        return Some((named[0].0.clone(), named[0].1.name.clone()));
+        return Some((
+            named[0].0.clone(),
+            named[0].1.name.clone(),
+            named[0].2.to_string(),
+        ));
     }
     None
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::export::{Format, export};
     use super::*;
     use std::io::Write;
 
@@ -1224,7 +1530,6 @@ mod tests {
         put(d.path(), "sub/beta.rom", &bytes(2, 500));
         put(d.path(), "BETA.DAT", &bytes(3, 40));
         let opts = Options {
-            checks: Checks::fixing(),
             ..Options::default()
         };
         let r = run(&dat_xml(), d.path(), &opts);
@@ -1237,9 +1542,12 @@ mod tests {
         assert!(to.contains(&"Alpha Tale.bin".to_string()));
         assert!(to.contains(&"beta.dat".to_string()), "capitals put right");
         assert_eq!(r.dats[0].entries[1].verdict, Verdict::Complete);
-        // Only verifying changes nothing and plans nothing.
+        // Once named, nothing is left to plan.
+        for o in &r.operations {
+            std::fs::rename(&o.from, &o.to).unwrap();
+        }
         let r = run(&dat_xml(), d.path(), &Options::default());
-        assert!(r.operations.is_empty());
+        assert!(r.operations.is_empty(), "{:?}", r.operations);
     }
 
     #[test]
@@ -1250,7 +1558,6 @@ mod tests {
         put(d.path(), "other/Alpha Tale.bin", &bytes(7, 11));
         put(d.path(), "Alpha Tale.bin", &bytes(8, 12));
         let opts = Options {
-            checks: Checks::fixing(),
             ..Options::default()
         };
         let r = run(&dat_xml(), d.path(), &opts);
@@ -1281,7 +1588,6 @@ mod tests {
             &[("beta.rom", bytes(2, 500)), ("readme.txt", bytes(5, 20))],
         );
         let opts = Options {
-            checks: Checks::fixing(),
             ..Options::default()
         };
         let r = run(&dat_xml(), d.path(), &opts);
@@ -1318,16 +1624,6 @@ mod tests {
             hints.contains(&(Hint::OtherContent, Some("beta.dat".into()))),
             "{hints:?}"
         );
-        let off = Options {
-            checks: Checks {
-                size: Mode::Off,
-                hash: Mode::Off,
-                ..Checks::default()
-            },
-            ..Options::default()
-        };
-        let r = run(&dat_xml(), d.path(), &off);
-        assert!(r.unknown.iter().all(|u| u.hint == Hint::None));
     }
 
     #[test]
@@ -1359,7 +1655,6 @@ mod tests {
         let out = d.path().join("out");
         put(&src, "x.bin", &bytes(1, 300));
         let opts = Options {
-            checks: Checks::fixing(),
             dest: Some(Dest {
                 dir: out.clone(),
                 copy: true,
@@ -1416,8 +1711,112 @@ mod tests {
             vec!["Alpha Tale — Alpha Tale (made up)"]
         );
         assert_eq!(r.missing_list(false), vec!["Beta Run", "Gamma Dash"]);
-        let mut r = r;
-        r.only(false, false, false);
-        assert!(r.dats[0].entries.is_empty());
+        // Nothing of a verdict shown: an empty page.
+        let none = crate::rom::Show {
+            complete: false,
+            partial: false,
+            absent: false,
+        };
+        assert!(r.games_page(0, none, "", 0, 10).entries.is_empty());
+    }
+
+    fn zip_of(dir: &Path, name: &str, files: &[(&str, Vec<u8>)]) {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(dir.join(name)).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for (n, b) in files {
+            z.start_file(*n, o).unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    #[test]
+    fn a_game_that_falls_short_says_how() {
+        let d = tempfile::tempdir().unwrap();
+        zip_of(d.path(), "half.zip", &[("beta.rom", bytes(2, 500))]);
+        zip_of(
+            d.path(),
+            "junk.zip",
+            &[("beta.rom", bytes(2, 500)), ("readme.txt", bytes(5, 20))],
+        );
+        put(d.path(), "loose/beta.rom", &bytes(2, 500));
+        let r = run(&dat_xml(), d.path(), &Options::default());
+        let by = |n: &str| {
+            r.files
+                .iter()
+                .find(|(p, _)| p.file_name().is_some_and(|f| f == n))
+                .map(|(_, f)| f.clone())
+                .unwrap()
+        };
+        // Some of the game, and nothing else: incomplete, with what is lacking.
+        let half = by("half.zip");
+        assert_eq!(
+            (half.fate, half.missing, half.extra, half.game.as_str()),
+            (Fate::Partial, 1, 0, "Beta Run")
+        );
+        // Something the DAT does not know besides: leftovers (and the lack).
+        let junk = by("junk.zip");
+        assert_eq!((junk.fate, junk.missing, junk.extra), (Fate::Extras, 1, 1));
+        assert!(Fate::Extras.unidentified() && Fate::Partial.unidentified());
+        // A loose file of the game: named, and the game is told incomplete.
+        let loose = by("beta.rom");
+        assert_eq!(
+            (
+                loose.fate,
+                loose.missing,
+                loose.item.as_str(),
+                loose.pack.as_str()
+            ),
+            (Fate::Identified, 1, "beta.rom", "Beta Run")
+        );
+        assert_eq!(loose.game_files, 2);
+        // None of them is renamed for the game.
+        assert!(half.name.is_none() && junk.name.is_none());
+        // The leftovers are listed with the game they come closest to.
+        let beta = &r.dats[0].entries[1];
+        assert_eq!(beta.extras.len(), 1);
+        assert_eq!(beta.extras[0].inner.as_deref(), Some("readme.txt"));
+    }
+
+    #[test]
+    fn the_report_lists_files_by_folder_and_exports() {
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "deep/er/a.bin", &bytes(1, 300));
+        put(d.path(), "deep/er/stray.dat", &bytes(9, 33));
+        put(d.path(), "deep/other.dat", &bytes(8, 31));
+        put(d.path(), "beta.rom", &bytes(2, 500));
+        let r = run(&dat_xml(), d.path(), &Options::default());
+        let label = |k: &str| k.to_string();
+        let txt = export(&r, Format::Txt, (true, true, true), &label);
+        // The folder once, the names under it: no full path on a file's line.
+        let er = d
+            .path()
+            .join("deep")
+            .join("er")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(txt.matches(&er).count(), 2, "{txt}");
+        let line = txt.lines().find(|l| l.contains("stray.dat")).unwrap();
+        assert!(!line.contains(&er), "{line}");
+        // The missing file of a partial game says what to look for it by.
+        let want = format!("{:08x}", crc32fast::hash(&bytes(3, 40)));
+        assert!(txt.contains("beta.dat") && txt.contains(&want), "{txt}");
+        assert!(txt.contains("romExpSize 40"), "{txt}");
+        // CSV: one row per file, the folder in a column of its own.
+        let csv = export(&r, Format::Csv, (true, true, true), &label);
+        let head = csv.lines().next().unwrap();
+        assert!(head.starts_with("romCsvSection,romCsvDat"), "{head}");
+        let row = csv.lines().find(|l| l.contains("stray.dat")).unwrap();
+        assert!(row.starts_with("unknown,") && row.contains(&er), "{row}");
+        assert!(csv.lines().all(|l| l.matches(',').count() >= 12));
+        // JSON: the report as it is, with the groups and what to look for.
+        let json = export(&r, Format::Json, (true, true, true), &label);
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(v["groups"]["unknown"].as_array().unwrap().len() >= 2);
+        let missing = &v["dats"][0]["entries"][1]["items"];
+        assert!(missing.to_string().contains(&want));
+        // What is not shown is not written.
+        let none = export(&r, Format::Txt, (false, false, false), &label);
+        assert!(!none.contains("Alpha Tale"), "{none}");
     }
 }

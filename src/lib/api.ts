@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
-import type { RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDat, RomOptions, RomReport, RomShow, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
+import type { RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
 
@@ -99,16 +99,23 @@ export const api = {
   exportRows: (columns: string[], lang: string) => invoke<Cell[][]>("export_rows", { columns, lang }),
   /** The missing items as CSV: where, under what name, the rows. */
   exportMissing: () => invoke<{ dir: string | null; group: string | null; nameKey: string; rows: Cell[][] }>("export_missing"),
-  /** The DATs in these files and folders (the files that are not DATs, with the text key of why). */
-  romDats: (paths: string[]) =>
-    invoke<{ dats: { name: string; description: string; version: string; games: number }[]; errors: [string, string][] }>("rom_dats", { paths }),
-  /** Examines the folders against the DATs (`rom-progress` as it reads); null when stopped. */
-  romScan: (dats: string[], roots: string[], options: RomOptions, show: RomShow) =>
-    invoke<RomReport | null>("rom_scan", { dats, roots, options, show }),
-  /** The games of the last scan by verdict, at most `limit` of each DAT. */
-  romGames: (show: RomShow, limit: number) => invoke<RomDat[]>("rom_games", { show, limit }),
-  /** Does the plan's renames or sends, in the History. */
-  romApply: (operations: RomReport["operations"]) => invoke<ApplyReport>("rom_apply", { operations }),
+  /** The DATs the lines name (files, and the files of folders), each with its name and games, or why it is not one. */
+  romDatFiles: (paths: string[]) => invoke<RomDatFile[]>("rom_dat_files", { paths }),
+  /** Examines the files of the list for the ROM rule (`rom-progress` as it reads); null when stopped. */
+  romScan: (rule: Rule, paths: string[]) =>
+    invoke<{ files: Record<string, RomFile>; totals: RomTotals } | null>("rom_scan", { rule, paths }),
+  /** The last scan's report at a glance (small whatever the DATs hold); null when there is none. */
+  romOverview: () => invoke<RomOverview | null>("rom_overview"),
+  /** A page of the games of the DAT at `dat` of the overview: the verdicts in `show` with the words of `search`; the report cuts the page. */
+  romGames: (dat: number, show: RomShow, search: string, offset: number, limit: number) =>
+    invoke<RomGamesPage>("rom_games", { dat, show, search, offset, limit }),
+  /** A page of a list of files of the report. */
+  romList: (kind: RomListKind, offset: number, limit: number) => invoke<RomListPage>("rom_list", { kind, offset, limit }),
+  /** The words the report's exports use (their keys). */
+  romLabels: () => invoke<string[]>("rom_labels"),
+  /** Writes the last report as txt, csv or json (games of the verdicts in `show`, words in `labels`); returns the bytes. */
+  romExportReport: (show: RomShow, format: "txt" | "csv" | "json", labels: Record<string, string>, path: string) =>
+    invoke<number>("rom_export_report", { show, format, labels, path }),
   /** Writes the list of the games present or missing; returns how many. */
   romExport: (which: "present" | "missing", description: boolean, path: string) =>
     invoke<number>("rom_export", { which, description, path }),

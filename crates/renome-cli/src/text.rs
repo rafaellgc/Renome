@@ -1410,11 +1410,19 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "argRomCheck",
+        "argRomFormat",
         [
-            "Liga, desliga ou faz corrigir uma verificação: NOME=off|verify|fix (missing, name, case, size, hash, unneeded); pode repetir",
-            "Turns a check on, off or to fix: NAME=off|verify|fix (missing, name, case, size, hash, unneeded); may be repeated",
-            "Enciende, apaga o hace corregir una verificación: NOMBRE=off|verify|fix (missing, name, case, size, hash, unneeded); se puede repetir",
+            "Como o relatório é escrito: txt (blocos por jogo, arquivos por pasta), csv (uma linha por arquivo) ou json",
+            "How the report is written: txt (a block per game, files by folder), csv (a row per file) or json",
+            "Cómo se escribe el informe: txt (bloques por juego, archivos por carpeta), csv (una fila por archivo) o json",
+        ],
+    ),
+    (
+        "argRomOutput",
+        [
+            "Grava o relatório neste arquivo em vez de mostrá-lo",
+            "Writes the report to this file instead of showing it",
+            "Graba el informe en este archivo en lugar de mostrarlo",
         ],
     ),
     (
@@ -1514,11 +1522,19 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "romBadCheck",
+        "romCapped",
         [
-            "Verificação inválida: {name} (use NOME=off|verify|fix)",
-            "Invalid check: {name} (use NAME=off|verify|fix)",
-            "Verificación no válida: {name} (usa NOMBRE=off|verify|fix)",
+            "Mostrando os primeiros {shown} jogos; faltam {omitted}. Use -o ARQUIVO para gravar todos",
+            "Showing the first {shown} games; {omitted} more. Use -o FILE to write them all",
+            "Mostrando los primeros {shown} juegos; faltan {omitted}. Usa -o ARCHIVO para guardarlos todos",
+        ],
+    ),
+    (
+        "romBadFormat",
+        [
+            "Formato inválido: {name} (use txt, csv ou json)",
+            "Invalid format: {name} (use txt, csv or json)",
+            "Formato no válido: {name} (usa txt, csv o json)",
         ],
     ),
     (

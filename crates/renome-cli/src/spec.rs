@@ -453,13 +453,6 @@ fn rom_options(c: Command) -> Command {
                 .value_name("EXT"),
         )
         .arg(
-            Arg::new("check")
-                .long("check")
-                .help(t("argRomCheck", &[]))
-                .action(ArgAction::Append)
-                .value_name("NAME=MODE"),
-        )
-        .arg(
             Arg::new("fresh")
                 .long("fresh")
                 .help(t("argRomFresh", &[]))
@@ -517,6 +510,21 @@ fn rom() -> Command {
                         .help(t("argRomShow", &[]))
                         .value_name("LIST")
                         .default_value("partial"),
+                )
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .help(t("argRomFormat", &[]))
+                        .value_parser(["txt", "csv", "json"]),
+                )
+                .arg(
+                    Arg::new("output")
+                        .short('o')
+                        .long("output")
+                        .help(t("argRomOutput", &[]))
+                        .value_name("FILE")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::FilePath),
                 ),
         )
         .subcommand(
