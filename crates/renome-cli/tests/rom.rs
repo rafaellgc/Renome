@@ -852,3 +852,31 @@ fn empty_quarantine_counts_with_a_dry_run_and_refuses_a_missing_folder() {
     ]);
     assert_ne!(code, 0);
 }
+
+#[test]
+fn batch_runs_the_profiles_in_order_and_only_the_named_ones() {
+    let p = Place::new("batch");
+    let out_dir = p.root.join("sets");
+    let file = p.root.join("batch.json");
+    let list = serde_json::json!([
+        {
+            "name": "sets", "action": "rebuild",
+            "dat": [p.dat()], "paths": [p.files().to_str().unwrap()],
+            "to": out_dir.to_str().unwrap(), "yes": true, "format": "7z"
+        },
+        { "name": "check", "action": "verify", "paths": [p.files().to_str().unwrap()] }
+    ]);
+    std::fs::write(&file, list.to_string()).unwrap();
+    let (code, _, err) = p.run(&["rom", "batch", file.to_str().unwrap(), "--only", "sets"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out_dir.join("Alpha Tale.7z").exists(), "{err}");
+    assert!(err.contains("sets"), "{err}");
+    // A name nobody has: nothing ran.
+    let (code, _, _) = p.run(&["rom", "batch", file.to_str().unwrap(), "--only", "nope"]);
+    assert_ne!(code, 0);
+    // A profile without an action is told.
+    std::fs::write(&file, r#"[{"name":"x"}]"#).unwrap();
+    let (code, _, err) = p.run(&["rom", "batch", file.to_str().unwrap()]);
+    assert_ne!(code, 0);
+    assert!(err.contains("action"), "{err}");
+}

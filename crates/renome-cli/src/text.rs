@@ -1610,6 +1610,86 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cmdRomBatch",
+        [
+            "Roda, em sequência, os perfis de um arquivo JSON (cada um é o que um comando rom faria)",
+            "Runs, one after the other, the profiles of a JSON file (each is what one rom command would do)",
+            "Ejecuta, en secuencia, los perfiles de un archivo JSON (cada uno es lo que haría un comando rom)",
+        ],
+    ),
+    (
+        "argRomBatchFile",
+        [
+            "Arquivo JSON: uma lista de perfis, cada um com \"action\", \"name\" e as opções (nomes longos, sem os traços); \"paths\" são os caminhos",
+            "JSON file: a list of profiles, each with \"action\", \"name\" and the options (long names, without the dashes); \"paths\" are the paths",
+            "Archivo JSON: una lista de perfiles, cada uno con \"action\", \"name\" y las opciones (nombres largos, sin los guiones); \"paths\" son las rutas",
+        ],
+    ),
+    (
+        "argRomBatchOnly",
+        [
+            "Só os perfis com este nome; repita para vários",
+            "Only the profiles with this name; repeat for several",
+            "Solo los perfiles con este nombre; repite para varios",
+        ],
+    ),
+    (
+        "argRomBatchStop",
+        [
+            "Para no primeiro perfil que falhar (o padrão é seguir para o próximo)",
+            "Stops at the first profile that fails (the default is to go on to the next)",
+            "Se detiene en el primer perfil que falle (por defecto sigue con el siguiente)",
+        ],
+    ),
+    (
+        "romBatchBadFile",
+        [
+            "O arquivo não é uma lista JSON de perfis",
+            "The file is not a JSON list of profiles",
+            "El archivo no es una lista JSON de perfiles",
+        ],
+    ),
+    (
+        "romBatchNoAction",
+        [
+            "Um perfil precisa de \"action\": scan, rename, rebuild, fixdat, verify ou empty-quarantine",
+            "A profile needs an \"action\": scan, rename, rebuild, fixdat, verify or empty-quarantine",
+            "Un perfil necesita \"action\": scan, rename, rebuild, fixdat, verify o empty-quarantine",
+        ],
+    ),
+    (
+        "romBatchBadKey",
+        [
+            "O valor de \"{key}\" deve ser texto, número, verdadeiro/falso ou uma lista",
+            "The value of \"{key}\" must be text, a number, true/false or a list",
+            "El valor de \"{key}\" debe ser texto, número, verdadero/falso o una lista",
+        ],
+    ),
+    (
+        "romBatchRunning",
+        [
+            "Perfil {n}: {name}",
+            "Profile {n}: {name}",
+            "Perfil {n}: {name}",
+        ],
+    ),
+    (
+        "romBatchNone",
+        [
+            "Nenhum perfil rodou (confira os nomes de --only)",
+            "No profile ran (check the --only names)",
+            "Ningún perfil se ejecutó (revisa los nombres de --only)",
+        ],
+    ),
+    (
+        "romBatchDone",
+        [
+            "{n} perfil(is) executado(s)",
+            "{n} profile(s) run",
+            "{n} perfil(es) ejecutado(s)",
+        ],
+    ),
+    (
         "argRomGentle",
         [
             "Poupa o computador: um arquivo por vez, com prioridade baixa (mais lento)",

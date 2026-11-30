@@ -20,6 +20,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("rebuild", m)) => rebuild(m),
         Some(("verify", m)) => verify(m),
         Some(("empty-quarantine", m)) => empty_quarantine(m),
+        Some(("batch", m)) => batch(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
         _ => Ok(Exit::Usage),
@@ -648,6 +649,130 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
 }
 
 /// `rom verify`: finds files that changed with no change of size or date.
+/// The command line of one profile of a batch file: the action, the
+/// options (the long names, without the dashes) and the positional paths.
+fn profile_args(p: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<String>, String> {
+    use serde_json::Value;
+    let bad = |k: &str| t("romBatchBadKey", &[("key", &k)]);
+    let action = p
+        .get("action")
+        .and_then(Value::as_str)
+        .filter(|a| {
+            [
+                "scan",
+                "rename",
+                "rebuild",
+                "fixdat",
+                "verify",
+                "empty-quarantine",
+            ]
+            .contains(a)
+        })
+        .ok_or_else(|| t("romBatchNoAction", &[]))?;
+    let text = |v: &Value, k: &str| match v {
+        Value::String(s) => Ok(s.clone()),
+        Value::Number(n) => Ok(n.to_string()),
+        _ => Err(bad(k)),
+    };
+    let mut args = vec!["rom".to_string(), action.to_string()];
+    let mut positional: Vec<String> = Vec::new();
+    for (k, v) in p {
+        if k == "action" || k == "name" {
+            continue;
+        }
+        if k == "paths" || k == "dir" {
+            match v {
+                Value::Array(a) => {
+                    for x in a {
+                        positional.push(text(x, k)?);
+                    }
+                }
+                x => positional.push(text(x, k)?),
+            }
+            continue;
+        }
+        let flag = format!("--{k}");
+        match v {
+            Value::Bool(true) => args.push(flag),
+            Value::Bool(false) | Value::Null => {}
+            Value::Array(a) => {
+                for x in a {
+                    args.push(flag.clone());
+                    args.push(text(x, k)?);
+                }
+            }
+            x => {
+                args.push(flag);
+                args.push(text(x, k)?);
+            }
+        }
+    }
+    // A value that starts with a dash is still a value.
+    if !positional.is_empty() {
+        args.push("--".to_string());
+        args.extend(positional);
+    }
+    Ok(args)
+}
+
+/// Runs the profiles of a JSON file one after the other (each is what
+/// one `rom` command would do; see the manual).
+fn batch(m: &ArgMatches) -> Result<Exit, String> {
+    let file = m.get_one::<PathBuf>("file").cloned().unwrap_or_default();
+    let only: Vec<&String> = many(m, "only");
+    let text = std::fs::read_to_string(&file)
+        .map_err(|e| format!("{}: {e}", out::path(&file)))?;
+    let list: Vec<serde_json::Value> =
+        serde_json::from_str(&text).map_err(|_| t("romBatchBadFile", &[]))?;
+    let mut worst = Exit::Done;
+    let mut ran = 0usize;
+    for (n, p) in list.iter().enumerate() {
+        let Some(p) = p.as_object() else {
+            return Err(t("romBatchBadFile", &[]));
+        };
+        let name = p
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map_or_else(|| (n + 1).to_string(), String::from);
+        if !only.is_empty() && !only.iter().any(|o| **o == name) {
+            continue;
+        }
+        let mut argv = vec!["renome-cli".to_string()];
+        argv.extend(profile_args(p).map_err(|e| format!("{name}: {e}"))?);
+        out::note(&t("romBatchRunning", &[("name", &name), ("n", &(n + 1))]));
+        let matches = crate::cli()
+            .try_get_matches_from(&argv)
+            .map_err(|e| format!("{name}: {e}"))?;
+        let Some(("rom", rm)) = matches.subcommand() else {
+            return Err(t("romBatchNoAction", &[]));
+        };
+        ran += 1;
+        match command(rm) {
+            Ok(Exit::Done) => {}
+            Ok(Exit::Stopped) => return Ok(Exit::Stopped),
+            Ok(e) => {
+                if matches!(worst, Exit::Done) {
+                    worst = e;
+                }
+            }
+            Err(e) => {
+                out::error(&format!("{name}: {e}"));
+                if matches!(worst, Exit::Done) {
+                    worst = Exit::Failed;
+                }
+                if m.get_flag("stop-on-error") {
+                    return Ok(worst);
+                }
+            }
+        }
+    }
+    if ran == 0 {
+        return Err(t("romBatchNone", &[]));
+    }
+    out::note(&t("romBatchDone", &[("n", &ran)]));
+    Ok(worst)
+}
+
 /// Sends what is in a quarantine folder to the Trash.
 fn empty_quarantine(m: &ArgMatches) -> Result<Exit, String> {
     let dir = m

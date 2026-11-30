@@ -616,6 +616,30 @@ fn rom() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("batch")
+                .about(t("cmdRomBatch", &[]))
+                .arg(
+                    Arg::new("file")
+                        .help(t("argRomBatchFile", &[]))
+                        .required(true)
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::FilePath),
+                )
+                .arg(
+                    Arg::new("only")
+                        .long("only")
+                        .help(t("argRomBatchOnly", &[]))
+                        .action(ArgAction::Append)
+                        .value_name("NAME"),
+                )
+                .arg(
+                    Arg::new("stop-on-error")
+                        .long("stop-on-error")
+                        .help(t("argRomBatchStop", &[]))
+                        .action(ArgAction::SetTrue),
+                ),
+        )
+        .subcommand(
             Command::new("empty-quarantine")
                 .about(t("cmdRomQuarantine", &[]))
                 .arg(
