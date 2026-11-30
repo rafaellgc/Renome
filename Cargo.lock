@@ -3262,6 +3262,9 @@ name = "lzma-rust2"
 version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1c46f3fcd2e888afdb01a07efc071cb21300e07c68d32c3e8b01b5c8cb1fcaa"
+dependencies = [
+ "sha2 0.11.1",
+]
 
 [[package]]
 name = "markup5ever"
@@ -4692,6 +4695,7 @@ dependencies = [
  "libc",
  "lofty",
  "lopdf",
+ "lzma-rust2",
  "md-5",
  "png",
  "regex",

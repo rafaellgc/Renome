@@ -2694,8 +2694,20 @@ are preferred to archived ones.
   own CRC, the source's CRC (`patchSource`) and the result's CRC
   (`patchResult`) are checked, and such a patch is only used on the ROMs
   whose CRC it names (`patchNoRom` when none); IPS is applied to every
-  ROM given. Whole file in memory, up to 1 GiB (`patchTooBig`). Not done:
-  PPF, xdelta/VCDIFF, patches for files inside archives.
+  ROM given. Whole file in memory, up to 1 GiB (`patchTooBig`). Also
+  **PPF** 1/2/3 (records; the 1024-byte image block of 2/3 is compared,
+  `patchSource`; a FILE_ID.DIZ trailer is not a record) and **xdelta**
+  (`rom::vcdiff`, RFC 3284 with the default code table; LZMA-compressed
+  sections read through the XZ reader of `lzma-rust2`; each window's
+  Adler-32 checked, `patchResult`; other secondary compressors and own code
+  tables are `patchUnsupported`). `patch::fits` says whether a patch can
+  tell the ROM is not its own (UPS/BPS CRC, PPF block): such a patch skips
+  those ROMs. **Header sums** (`rom::fixsum`, on by default, `--no-fix`):
+  after the patch, SNES (with or without a copier header), Mega Drive,
+  Game Boy (header and global), GBA (complement), DS (header CRC-16) and
+  N64 (z64, CIC 6101/6102/7101/7102/6103/6105/6106) sums are recomputed,
+  each only when it was right in the unpatched ROM; what was fixed is
+  reported (`Item.fixed`). Not done: patches for files inside archives.
 - **Links** (`rebuild::Link`, `Options.link`, `rebuild --link hard|soft`,
   the window's "Files in the sets"): only with `Output::Folders` and no
   quarantine (`romLinkFolders`, `romLinkQuarantine`). Loose whole files and

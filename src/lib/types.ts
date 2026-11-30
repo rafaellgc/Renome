@@ -1038,7 +1038,7 @@ export interface RomChdOutcome {
 }
 
 export interface RomPatchOutcome {
-  items: { path: string; ok: boolean; text: string }[];
+  items: { path: string; ok: boolean; text: string; fixed: string[] }[];
   made: number;
   historyId: string | null;
 }

@@ -126,7 +126,7 @@ export const api = {
     invoke<RomPlanView | null>("rom_inside_plan", { fixes, originals }),
   romConvertPlan: (dir: string, output: string, originals: string | null) =>
     invoke<RomPlanView | null>("rom_convert_plan", { dir, output, originals }),
-  romPatch: (roms: string[], patches: string[], outDir: string | null) => invoke<RomPatchOutcome>("rom_patch", { roms, patches, outDir }),
+  romPatch: (roms: string[], patches: string[], outDir: string | null, fixSums: boolean) => invoke<RomPatchOutcome>("rom_patch", { roms, patches, outDir, fixSums }),
   romPlaylist: (inputs: string[]) => invoke<RomPlaylistOutcome>("rom_playlist", { inputs }),
   romChd: (action: string, inputs: string[], outDir: string | null, codecs: string | null, kind: string | null) =>
     invoke<RomChdOutcome>("rom_chd", { action, inputs, outDir, codecs, kind }),

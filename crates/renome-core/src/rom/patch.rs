@@ -11,6 +11,10 @@ pub enum Format {
     Ips32,
     Ups,
     Bps,
+    /// PPF versions 1, 2 and 3 (the PlayStation image patches).
+    Ppf,
+    /// VCDIFF, the xdelta patches.
+    Xdelta,
 }
 
 impl Format {
@@ -23,6 +27,13 @@ impl Format {
             Some(Format::Ups)
         } else if patch.starts_with(b"BPS1") {
             Some(Format::Bps)
+        } else if patch.starts_with(b"PPF10")
+            || patch.starts_with(b"PPF20")
+            || patch.starts_with(b"PPF30")
+        {
+            Some(Format::Ppf)
+        } else if super::vcdiff::is_vcdiff(patch) {
+            Some(Format::Xdelta)
         } else {
             None
         }
@@ -35,7 +46,7 @@ impl Format {
 }
 
 /// The extensions of the patches: for choosing files.
-pub const EXTENSIONS: [&str; 4] = ["ips", "ups", "bps", "ips32"];
+pub const EXTENSIONS: [&str; 7] = ["ips", "ups", "bps", "ips32", "ppf", "xdelta", "vcdiff"];
 
 /// Text keys: `patchUnknown`, `patchBroken` (cut or inconsistent),
 /// `patchSource` (it is for another file), `patchChecksum` (the patch is
@@ -46,7 +57,108 @@ pub fn apply(rom: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
         Format::Ips32 => ips(rom, patch, true),
         Format::Ups => ups(rom, patch),
         Format::Bps => bps(rom, patch),
+        Format::Ppf => ppf(rom, patch),
+        Format::Xdelta => super::vcdiff::apply(rom, patch),
     }
+}
+
+/// Whether the patch can say that `rom` is the file it is for: `Some(false)`
+/// when it says it is not (UPS and BPS by the CRC of the source, PPF 2 and
+/// 3 by the block of the image they keep); `None` when it cannot say (IPS,
+/// xdelta).
+pub fn fits(rom: &[u8], patch: &[u8]) -> Option<bool> {
+    match Format::of(patch)? {
+        Format::Ups | Format::Bps => source_crc(patch).map(|c| c == crc(rom)),
+        Format::Ppf => {
+            ppf_block(patch).map(|(at, block)| rom.get(at..at + block.len()) == Some(block))
+        }
+        _ => None,
+    }
+}
+
+/// A fixed text of PPF: the description is 50 bytes after the five of the
+/// magic and one of encoding.
+const PPF_DESC: usize = 50;
+
+/// The block of the source image a PPF 2 or 3 patch keeps (where it is in
+/// the image, and its bytes).
+fn ppf_block(p: &[u8]) -> Option<(usize, &[u8])> {
+    match p.get(..5)? {
+        b"PPF20" => p
+            .get(6 + PPF_DESC + 4..6 + PPF_DESC + 4 + 1024)
+            .map(|b| (0x9320, b)),
+        b"PPF30" => {
+            let kind = *p.get(6 + PPF_DESC)?;
+            let check = *p.get(6 + PPF_DESC + 1)?;
+            if check == 0 {
+                return None;
+            }
+            let at = 6 + PPF_DESC + 4;
+            p.get(at..at + 1024)
+                .map(|b| (if kind == 0 { 0x9320 } else { 0x80A0 }, b))
+        }
+        _ => None,
+    }
+}
+
+fn ppf(rom: &[u8], p: &[u8]) -> Result<Vec<u8>, String> {
+    // Where the records start and how wide an offset is.
+    let (start, wide, undo) = match p.get(..5).ok_or_else(broken)? {
+        b"PPF10" => (6 + PPF_DESC, false, false),
+        b"PPF20" => {
+            let size = u32::from_le_bytes(
+                p.get(6 + PPF_DESC..6 + PPF_DESC + 4)
+                    .ok_or_else(broken)?
+                    .try_into()
+                    .map_err(|_| broken())?,
+            ) as usize;
+            if size != rom.len() {
+                return Err("patchSource".into());
+            }
+            (6 + PPF_DESC + 4 + 1024, false, false)
+        }
+        _ => {
+            let h = 6 + PPF_DESC;
+            let (check, undo) = (
+                *p.get(h + 1).ok_or_else(broken)?,
+                *p.get(h + 2).ok_or_else(broken)? != 0,
+            );
+            (h + 4 + if check != 0 { 1024 } else { 0 }, true, undo)
+        }
+    };
+    if fits(rom, p) == Some(false) {
+        return Err("patchSource".into());
+    }
+    // The records end where the file id text begins, when there is one.
+    let marker = b"@BEGIN_FILE_ID.DIZ";
+    let end = p
+        .windows(marker.len())
+        .rposition(|w| w == marker)
+        .filter(|i| *i >= start)
+        .unwrap_or(p.len());
+    let mut out = rom.to_vec();
+    let mut at = start;
+    let off_len = if wide { 8 } else { 4 };
+    while at < end {
+        let o = p.get(at..at + off_len).ok_or_else(broken)?;
+        let offset = o.iter().rev().fold(0u64, |a, b| (a << 8) | *b as u64) as usize;
+        let n = *p.get(at + off_len).ok_or_else(broken)? as usize;
+        at += off_len + 1;
+        let data = p.get(at..at + n).ok_or_else(broken)?;
+        at += n + if undo { n } else { 0 };
+        let stop = offset.checked_add(n).ok_or_else(broken)?;
+        if stop > 1 << 30 {
+            return Err(broken());
+        }
+        if out.len() < stop {
+            out.resize(stop, 0);
+        }
+        out[offset..stop].copy_from_slice(data);
+    }
+    if at != end {
+        return Err(broken());
+    }
+    Ok(out)
 }
 
 /// The checksum (CRC-32) patches use for files.
@@ -364,5 +476,43 @@ mod tests {
     fn unknown_formats_are_told() {
         assert_eq!(Format::of(b"nope"), None);
         assert_eq!(apply(b"x", b"nope").unwrap_err(), "patchUnknown");
+    }
+
+    #[test]
+    fn ppf_versions_and_the_block_that_says_the_image_is_right() {
+        let mut img = vec![0u8; 0x9320 + 2048];
+        for (i, b) in img.iter_mut().enumerate() {
+            *b = (i % 251) as u8;
+        }
+        // PPF 3 with a block check and undo data.
+        let mut p = b"PPF30".to_vec();
+        p.push(2);
+        p.extend_from_slice(&[b' '; 50]);
+        p.extend_from_slice(&[0, 1, 1, 0]);
+        p.extend_from_slice(&img[0x9320..0x9320 + 1024]);
+        p.extend_from_slice(&100u64.to_le_bytes());
+        p.push(3);
+        p.extend_from_slice(&[9, 9, 9]);
+        p.extend_from_slice(&img[100..103]); // undo
+        let out = apply(&img, &p).unwrap();
+        assert_eq!(&out[100..103], &[9, 9, 9]);
+        assert_eq!(fits(&img, &p), Some(true));
+        let mut other = img.clone();
+        other[0x9320 + 5] ^= 1;
+        assert_eq!(fits(&other, &p), Some(false));
+        assert_eq!(apply(&other, &p).unwrap_err(), "patchSource");
+        // PPF 1: no block; the file id text at the end is not a record.
+        let mut p1 = b"PPF10".to_vec();
+        p1.push(0);
+        p1.extend_from_slice(&[b' '; 50]);
+        p1.extend_from_slice(&5u32.to_le_bytes());
+        p1.push(2);
+        p1.extend_from_slice(&[1, 2]);
+        p1.extend_from_slice(b"@BEGIN_FILE_ID.DIZ hi @END_FILE_ID.DIZ");
+        let out = apply(&img, &p1).unwrap();
+        assert_eq!(&out[5..7], &[1, 2]);
+        assert_eq!(fits(&img, &p1), None);
+        // Cut: refused.
+        assert!(apply(&img, &p1[..p1.len() - 40]).is_err());
     }
 }

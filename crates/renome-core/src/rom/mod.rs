@@ -10,6 +10,7 @@ pub mod datmake;
 pub mod dattext;
 pub mod export;
 pub mod filter;
+pub mod fixsum;
 pub mod hash;
 pub mod headers;
 pub mod integrity;
@@ -21,6 +22,7 @@ pub mod rebuild;
 pub mod rule;
 pub mod scan;
 pub mod sheets;
+pub mod vcdiff;
 
 pub use dat::{Dat, DatFile, Entry, Item, Kind, Loaded, Status, inspect, load};
 pub use datmake::{Changed, Diff, FolderOptions, Mode, diff, fixdats, from_folder};

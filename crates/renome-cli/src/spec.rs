@@ -671,6 +671,12 @@ fn rom() -> Command {
                         .value_parser(clap::value_parser!(std::path::PathBuf))
                         .value_hint(clap::ValueHint::AnyPath),
                 )
+                .arg(
+                    Arg::new("no-fix")
+                        .long("no-fix")
+                        .help(t("argRomPatchNoFix", &[]))
+                        .action(ArgAction::SetTrue),
+                )
                 .arg(chd_out(false)),
         )
         .subcommand(

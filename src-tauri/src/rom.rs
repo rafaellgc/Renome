@@ -463,6 +463,7 @@ pub(crate) async fn rom_patch(
     roms: Vec<PathBuf>,
     patches: Vec<PathBuf>,
     out_dir: Option<PathBuf>,
+    fix_sums: bool,
 ) -> Result<renome_services::patch::Outcome, String> {
     in_background(app, move |state| {
         let _disk = state.busy_disk.locked();
@@ -472,6 +473,7 @@ pub(crate) async fn rom_patch(
             &roms,
             &patches,
             out_dir.as_deref(),
+            fix_sums,
             &state.history,
         ))
     })

@@ -20,6 +20,8 @@ pub struct Item {
     pub ok: bool,
     /// For a failure: the text key (`key` or `key: detail`).
     pub text: String,
+    /// The header sums put right after the patch (`system: field`).
+    pub fixed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -80,6 +82,7 @@ pub fn run(
     roms: &[PathBuf],
     patches: &[PathBuf],
     out_dir: Option<&Path>,
+    fix_sums: bool,
     history: &History,
 ) -> Outcome {
     let mut out = Outcome::default();
@@ -93,18 +96,20 @@ pub fn run(
                     path: pf.clone(),
                     ok: false,
                     text: e,
+                    fixed: Vec::new(),
                 });
                 continue;
             }
         };
-        let Some(format) = patch::Format::of(&patch_bytes) else {
+        if patch::Format::of(&patch_bytes).is_none() {
             out.items.push(Item {
                 path: pf.clone(),
                 ok: false,
                 text: "patchUnknown".into(),
+                fixed: Vec::new(),
             });
             continue;
-        };
+        }
         let mut used = false;
         for rom in &roms {
             let bytes = match read(rom) {
@@ -114,17 +119,25 @@ pub fn run(
                         path: rom.clone(),
                         ok: false,
                         text: e,
+                        fixed: Vec::new(),
                     });
                     continue;
                 }
             };
-            if format.checks_source() && patch::source_crc(&patch_bytes) != Some(patch::crc(&bytes))
-            {
+            // A patch that can tell is only used on the ROMs it is for.
+            if patch::fits(&bytes, &patch_bytes) == Some(false) {
                 continue;
             }
             used = true;
             let to = target(rom, pf, out_dir);
-            let made = patch::apply(&bytes, &patch_bytes).and_then(|data| {
+            let mut fixed = Vec::new();
+            let made = patch::apply(&bytes, &patch_bytes).and_then(|mut data| {
+                if fix_sums {
+                    fixed = renome_core::rom::fixsum::fix(&bytes, &mut data)
+                        .into_iter()
+                        .map(|f| format!("{}: {}", f.system, f.field))
+                        .collect();
+                }
                 if to.exists() {
                     return Err("patchExists".to_string());
                 }
@@ -147,12 +160,14 @@ pub fn run(
                         path: to,
                         ok: true,
                         text: String::new(),
+                        fixed,
                     });
                 }
                 Err(e) => out.items.push(Item {
                     path: to,
                     ok: false,
                     text: e,
+                    fixed: Vec::new(),
                 }),
             }
         }
@@ -161,6 +176,7 @@ pub fn run(
                 path: pf.clone(),
                 ok: false,
                 text: "patchNoRom".into(),
+                fixed: Vec::new(),
             });
         }
     }
@@ -193,6 +209,7 @@ mod tests {
             std::slice::from_ref(&rom),
             std::slice::from_ref(&ips),
             None,
+            true,
             &h,
         );
         assert_eq!(r.made, 1, "{:?}", r.items);
@@ -207,6 +224,7 @@ mod tests {
             std::slice::from_ref(&rom),
             std::slice::from_ref(&ips),
             None,
+            true,
             &h,
         );
         assert_eq!(again.made, 0);

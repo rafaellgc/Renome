@@ -7,9 +7,13 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
-- ROMs: **patches** (IPS, IPS32, UPS, BPS: window "Patches…" and `rom
-  patch`) make new copies of ROMs and images, checking the checksums the
-  UPS and BPS carry; the original is never touched.
+- ROMs: **patches** (IPS, IPS32, UPS, BPS, PPF and xdelta: window
+  "Patches…" and `rom patch`) make new copies of ROMs and images, checking
+  what each format carries (UPS/BPS checksums, the PPF image block, the
+  xdelta window sums); the original is never touched. After the patch the
+  **header checksums** of SNES, Mega Drive, Game Boy, GBA, DS and N64 ROMs
+  are put right (only those that were right before; `--no-fix` turns it
+  off).
 - ROMs: sets as folders can **link** to the originals (`--link hard|soft`,
   "Files in the sets"; loose files and CHDs; copies where the system does
   not allow it); **archives are read by their first bytes**, so a `.zip`

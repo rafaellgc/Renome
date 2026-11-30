@@ -13,6 +13,7 @@
   let files = $state<string[]>([]);
   let patches = $state<string[]>([]);
   let outDir = $state("");
+  let fixSums = $state(true);
 
   async function pickRoms() {
     const p = await open({ multiple: true });
@@ -23,7 +24,7 @@
     if (p && !Array.isArray(p)) files = [p];
   }
   async function pickPatches() {
-    const p = await open({ multiple: true, filters: [{ name: t("romPatchFiles"), extensions: ["ips", "ups", "bps", "ips32"] }] });
+    const p = await open({ multiple: true, filters: [{ name: t("romPatchFiles"), extensions: ["ips", "ups", "bps", "ips32", "ppf", "xdelta", "vcdiff"] }] });
     if (p) patches = Array.isArray(p) ? p : [p];
   }
   async function pickPatchFolder() {
@@ -65,14 +66,15 @@
         <label class="grow">{t("romChdOutOptional")} <input bind:value={outDir} spellcheck="false" /></label>
         <button onclick={pickOut}>{t("romRebuildChoose")}</button>
       </div>
+      <label class="check"><input type="checkbox" bind:checked={fixSums} /> <span>{t("romPatchFix")}</span></label>
       <div class="row">
-        <button class="primary" disabled={!files.length || !patches.length} onclick={() => roms.runPatch(files, patches, outDir || null)}>{t("romChdRun")}</button>
+        <button class="primary" disabled={!files.length || !patches.length} onclick={() => roms.runPatch(files, patches, outDir || null, fixSums)}>{t("romChdRun")}</button>
       </div>
       {#if roms.patchError}<p class="error" role="alert">{roms.patchError}</p>{/if}
       {#if roms.patchOutcome}
         <ul class="games">
           {#each roms.patchOutcome.items as x (x.path + x.text)}
-            <li class:bad={!x.ok}><span class="name" title={x.path}>{base(x.path)}</span> <small class="muted">{x.ok ? t("romPatchMade") : text(x.text)}</small></li>
+            <li class:bad={!x.ok}><span class="name" title={x.path}>{base(x.path)}</span> <small class="muted">{x.ok ? t("romPatchMade") + (x.fixed.length ? " · " + t("romPatchFixed", { n: x.fixed.join("; ") }) : "") : text(x.text)}</small></li>
           {/each}
         </ul>
         {#if roms.patchOutcome.made}<p role="status">{t("romPatchDone", { n: roms.patchOutcome.made })}</p>{/if}

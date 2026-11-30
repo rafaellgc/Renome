@@ -1962,6 +1962,23 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argRomPatchNoFix",
+        [
+            "Não corrige as somas de verificação do cabeçalho da ROM depois do patch (por padrão, as que estavam certas antes são refeitas: SNES, Mega Drive, Game Boy, GBA, DS, N64)",
+            "Do not put the ROM header checksums right after the patch (by default, those that were right before are redone: SNES, Mega Drive, Game Boy, GBA, DS, N64)",
+            "No corrige las sumas de verificación de la cabecera de la ROM tras el parche (por defecto se rehacen las que estaban bien antes: SNES, Mega Drive, Game Boy, GBA, DS, N64)",
+        ],
+    ),
+    ("patchFixed", ["corrigido", "put right", "corregido"]),
+    (
+        "patchUnsupported",
+        [
+            "parte do patch que eu não leio (outra compressão ou tabela de códigos)",
+            "part of the patch I do not read (another compression or code table)",
+            "parte del parche que no leo (otra compresión o tabla de códigos)",
+        ],
+    ),
+    (
         "cmdRomChd",
         [
             "Imagens de disco CHD: criar, conferir, desmontar e recomprimir (com o chdman que o programa traz)",
