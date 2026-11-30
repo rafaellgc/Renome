@@ -6,6 +6,15 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- ROMs, the rest of the plan's leftovers: the rebuild also writes a **7z**
+  per game (not solid, read back and checked) or a **zip with Zstandard**;
+  **copies disk images (CHD)** into the sets; writes files **without the
+  header** the DAT does not count; takes the **BIOS chain and the devices**
+  of a machine in the standalone arrangement. New: headers of other
+  systems the person adds (`sig`/`size` rules), a **gentle** mode (one file
+  at a time, low priority), the **Verify integrity** button in the window,
+  `rom empty-quarantine` (to the Trash) and `rom batch` (profiles in a
+  JSON file). Torrent-style (bit-exact) zips are not made.
 - ROMs, phase 5 (the part that stands alone): `renome-cli rom verify
   PATHS…` checks a collection for **silent damage**: files whose content
   changed with no change of size or date since their hashes were kept.
@@ -14,8 +23,8 @@ changed in the code between releases and is kept for the unreleased work.
   that start with a **header** the DATs do not count (NES/Famicom disk,
   Atari 7800, Lynx, 512-byte copier blocks) are identified without it and
   renamed as they are; **CHD** images (v3–v5) are identified from their
-  header's SHA-1 without reading them. Rebuild also writes **7z** (one per game, each file on its own, read back to check). Writing zstd, CHD creation and
-  in-place recompression are not done.
+  header's SHA-1 without reading them. Creating CHD and recompressing zips
+  in place are not done.
 - ROMs, phase 3 of `docs/ROM-PLAN.md`: **Rebuild sets** (`rom rebuild`,
   and *Rebuild sets…* in the Game rule's DAT tools) builds a zip or folder
   per game from the files found in the folders (loose or inside zip, 7z
@@ -23,7 +32,7 @@ changed in the code between releases and is kept for the unreleased work.
   `merge`/`cloneof` say. Copies by default; a set already right is left; what
   is in the way goes to a `_replaced` folder; used files can go to a
   quarantine folder; the plan comes first; one History entry, undone as a
-  whole. CHD disks and arcade devices are not handled yet.
+  whole.
 - ROMs, phase 2 of `docs/ROM-PLAN.md`: the Game rule now reads **more DAT
   forms** (the text with parentheses that emulator libraries and the DOS
   collections publish, and the handheld scene lists, besides Logiqx XML);

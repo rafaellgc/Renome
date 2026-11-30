@@ -1080,3 +1080,53 @@ fn standalone_sets_take_the_bios_chain_and_the_devices() {
     names.sort();
     assert_eq!(names, ["b0.rom", "b1.rom", "dev.rom", "m.rom"]);
 }
+
+#[test]
+fn zstd_zip_output_is_read_back_and_found_again() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let a = vec![7u8; 20_000];
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.bin"), &a).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game"><rom name="g.rom" size="20000" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let o = Rb {
+        dest: d.path().join("out"),
+        output: Output::ZipZstd,
+        ..Rb::default()
+    };
+    let history = History::new(d.path().join("hist"));
+    let go = |src: &std::path::Path| {
+        let p = rebuild::plan(
+            &dats,
+            &[src.to_path_buf()],
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        (rebuild::run(&p, &o, &history, &Hooks::none(), &|| false), p)
+    };
+    let (r, _) = go(&src);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let zip_path = o.dest.join("Game.zip");
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+    let mut e = z.by_name("g.rom").unwrap();
+    assert_eq!(e.compression(), zip::CompressionMethod::Zstd);
+    assert!(e.compressed_size() < 2000);
+    let mut got = Vec::new();
+    std::io::Read::read_to_end(&mut e, &mut got).unwrap();
+    assert_eq!(got, a);
+    // Again: the zip in place is found right.
+    let (r2, p2) = go(&src);
+    assert_eq!(r2.made, 0, "{:?}", p2.totals);
+    assert_eq!(p2.totals.same, 1);
+}

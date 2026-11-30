@@ -50,6 +50,9 @@ pub enum Output {
     Zip,
     /// One folder per game, the files in it.
     Folders,
+    /// One zip per game with the files compressed with Zstandard (smaller
+    /// and faster; fewer programs read it).
+    ZipZstd,
     /// One 7z per game, every file compressed on its own (not solid), so
     /// one file can be read without unpacking the others.
     SevenZ,
@@ -645,7 +648,7 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
         return Action::Create;
     }
     let have = match (output, target.is_dir()) {
-        (Output::Zip, false) => zip_contents(target),
+        (Output::Zip | Output::ZipZstd, false) => zip_contents(target),
         (Output::Folders, true) => folder_contents(
             target,
             &items
@@ -847,7 +850,7 @@ pub fn plan(
                 continue;
             }
             let target = match o.output {
-                Output::Zip => folder.join(format!("{file}.zip")),
+                Output::Zip | Output::ZipZstd => folder.join(format!("{file}.zip")),
                 Output::Folders => folder.join(&file),
                 Output::SevenZ => folder.join(format!("{file}.7z")),
             };
@@ -1182,7 +1185,7 @@ pub fn run(
                 .ok_or_else(|| "romRebuildSource".to_string())
                 .and_then(|d| copy_disk(&d.from.path, &temp, d.size, d.sha1))
                 .map(|()| true),
-            Output::Zip => {
+            Output::Zip | Output::ZipZstd => {
                 let sources: Vec<Source> = g
                     .items
                     .iter()
@@ -1191,7 +1194,7 @@ pub fn run(
                         name: i.name.clone(),
                     })
                     .collect();
-                pack::pack(&temp, &sources, cancelled).map(|p| p.is_some())
+                pack::pack_as(&temp, &sources, o.output == Output::ZipZstd, cancelled).map(|p| p.is_some())
             }
             Output::SevenZ => write_sevenz(&temp, &g.items, cancelled),
             Output::Folders => g
@@ -1328,7 +1331,7 @@ pub fn run(
                 }
                 match o.output {
                     _ if g.disk => created.push(g.target.clone()),
-                    Output::Zip | Output::SevenZ => created.push(g.target.clone()),
+                    Output::Zip | Output::ZipZstd | Output::SevenZ => created.push(g.target.clone()),
                     Output::Folders => {
                         for i in &g.items {
                             created.push(g.target.join(&i.name));

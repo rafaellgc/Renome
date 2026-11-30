@@ -576,7 +576,7 @@ fn rom() -> Command {
                     Arg::new("format")
                         .long("format")
                         .help(t("argRomRebuildFormat", &[]))
-                        .value_parser(["zip", "7z", "folders"])
+                        .value_parser(["zip", "zip-zstd", "7z", "folders"])
                         .default_value("zip"),
                 )
                 .arg(

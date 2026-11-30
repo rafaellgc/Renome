@@ -1,6 +1,6 @@
 # Plano do módulo de ROMs e discos
 
-Estado (2026-11-30): **fases 1 a 5 feitas** na parte que é segura e cabe
+Estado (2026-11-30): **fases 1 a 5 feitas, mais o que sobrou delas (§18)** na parte que é segura e cabe
 no desenho (o que ficou de fora de cada fase está nas §14 a §17). Fase 1
 na §13, janela e `renome-cli rom scan|rename|fixdat|mkdat|diff|rebuild|
 verify`; especificação em `SPEC.md` §2.7 e §8.5. Nada aqui está prometido
@@ -698,3 +698,47 @@ novos, modo "suave" de CPU/disco, arquivo de configuração do CLI, limite de
 espaço e limpeza assistida das pastas de substituídos e de quarentena
 (são pastas comuns, que o usuário vê e apaga), e botão na janela para a
 verificação (só linha de comando).
+
+## 18. O que tinha ficado de fora, feito depois (2026-11-30)
+
+A pedido do usuário ("faça tudo menos o torrentzip"), foi feito o que as
+§14 a §17 tinham deixado de fora, exceto o zip bit a bit das ferramentas de
+cena:
+
+- **7z** na saída da reconstrução: um arquivo por jogo, LZMA2 **não
+  sólido** (um bloco por arquivo, para tirar um sem abrir os outros), com
+  `sevenz-rust2` (a mesma crate que já lia 7z; só ligou o recurso
+  `compress`). O que a §16 dizia ("nenhuma crate madura que escreva 7z")
+  estava errado: a crate escreve. Lido de volta e conferido (nome,
+  tamanho, CRC) antes de entrar no lugar.
+- **zip com zstd**: o mesmo escritor de zip, método 93, nível 15; o recurso
+  `zstd` da crate `zip` compila C (como o `turbojpeg` já faz).
+- **CHD na reconstrução**: só copiar o `.chd` achado pelo SHA-1 do
+  cabeçalho (nunca criar). Ao lado do zip/7z numa pasta com o nome do
+  jogo, ou dentro da pasta do jogo na saída em pasta. Conferência por
+  tamanho e pelo SHA-1 do cabeçalho da cópia; "já no lugar" também, sem ler
+  o arquivo inteiro.
+- **Tirar o cabeçalho**: o arquivo achado pelos hashes sem cabeçalho é
+  gravado sem ele, a partir de uma cópia em área de preparo; o original
+  nunca é tocado.
+- **Tabela de cabeçalhos editável**: regras `sig HEX TAMANHO` e
+  `size MÓDULO RESTO TAMANHO` na regra e em `--header-rule`; o cache
+  guarda a impressão digital das regras, e o que foi lido com outras é lido
+  de novo. (Primeira versão com estado global dava corrida entre testes e
+  entre operações: virou valor passado em `Reading`.)
+- **Dispositivos de arcade e cadeia de BIOS** no arranjo autônomo; a
+  listagem `<mame>` é lida como DAT.
+- **Modo suave** (`gentle`): um arquivo por vez e prioridade baixa da
+  thread (`setpriority`; no Windows só a thread única).
+- **Botão Verificar integridade** na janela.
+- **Limpar a quarentena**: `rom empty-quarantine` (para a Lixeira;
+  `--older-than`, `--dry-run`); o desfazer da reconstrução não devolve o
+  que foi limpo.
+- **Lote de perfis e arquivo de configuração do CLI**: `rom batch
+  ARQUIVO.json`, uma lista de perfis `{action, name, opções…, paths}` que
+  roda cada um como o comando `rom` equivalente (`--only`,
+  `--stop-on-error`). Um perfil faz o papel do arquivo de configuração.
+
+**Continua fora, de propósito**: o zip bit a bit das ferramentas de cena
+(exige reproduzir a saída exata de uma versão do zlib), criar ou converter
+CHD, recompactar zips no lugar, folhas de faixas, limite de espaço.

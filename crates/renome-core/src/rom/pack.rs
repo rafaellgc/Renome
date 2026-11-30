@@ -78,6 +78,17 @@ pub fn pack(
     sources: &[Source],
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Packed>, String> {
+    pack_as(zip, sources, false, cancelled)
+}
+
+/// [`pack`], with the files compressed with Zstandard when `zstd` (a
+/// smaller and faster zip that fewer programs read).
+pub fn pack_as(
+    zip: &Path,
+    sources: &[Source],
+    zstd: bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Packed>, String> {
     if sources.is_empty() {
         return Err("romPackNothing".into());
     }
@@ -92,7 +103,7 @@ pub fn pack(
             .then(a.name.cmp(&b.name))
     });
     let part = part_of(zip);
-    let result = write(&part, &sorted, cancelled);
+    let result = write(&part, &sorted, zstd, cancelled);
     let members = match result {
         Ok(Some(m)) => m,
         Ok(None) => {
@@ -130,6 +141,7 @@ fn fixed_date() -> zip::DateTime {
 fn write(
     part: &Path,
     sorted: &[&Source],
+    zstd: bool,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Vec<Member>>, String> {
     let file = File::create(part).map_err(|e| e.to_string())?;
@@ -140,8 +152,12 @@ fn write(
         let mut f = File::open(&s.path).map_err(|e| e.to_string())?;
         let meta = f.metadata().map_err(|e| e.to_string())?;
         let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .compression_level(Some(9))
+            .compression_method(if zstd {
+                zip::CompressionMethod::Zstd
+            } else {
+                zip::CompressionMethod::Deflated
+            })
+            .compression_level(Some(if zstd { 15 } else { 9 }))
             .last_modified_time(fixed_date())
             .unix_permissions(0o644)
             .large_file(meta.len() >= u64::from(u32::MAX));

@@ -2590,9 +2590,38 @@ are preferred to archived ones.
   (and MD5 in version 3) is the file's hash; the content is not read. A
   version this reader does not know makes the file unreadable. A disk
   item's name takes `.chd` when it has none.
-- Done later: rebuild writes **7z** (`Output::SevenZ`, non-solid LZMA2, read back and checked against size+CRC before it goes in place).
-- Not done: writing zstd or converting zips to it, recompressing in place,
-  cleaning zips, track sheets of multi-track images, writing CHD.
+- Later additions to the rebuild (`rom::rebuild`):
+  - **Outputs**: `Output::{Zip, ZipZstd, SevenZ, Folders}`. 7z is non-solid
+    LZMA2 (one block per file, `sevenz-rust2` with its `compress`
+    feature), read back and checked against size+CRC before it goes in
+    place (`romRebuildVerify`); `ZipZstd` is the zip writer with method
+    93 (zip crate's `zstd` feature), level 15, read back like a zip.
+  - **Disk images (CHD)**: a source found by the SHA-1 of its header is
+    copied as it is (`GamePlan.disk`, `copy_disk`): beside the archive in
+    a folder named for the game, or inside the game's folder for the
+    `Folders` output. Checked by size and by the header's SHA-1 in the
+    copy; already in place is told by the same, never by hashing the
+    whole file. `Totals.disks` now counts the disks no file was found for.
+  - **Headers**: `Origin.skip` bytes; a loose file found through its
+    headerless hashes is staged as a copy of what follows the header
+    before it is written. `headers::Rules` (`sig HEX LEN`,
+    `size MODULUS REMAINDER LEN`) is the person's table, carried by
+    `Reading.rules` and `Options.header_rules`; the kept hashes carry its
+    fingerprint (`SavedContainer.rules`), so other rules read again.
+  - **Standalone**: the BIOS chain (`romof` of a BIOS) and the
+    `device_ref` machines, transitively, each once; `Entry.devices`.
+    The `<mame>` listing root is read as a DAT.
+  - `Options.gentle` / `Reading.gentle`: one reader at a time, lowered
+    thread priority (`setpriority`; no effect on Windows besides the
+    single thread).
+- CLI: `rom empty-quarantine DIR [--older-than DAYS] [--dry-run]`
+  (`rom::quarantine`, to the Trash); `rom batch FILE.json [--only NAME]
+  [--stop-on-error]` (a list of profiles `{action, name, <long option
+  names>, paths}`; each runs as the same `rom` command would);
+  `--header-rule`, `--gentle`, `--format zip-zstd|7z`. The window has the
+  Verify integrity button (`rom_verify`).
+- Not done: converting existing zips in place, torrent-style (bit-exact)
+  zips, cleaning zips, track sheets of multi-track images, creating CHD.
 
 
 #### Phase 5 (integrity)

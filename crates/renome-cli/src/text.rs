@@ -1871,9 +1871,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "argRomRebuildFormat",
         [
-            "Um zip (zip), um 7z (7z) ou uma pasta (folders) por jogo",
-            "A zip (zip), a 7z (7z) or a folder (folders) per game",
-            "Un zip (zip), un 7z (7z) o una carpeta (folders) por juego",
+            "Um zip (zip), um zip com Zstandard (zip-zstd), um 7z (7z) ou uma pasta (folders) por jogo",
+            "A zip (zip), a Zstandard zip (zip-zstd), a 7z (7z) or a folder (folders) per game",
+            "Un zip (zip), un zip con Zstandard (zip-zstd), un 7z (7z) o una carpeta (folders) por juego",
         ],
     ),
     (
