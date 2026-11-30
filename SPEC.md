@@ -2686,6 +2686,16 @@ are preferred to archived ones.
   true. The MAME DATs of the *merged*, *split* and *non-merged* forms
   carry no `cloneof`/`romof`, so `single` finds no families in them (each
   machine is its own); No-Intro parent-clone DATs do.
+- **Patches** (`rom::patch`, `renome_services::patch`, window "Patches…",
+  `rom patch ROMS --patch FILES [--out-dir DIR]`): IPS, IPS32, UPS and
+  BPS, told by their first bytes. A new file `Name (patch).ext` is written
+  (temp file, then rename; never over an existing one, `patchExists`);
+  the original is not touched; one History entry. UPS/BPS: the patch's
+  own CRC, the source's CRC (`patchSource`) and the result's CRC
+  (`patchResult`) are checked, and such a patch is only used on the ROMs
+  whose CRC it names (`patchNoRom` when none); IPS is applied to every
+  ROM given. Whole file in memory, up to 1 GiB (`patchTooBig`). Not done:
+  PPF, xdelta/VCDIFF, patches for files inside archives.
 - **Links** (`rebuild::Link`, `Options.link`, `rebuild --link hard|soft`,
   the window's "Files in the sets"): only with `Output::Folders` and no
   quarantine (`romLinkFolders`, `romLinkQuarantine`). Loose whole files and

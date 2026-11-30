@@ -658,6 +658,22 @@ fn rom() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("patch")
+                .about(t("cmdRomPatch", &[]))
+                .arg(paths())
+                .arg(
+                    Arg::new("patch")
+                        .long("patch")
+                        .help(t("argRomPatch", &[]))
+                        .value_name("FILE")
+                        .required(true)
+                        .action(ArgAction::Append)
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::AnyPath),
+                )
+                .arg(chd_out(false)),
+        )
+        .subcommand(
             Command::new("playlist")
                 .about(t("cmdRomPlaylist", &[]))
                 .arg(paths()),

@@ -37,6 +37,7 @@
   import RomConvert from "$lib/RomConvert.svelte";
   import RomChd from "$lib/RomChd.svelte";
   import RomPlaylist from "$lib/RomPlaylist.svelte";
+  import RomPatch from "$lib/RomPatch.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -1326,6 +1327,7 @@
                   },
                   onchd: () => (roms.chdOpen = true),
                   onplaylist: () => (roms.playlistOpen = true),
+                  onpatch: () => (roms.patchOpen = true),
                   oninside: () => {
                     roms.insideMode = true;
                     roms.convertOpen = true;
@@ -1735,6 +1737,9 @@
   <RomReport {roms} onclose={() => (roms.reportOpen = false)} />
 {/if}
 
+{#if roms.patchOpen}
+  <RomPatch {roms} onclose={() => (roms.patchOpen = false)} />
+{/if}
 {#if roms.playlistOpen}
   <RomPlaylist {roms} onclose={() => (roms.playlistOpen = false)} />
 {/if}

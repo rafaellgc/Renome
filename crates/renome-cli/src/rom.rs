@@ -24,6 +24,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("convert", m)) => convert(m),
         Some(("chd", m)) => chd(m),
         Some(("playlist", m)) => playlist(m),
+        Some(("patch", m)) => patch(m),
         Some(("rename-inside", m)) => rename_inside(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
@@ -781,6 +782,45 @@ fn batch(m: &ArgMatches) -> Result<Exit, String> {
     }
     out::note(&t("romBatchDone", &[("n", &ran)]));
     Ok(worst)
+}
+
+/// `rom patch --patch FILES ROMS`: patched copies of ROMs (IPS, UPS, BPS)
+/// beside the originals, which are never touched (the work is
+/// `renome_services::patch`).
+fn patch(m: &ArgMatches) -> Result<Exit, String> {
+    let roms: Vec<PathBuf> = m
+        .get_many::<PathBuf>("paths")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    let patches: Vec<PathBuf> = m
+        .get_many::<PathBuf>("patch")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    let patches = renome_services::patch::patches_in(&patches);
+    let out_dir = m.get_one::<PathBuf>("out-dir").cloned();
+    let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
+    let history = renome_core::History::new(renome_services::history_dir());
+    let done = renome_services::patch::run(&roms, &patches, out_dir.as_deref(), &history);
+    if out::json() {
+        println!(
+            "{}",
+            serde_json::to_string(&done).map_err(|e| e.to_string())?
+        );
+    } else {
+        for i in &done.items {
+            if i.ok {
+                println!("{}: {}", out::path(&i.path), t("patchMade", &[]));
+            } else {
+                let (key, detail) = i.text.split_once(": ").unwrap_or((&i.text, ""));
+                out::error(&format!("{}: {} {detail}", out::path(&i.path), t(key, &[])));
+            }
+        }
+    }
+    Ok(if done.items.iter().any(|i| !i.ok) {
+        Exit::Failed
+    } else {
+        Exit::Done
+    })
 }
 
 /// `rom playlist PATHS`: `.m3u` playlists for games with several discs

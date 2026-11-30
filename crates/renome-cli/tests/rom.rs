@@ -1020,3 +1020,37 @@ fn chd_makes_checks_and_takes_apart_an_image_and_the_undo_removes_it() {
     let (code, _, err) = p.run(&["undo", "last"]);
     assert_eq!(code, 0, "{err}");
 }
+
+#[test]
+fn patch_makes_a_new_copy_and_the_undo_removes_it() {
+    let p = Place::new("patch");
+    let dir = p.root.join("roms");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("g.bin"), [0u8; 16]).unwrap();
+    let mut ips = b"PATCH".to_vec();
+    ips.extend_from_slice(&[0, 0, 2, 0, 2, 7, 7]);
+    ips.extend_from_slice(b"EOF");
+    std::fs::write(p.root.join("fix.ips"), ips).unwrap();
+    let (code, o, err) = p.run(&[
+        "rom",
+        "patch",
+        dir.to_str().unwrap(),
+        "--patch",
+        p.root.join("fix.ips").to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{err}\n{o}");
+    let made = dir.join("g (fix).bin");
+    assert_eq!(&std::fs::read(&made).unwrap()[..5], &[0, 0, 7, 7, 0]);
+    assert_eq!(std::fs::read(dir.join("g.bin")).unwrap(), [0u8; 16]);
+    // Again: the copy is there, nothing is overwritten, and it is told.
+    let (code, _, _) = p.run(&[
+        "rom",
+        "patch",
+        dir.join("g.bin").to_str().unwrap(),
+        "--patch",
+        p.root.join("fix.ips").to_str().unwrap(),
+    ]);
+    assert_ne!(code, 0);
+    assert_eq!(&std::fs::read(&made).unwrap()[..5], &[0, 0, 7, 7, 0]);
+}

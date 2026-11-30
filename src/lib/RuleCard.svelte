@@ -108,6 +108,7 @@
       oninside: () => void;
       onchd: () => void;
       onplaylist: () => void;
+      onpatch: () => void;
       insideCount: number;
       toolMessage: string;
       toolFailed: boolean;
@@ -678,6 +679,7 @@
             <button disabled={!!rom.progress} onclick={rom.onconvert}>{t("romConvert")}</button>
             <button disabled={!!rom.progress} onclick={rom.onchd}>{t("romChd")}</button>
             <button disabled={!!rom.progress} onclick={rom.onplaylist}>{t("romPlaylist")}</button>
+            <button disabled={!!rom.progress} onclick={rom.onpatch}>{t("romPatch")}</button>
             <button disabled={!!rom.progress || !rom.insideCount} onclick={rom.oninside}>{t("romInside", { n: rom.insideCount })}</button>
           </div>
           {#if rom.toolMessage}<p class="hint" class:err={rom.toolFailed} role="status">{rom.toolMessage}</p>{/if}

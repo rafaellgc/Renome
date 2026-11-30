@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
-import type { RomChdOutcome, RomPlaylistOutcome, RomCheck, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
+import type { RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomCheck, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
 
@@ -126,6 +126,7 @@ export const api = {
     invoke<RomPlanView | null>("rom_inside_plan", { fixes, originals }),
   romConvertPlan: (dir: string, output: string, originals: string | null) =>
     invoke<RomPlanView | null>("rom_convert_plan", { dir, output, originals }),
+  romPatch: (roms: string[], patches: string[], outDir: string | null) => invoke<RomPatchOutcome>("rom_patch", { roms, patches, outDir }),
   romPlaylist: (inputs: string[]) => invoke<RomPlaylistOutcome>("rom_playlist", { inputs }),
   romChd: (action: string, inputs: string[], outDir: string | null, codecs: string | null, kind: string | null) =>
     invoke<RomChdOutcome>("rom_chd", { action, inputs, outDir, codecs, kind }),

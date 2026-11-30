@@ -25,6 +25,7 @@ pub mod metron;
 pub mod musicbrainz;
 pub mod openlibrary;
 pub mod options;
+pub mod patch;
 pub mod playlist;
 pub mod secrets;
 pub mod subtitles;

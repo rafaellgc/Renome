@@ -455,6 +455,29 @@ pub(crate) async fn rom_chd(
     .await?
 }
 
+/// Patched copies of the ROMs picked, one for each patch that is for it
+/// (`renome_services::patch`); one History entry.
+#[tauri::command]
+pub(crate) async fn rom_patch(
+    app: AppHandle,
+    roms: Vec<PathBuf>,
+    patches: Vec<PathBuf>,
+    out_dir: Option<PathBuf>,
+) -> Result<renome_services::patch::Outcome, String> {
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let _lock = renome_services::RenameLock::take(|| ()).ok();
+        let patches = renome_services::patch::patches_in(&patches);
+        Ok(renome_services::patch::run(
+            &roms,
+            &patches,
+            out_dir.as_deref(),
+            &state.history,
+        ))
+    })
+    .await?
+}
+
 /// `.m3u` playlists for the games with several discs in the folders and
 /// files picked (`renome_services::playlist`); one History entry.
 #[tauri::command]

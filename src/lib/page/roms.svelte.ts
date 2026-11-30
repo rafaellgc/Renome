@@ -9,7 +9,7 @@ import { api } from "$lib/api";
 import { notify } from "$lib/dialogs.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomChdOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
+import type { RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
 
 /** Games (or files) one page of the report holds, and the most one list shows at once. */
@@ -42,6 +42,9 @@ export class Roms {
   chdOpen = $state(false);
   chdOutcome = $state<RomChdOutcome | null>(null);
   chdError = $state("");
+  patchOpen = $state(false);
+  patchOutcome = $state<RomPatchOutcome | null>(null);
+  patchError = $state("");
   playlistOpen = $state(false);
   playlistOutcome = $state<RomPlaylistOutcome | null>(null);
   playlistError = $state("");
@@ -260,6 +263,18 @@ export class Roms {
     } finally {
       off();
       this.progress = null;
+    }
+  }
+
+  /** Makes patched copies of the ROMs picked with the patches picked. */
+  async runPatch(roms: string[], patches: string[], outDir: string | null) {
+    if (this.progress || !roms.length || !patches.length) return;
+    this.patchOutcome = null;
+    this.patchError = "";
+    try {
+      this.patchOutcome = await api.romPatch(roms, patches, outDir);
+    } catch (e) {
+      this.patchError = tError(e);
     }
   }
 

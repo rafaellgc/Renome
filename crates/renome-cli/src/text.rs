@@ -1858,6 +1858,110 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cmdRomPatch",
+        [
+            "Aplica patches (IPS, IPS32, UPS, BPS) a ROMs e imagens, gerando cópias novas ao lado (ou em --out-dir); o original nunca é tocado e nada é sobrescrito",
+            "Applies patches (IPS, IPS32, UPS, BPS) to ROMs and images, making new copies beside them (or in --out-dir); the original is never touched and nothing is overwritten",
+            "Aplica parches (IPS, IPS32, UPS, BPS) a ROMs e imágenes, creando copias nuevas al lado (o en --out-dir); el original nunca se toca y nada se sobrescribe",
+        ],
+    ),
+    (
+        "argRomPatch",
+        [
+            "Arquivo de patch, ou pasta com patches; pode repetir. UPS e BPS só valem para as ROMs a que dizem se destinar (pela soma de verificação)",
+            "Patch file, or folder with patches; may repeat. A UPS or BPS patch is only used on the ROMs it says it is for (by checksum)",
+            "Archivo de parche, o carpeta con parches; puede repetirse. Un parche UPS o BPS solo se usa en las ROMs a las que dice ir destinado (por suma de verificación)",
+        ],
+    ),
+    (
+        "patchMade",
+        [
+            "cópia com o patch criada",
+            "patched copy made",
+            "copia con el parche creada",
+        ],
+    ),
+    (
+        "patchUnknown",
+        [
+            "formato de patch desconhecido (leio IPS, IPS32, UPS e BPS)",
+            "unknown patch format (I read IPS, IPS32, UPS and BPS)",
+            "formato de parche desconocido (leo IPS, IPS32, UPS y BPS)",
+        ],
+    ),
+    (
+        "patchBroken",
+        [
+            "patch cortado ou inconsistente",
+            "patch is cut or inconsistent",
+            "parche cortado o inconsistente",
+        ],
+    ),
+    (
+        "patchSource",
+        [
+            "o patch é para outro arquivo",
+            "the patch is for another file",
+            "el parche es para otro archivo",
+        ],
+    ),
+    (
+        "patchChecksum",
+        [
+            "o patch está danificado (soma de verificação)",
+            "the patch is damaged (checksum)",
+            "el parche está dañado (suma de verificación)",
+        ],
+    ),
+    (
+        "patchResult",
+        [
+            "o resultado não é o que o patch diz: nada foi gravado",
+            "the result is not what the patch says: nothing was written",
+            "el resultado no es lo que dice el parche: no se grabó nada",
+        ],
+    ),
+    (
+        "patchNoRom",
+        [
+            "nenhuma das ROMs é a que este patch espera",
+            "none of the ROMs is the one this patch expects",
+            "ninguna de las ROMs es la que este parche espera",
+        ],
+    ),
+    (
+        "patchExists",
+        [
+            "já existe um arquivo com esse nome: mantido",
+            "a file with that name is already there: kept",
+            "ya existe un archivo con ese nombre: se mantiene",
+        ],
+    ),
+    (
+        "patchTooBig",
+        [
+            "arquivo grande demais para aplicar na memória",
+            "file too big to apply in memory",
+            "archivo demasiado grande para aplicar en memoria",
+        ],
+    ),
+    (
+        "patchRead",
+        [
+            "não consegui ler o arquivo",
+            "could not read the file",
+            "no pude leer el archivo",
+        ],
+    ),
+    (
+        "patchWrite",
+        [
+            "não consegui gravar o arquivo",
+            "could not write the file",
+            "no pude grabar el archivo",
+        ],
+    ),
+    (
         "cmdRomChd",
         [
             "Imagens de disco CHD: criar, conferir, desmontar e recomprimir (com o chdman que o programa traz)",
