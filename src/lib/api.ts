@@ -122,6 +122,8 @@ export const api = {
   romMakeDat: (folder: string, output: string, options: Record<string, unknown>) =>
     invoke<[number, number] | null>("rom_make_dat", { folder, output, options }),
   /** What changed from one DAT to another, as text (the words in `labels`). */
+  romConvertPlan: (dir: string, output: string, originals: string | null) =>
+    invoke<RomPlanView | null>("rom_convert_plan", { dir, output, originals }),
   romVerify: (paths: string[]) => invoke<RomCheck | null>("rom_verify", { paths }),
   romDiff: (old: string, next: string, labels: Record<string, string>) => invoke<string>("rom_diff", { old, new: next, labels }),
   /** What a rebuild would make from these files (`rom-progress` as it reads); null when stopped. */

@@ -1189,3 +1189,76 @@ fn rebuild_makes_the_track_sheet_of_the_dat_from_the_persons_own() {
         .unwrap()
         .contains("t1.bin"));
 }
+
+#[test]
+fn convert_changes_the_archives_in_place_and_the_undo_gives_them_back() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::convert;
+    use renome_core::rom::rebuild::{self, Output};
+    let d = tempfile::tempdir().unwrap();
+    let col = d.path().join("col");
+    std::fs::create_dir_all(col.join("sub")).unwrap();
+    let a = vec![3u8; 5000];
+    let b = bytes(9, 700);
+    let make_zip = |p: &std::path::Path| {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(p).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("one.rom", o).unwrap();
+        std::io::Write::write_all(&mut z, &a).unwrap();
+        z.start_file("dir/two.rom", o).unwrap();
+        std::io::Write::write_all(&mut z, &b).unwrap();
+        z.finish().unwrap();
+    };
+    make_zip(&col.join("A.zip"));
+    make_zip(&col.join("sub/B.zip"));
+    let history = History::new(d.path().join("hist"));
+    let read7 = |p: &std::path::Path| {
+        let mut r =
+            sevenz_rust2::ArchiveReader::open(p, sevenz_rust2::Password::empty()).unwrap();
+        let mut got = std::collections::BTreeMap::new();
+        r.for_each_entries(|e, data| {
+            let mut v = Vec::new();
+            std::io::Read::read_to_end(data, &mut v)?;
+            got.insert(e.name().to_string(), v);
+            Ok(true)
+        })
+        .unwrap();
+        got
+    };
+    // To 7z: the extension changes, the zips go to the originals folder.
+    let o = convert::options(&col, Output::SevenZ, None);
+    let plan = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
+    assert_eq!(plan.games.len(), 2, "{:?}", plan.totals);
+    let r = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let got = read7(&col.join("sub/B.7z"));
+    assert_eq!(got["one.rom"], a);
+    assert_eq!(got["dir/two.rom"], b);
+    assert!(!col.join("A.zip").exists());
+    // Again: nothing to do.
+    let again = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
+    assert!(again.games.is_empty());
+    history.undo(r.history_id.as_deref().unwrap()).unwrap();
+    assert!(col.join("A.zip").exists() && col.join("sub/B.zip").exists());
+    assert!(!col.join("A.7z").exists());
+    // To Zstandard zips, in the same place: the old ones are kept aside.
+    let o = convert::options(&col, Output::ZipZstd, None);
+    let plan = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
+    assert_eq!(plan.totals.replaced, 2);
+    let r = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let mut z = zip::ZipArchive::new(std::fs::File::open(col.join("A.zip")).unwrap()).unwrap();
+    assert_eq!(
+        z.by_name("one.rom").unwrap().compression(),
+        zip::CompressionMethod::Zstd
+    );
+    assert!(col.join("_replaced/A.zip").exists());
+    let again = convert::plan(&col, &o, &mut |_, _| {}, &|| false).unwrap().unwrap();
+    assert!(again.games.is_empty() && again.totals.same == 2, "{:?}", again.totals);
+    history.undo(r.history_id.as_deref().unwrap()).unwrap();
+    let mut z = zip::ZipArchive::new(std::fs::File::open(col.join("A.zip")).unwrap()).unwrap();
+    assert_eq!(
+        z.by_name("one.rom").unwrap().compression(),
+        zip::CompressionMethod::Deflated
+    );
+}

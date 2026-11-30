@@ -15,6 +15,13 @@ changed in the code between releases and is kept for the unreleased work.
   at a time, low priority), the **Verify integrity** button in the window,
   `rom empty-quarantine` (to the Trash) and `rom batch` (profiles in a
   JSON file). Torrent-style (bit-exact) zips are not made.
+- ROMs: **Convert collection** (window and `rom convert DIR --format
+  zip|zip-zstd|7z|folders`) changes the format of the zip/7z/RAR files of
+  a folder in place, without a DAT: each new archive is written beside,
+  read back and checked, the old one goes to a folder (one History entry,
+  undone as a whole). A rebuild now also makes a disc's **track sheet**
+  (`.cue`/`.gdi`) with the DAT's track names from the person's own, kept
+  only when it is exactly the file the DAT lists.
 - ROMs, phase 5 (the part that stands alone): `renome-cli rom verify
   PATHS…` checks a collection for **silent damage**: files whose content
   changed with no change of size or date since their hashes were kept.

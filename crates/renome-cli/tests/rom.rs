@@ -880,3 +880,35 @@ fn batch_runs_the_profiles_in_order_and_only_the_named_ones() {
     assert_ne!(code, 0);
     assert!(err.contains("action"), "{err}");
 }
+
+#[test]
+fn convert_turns_zips_into_7z_in_place_and_the_undo_gives_them_back() {
+    let p = Place::new("convert");
+    let col = p.root.join("col");
+    std::fs::create_dir_all(&col).unwrap();
+    {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(col.join("G.zip")).unwrap());
+        z.start_file("a.rom", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut z, &bytes(1, 900)).unwrap();
+        z.finish().unwrap();
+    }
+    let (code, out, err) = p.run(&["rom", "convert", col.to_str().unwrap(), "--format", "7z"]);
+    assert_ne!(code, 0, "{out}");
+    assert!(err.contains("yes"), "{err}");
+    assert!(col.join("G.zip").exists());
+    let (code, out, err) = p.run(&[
+        "rom",
+        "convert",
+        col.to_str().unwrap(),
+        "--format",
+        "7z",
+        "--yes",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{err}\n{out}");
+    assert_eq!(json(&out)["made"], 1, "{out}");
+    assert!(col.join("G.7z").exists() && !col.join("G.zip").exists());
+    let (code, _, err) = p.run(&["undo", "last"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(col.join("G.zip").exists() && !col.join("G.7z").exists());
+}

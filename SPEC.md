@@ -2620,8 +2620,21 @@ are preferred to archived ones.
   names>, paths}`; each runs as the same `rom` command would);
   `--header-rule`, `--gentle`, `--format zip-zstd|7z`. The window has the
   Verify integrity button (`rom_verify`).
-- Not done: converting existing zips in place, torrent-style (bit-exact)
-  zips, cleaning zips, track sheets of multi-track images, creating CHD.
+  - **Track sheets** (`rom::sheets`): a `.cue`/`.gdi` the DAT lists and
+    no source matches is made from a loose sheet of the person's by
+    replacing its track names (`FILE "x"` / the fifth column of a GDI)
+    with the DAT's; kept only when size and codes equal the DAT item's
+    (`Origin.text`, staged like a header-less copy). The scan alone does
+    not rewrite sheets.
+  - **Convert** (`rom::convert`): a `rebuild::Plan` built from the
+    archives of a folder (items `Origin{path, inner}`, same names); the
+    run is `rebuild::run` as it is (staging, write beside, read back,
+    originals moved by `History::apply_with`). Same-place conversions
+    are `Action::Replace`; a changed extension moves the old file
+    through the quarantine slot of the options. CLI `rom convert`, window
+    dialog `RomConvert.svelte` (`rom_convert_plan`, then
+    `rom_rebuild_run`).
+- Not done: torrent-style (bit-exact) zips, cleaning zips, creating CHD.
 
 
 #### Phase 5 (integrity)

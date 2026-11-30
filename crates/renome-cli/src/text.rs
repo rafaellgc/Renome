@@ -1690,6 +1690,94 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cmdRomConvert",
+        [
+            "Converte os arquivos zip, 7z e RAR de uma pasta para outro formato, no lugar (os antigos vão para uma pasta, nunca para a Lixeira; entra no Histórico)",
+            "Converts the zip, 7z and RAR files of a folder to another format, in place (the old ones go to a folder, never the Trash; it goes into the History)",
+            "Convierte los zip, 7z y RAR de una carpeta a otro formato, en su sitio (los antiguos van a una carpeta, nunca a la Papelera; entra en el Historial)",
+        ],
+    ),
+    (
+        "argRomConvertDir",
+        [
+            "A pasta da coleção (inclui as subpastas)",
+            "The collection folder (subfolders included)",
+            "La carpeta de la colección (con subcarpetas)",
+        ],
+    ),
+    (
+        "argRomConvertFormat",
+        [
+            "O formato novo: zip, zip-zstd (zip com Zstandard), 7z ou folders (uma pasta por arquivo)",
+            "The new format: zip, zip-zstd (zip with Zstandard), 7z or folders (a folder per archive)",
+            "El formato nuevo: zip, zip-zstd (zip con Zstandard), 7z o folders (una carpeta por archivo)",
+        ],
+    ),
+    (
+        "argRomConvertOriginals",
+        [
+            "Para onde vão os arquivos antigos (padrão: _replaced dentro da pasta)",
+            "Where the old files go (default: _replaced inside the folder)",
+            "Adónde van los archivos antiguos (por defecto: _replaced dentro de la carpeta)",
+        ],
+    ),
+    (
+        "romConvertPlan",
+        [
+            "{n} arquivo(s) a converter, {same} já no formato, {conflicts} deixado(s) como está(ão)",
+            "{n} file(s) to convert, {same} already in the format, {conflicts} left as they are",
+            "{n} archivo(s) a convertir, {same} ya en el formato, {conflicts} dejado(s) como están",
+        ],
+    ),
+    (
+        "romConvertAsk",
+        [
+            "Converter {n} arquivo(s)?",
+            "Convert {n} file(s)?",
+            "¿Convertir {n} archivo(s)?",
+        ],
+    ),
+    (
+        "romConvertDone",
+        [
+            "{made} convertido(s); {moved} antigo(s) guardado(s) à parte",
+            "{made} converted; {moved} old one(s) kept aside",
+            "{made} convertido(s); {moved} antiguo(s) guardado(s) aparte",
+        ],
+    ),
+    (
+        "romConvertNone",
+        [
+            "Não é uma pasta",
+            "Not a folder",
+            "No es una carpeta",
+        ],
+    ),
+    (
+        "romConvert_name",
+        [
+            "já existe um arquivo com o nome novo",
+            "a file with the new name exists already",
+            "ya existe un archivo con el nombre nuevo",
+        ],
+    ),
+    (
+        "romConvert_unreadable",
+        [
+            "não deu para ler por inteiro",
+            "could not be read whole",
+            "no se pudo leer entero",
+        ],
+    ),
+    (
+        "romConvert_path",
+        [
+            "tem um nome de arquivo dentro que não é um caminho simples",
+            "has a file name inside that is not a plain path",
+            "tiene un nombre de archivo dentro que no es una ruta simple",
+        ],
+    ),
+    (
         "argRomGentle",
         [
             "Poupa o computador: um arquivo por vez, com prioridade baixa (mais lento)",

@@ -405,6 +405,46 @@ pub(crate) async fn rom_rebuild_plan(
     .await?
 }
 
+/// Works out what converting the archives of a folder to another format
+/// would do; the plan is kept for [`rom_rebuild_run`]. `None` when stopped.
+#[tauri::command]
+pub(crate) async fn rom_convert_plan(
+    app: AppHandle,
+    dir: PathBuf,
+    output: rom::rebuild::Output,
+    originals: Option<PathBuf>,
+) -> Result<Option<PlanView>, String> {
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let options = rom::convert::options(&dir, output, originals);
+        let last = std::cell::Cell::new(Instant::now());
+        let mut progress = |done: u64, total: u64| {
+            if last.get().elapsed() > Duration::from_millis(150) || done == total {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        let Some(plan) = rom::convert::plan(&dir, &options, &mut progress, &stop)? else {
+            return Ok(None);
+        };
+        let view = PlanView {
+            totals: plan.totals.clone(),
+            todo: plan.games.len(),
+            games: plan.games.iter().take(PLAN_SHOWN).cloned().collect(),
+            conflicts: plan.conflicts.iter().take(PLAN_SHOWN).cloned().collect(),
+            movable: plan.movable.len(),
+        };
+        *state.rom_plan.locked() = Some((plan, options));
+        Ok(Some(view))
+    })
+    .await?
+}
+
 /// Makes the sets of the last plan (`rom-progress` while files are copied).
 #[tauri::command]
 pub(crate) async fn rom_rebuild_run(app: AppHandle) -> Result<rom::rebuild::Outcome, String> {

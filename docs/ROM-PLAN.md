@@ -742,3 +742,20 @@ cena:
 **Continua fora, de propósito**: o zip bit a bit das ferramentas de cena
 (exige reproduzir a saída exata de uma versão do zlib), criar ou converter
 CHD, recompactar zips no lugar, folhas de faixas, limite de espaço.
+
+## 19. Folhas de faixas e converter coleção (2026-11-30)
+
+A pedido ("ignorar a criação de CHD e fazer os outros"):
+
+- **Folhas de faixas (.cue/.gdi)** na reconstrução (`rom::sheets`): se o
+  DAT lista a folha e nenhuma fonte tem exatamente ela, pega-se uma folha
+  solta da pessoa, trocam-se os nomes das faixas pelos do DAT e o
+  resultado só vale se tiver o tamanho e os códigos do item do DAT. Nunca
+  se inventa conteúdo. O Escanear não reescreve folhas (uma folha da
+  pessoa que não é a do DAT continua desconhecida).
+- **Converter coleção** (`rom::convert`, `rom convert`, janela): o plano é
+  feito a partir dos compactados de uma pasta e a execução é a da
+  reconstrução; "no lugar" = grava ao lado, confere, move o antigo para
+  `_replaced` (ou pasta escolhida), troca. Um item do Histórico.
+
+Continua fora: zip bit a bit (torrentzip), criar/converter CHD.

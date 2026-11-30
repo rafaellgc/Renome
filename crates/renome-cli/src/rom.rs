@@ -21,6 +21,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("verify", m)) => verify(m),
         Some(("empty-quarantine", m)) => empty_quarantine(m),
         Some(("batch", m)) => batch(m),
+        Some(("convert", m)) => convert(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
         _ => Ok(Exit::Usage),
@@ -772,6 +773,110 @@ fn batch(m: &ArgMatches) -> Result<Exit, String> {
     }
     out::note(&t("romBatchDone", &[("n", &ran)]));
     Ok(worst)
+}
+
+/// `rom convert`: the archives of a folder into another format, in place.
+fn convert(m: &ArgMatches) -> Result<Exit, String> {
+    use rom::rebuild::{self, Output};
+    let dir = m.get_one::<PathBuf>("dir").cloned().unwrap_or_default();
+    let output = match m.get_one::<String>("format").map(String::as_str) {
+        Some("zip-zstd") => Output::ZipZstd,
+        Some("7z") => Output::SevenZ,
+        Some("folders") => Output::Folders,
+        _ => Output::Zip,
+    };
+    let o = rom::convert::options(&dir, output, m.get_one::<PathBuf>("originals").cloned());
+    let mut progress = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}   ", t("romScanning", &[("p", &(done * 100 / total))]));
+            if done == total {
+                eprintln!();
+            }
+        }
+    };
+    let Some(plan) = rom::convert::plan(&dir, &o, &mut progress, &crate::stop::requested)
+        .map_err(|e| t(&e, &[]))?
+    else {
+        out::note(&t("romStopped", &[]));
+        return Ok(Exit::Stopped);
+    };
+    let todo = plan.games.len();
+    if !out::json() {
+        for g in &plan.games {
+            let from = match g.items.first().map(|i| &i.from.path) {
+                Some(p) => out::path(p),
+                None => String::new(),
+            };
+            println!("  {from} -> {}", out::path(&g.target));
+        }
+        for c in &plan.conflicts {
+            out::error(&format!("{}: {}", c.game, t(&format!("romConvert_{}", c.why), &[])));
+        }
+        out::note(&t(
+            "romConvertPlan",
+            &[
+                ("n", &todo),
+                ("same", &plan.totals.same),
+                ("conflicts", &plan.totals.conflicts),
+            ],
+        ));
+    }
+    if todo == 0 {
+        if out::json() {
+            println!("{}", json!({ "made": 0, "plan": plan }));
+        }
+        return Ok(Exit::Done);
+    }
+    if !m.get_flag("yes") {
+        if out::json() {
+            println!("{}", json!({ "plan": plan }));
+            return Ok(Exit::Done);
+        }
+        if !std::io::stdin().is_terminal() {
+            return Err(t("needYes", &[]));
+        }
+        if !crate::run::ask(&format!("{} [s/N] ", t("romConvertAsk", &[("n", &todo)]))) {
+            return Ok(Exit::Done);
+        }
+    }
+    let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
+    let history = renome_core::History::new(renome_services::history_dir());
+    let bytes = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}%", done * 100 / total);
+        }
+    };
+    let hooks = renome_core::apply::Hooks {
+        progress: &bytes,
+        stop: &crate::stop::requested,
+    };
+    let done = rebuild::run(&plan, &o, &history, &hooks, &crate::stop::requested);
+    if out::json() {
+        let errors: Vec<_> = done
+            .errors
+            .iter()
+            .map(|(p, e)| json!({ "path": p, "error": e }))
+            .collect();
+        println!(
+            "{}",
+            json!({ "made": done.made, "moved": done.moved, "historyId": done.history_id, "errors": errors })
+        );
+    } else {
+        out::note(&out::green(&t(
+            "romConvertDone",
+            &[("made", &done.made), ("moved", &done.moved)],
+        )));
+        for (p, e) in &done.errors {
+            out::error(&format!("{}: {}", out::path(p), t(e, &[])));
+        }
+    }
+    Ok(if done.stopped {
+        Exit::Stopped
+    } else if done.errors.is_empty() {
+        Exit::Done
+    } else {
+        Exit::Failed
+    })
 }
 
 /// Sends what is in a quarantine folder to the Trash.

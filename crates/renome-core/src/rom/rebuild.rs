@@ -553,7 +553,7 @@ fn read_sources(
 
 /// The relative path of an item inside a set, cleaned; `None` when it is
 /// not a plain relative path (`..`, an absolute path).
-fn inside(name: &str) -> Option<String> {
+pub(super) fn inside(name: &str) -> Option<String> {
     let parts: Vec<String> = name
         .split(['/', '\\'])
         .filter(|p| !p.is_empty() && *p != ".")

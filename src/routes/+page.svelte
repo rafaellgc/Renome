@@ -34,6 +34,7 @@
   import Options from "$lib/Options.svelte";
   import RomReport from "$lib/RomReport.svelte";
   import RomRebuild from "$lib/RomRebuild.svelte";
+  import RomConvert from "$lib/RomConvert.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -1317,6 +1318,7 @@
                   ondiff: () => roms.diff(),
                   onverify: () => roms.verify(),
                   onrebuild: () => (roms.rebuildOpen = true),
+                  onconvert: () => (roms.convertOpen = true),
                   toolMessage: roms.toolMessage,
                   toolFailed: roms.toolFailed,
                   diffText: roms.diffText,
@@ -1720,6 +1722,9 @@
   <RomReport {roms} onclose={() => (roms.reportOpen = false)} />
 {/if}
 
+{#if roms.convertOpen}
+  <RomConvert {roms} onclose={() => (roms.convertOpen = false)} />
+{/if}
 {#if roms.rebuildOpen}
   <RomRebuild {roms} onclose={() => (roms.rebuildOpen = false)} />
 {/if}

@@ -3,6 +3,7 @@
 //! The window and the command line use this and nothing else (SPEC §2.7).
 
 pub mod chd;
+pub mod convert;
 pub mod dat;
 pub mod datmake;
 pub mod dattext;

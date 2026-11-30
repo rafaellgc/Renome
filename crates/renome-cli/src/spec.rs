@@ -616,6 +616,39 @@ fn rom() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("convert")
+                .about(t("cmdRomConvert", &[]))
+                .arg(
+                    Arg::new("dir")
+                        .help(t("argRomConvertDir", &[]))
+                        .required(true)
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .help(t("argRomConvertFormat", &[]))
+                        .value_parser(["zip", "zip-zstd", "7z", "folders"])
+                        .required(true),
+                )
+                .arg(
+                    Arg::new("originals")
+                        .long("originals")
+                        .help(t("argRomConvertOriginals", &[]))
+                        .value_name("DIR")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("yes")
+                        .long("yes")
+                        .short('y')
+                        .help(t("argYes", &[]))
+                        .action(ArgAction::SetTrue),
+                ),
+        )
+        .subcommand(
             Command::new("batch")
                 .about(t("cmdRomBatch", &[]))
                 .arg(

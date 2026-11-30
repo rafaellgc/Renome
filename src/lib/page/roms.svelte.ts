@@ -38,6 +38,7 @@ export class Roms {
 
   /** The rebuild dialog: open, the last plan, what it did. */
   rebuildOpen = $state(false);
+  convertOpen = $state(false);
   plan = $state<RomPlanView | null>(null);
   rebuilt = $state<RomRebuilt | null>(null);
   rebuildError = $state("");
@@ -246,6 +247,24 @@ export class Roms {
     const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
     try {
       this.plan = await api.romRebuildPlan($state.snapshot(step.rule), paths, { ...options });
+    } catch (e) {
+      this.rebuildError = tError(e);
+    } finally {
+      off();
+      this.progress = null;
+    }
+  }
+
+  /** Works out what converting the archives of a folder would do. */
+  async planConvert(dir: string, output: string, originals: string | null) {
+    if (this.progress) return;
+    this.plan = null;
+    this.rebuilt = null;
+    this.rebuildError = "";
+    this.progress = { done: 0, total: 0 };
+    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    try {
+      this.plan = await api.romConvertPlan(dir, output, originals);
     } catch (e) {
       this.rebuildError = tError(e);
     } finally {
