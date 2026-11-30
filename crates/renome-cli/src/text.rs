@@ -1847,9 +1847,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "romRebuildPlan",
         [
-            "{n} conjunto(s) a fazer ({replaced} substituindo o que está lá), {same} já certo(s), {partial} incompleto(s) pulado(s), {absent} sem nenhum arquivo, {disks} imagem(ns) de disco ainda não montada(s), {conflicts} conflito(s)",
-            "{n} set(s) to make ({replaced} replacing what is there), {same} already right, {partial} incomplete skipped, {absent} with no file at all, {disks} disk image(s) not built yet, {conflicts} conflict(s)",
-            "{n} conjunto(s) a hacer ({replaced} reemplazando lo que hay), {same} ya correcto(s), {partial} incompleto(s) omitido(s), {absent} sin ningún archivo, {disks} imagen(es) de disco aún sin montar, {conflicts} conflicto(s)",
+            "{n} conjunto(s) a fazer ({replaced} substituindo o que está lá), {same} já certo(s), {partial} incompleto(s) pulado(s), {absent} sem nenhum arquivo, {disks} imagem(ns) de disco sem arquivo, {conflicts} conflito(s)",
+            "{n} set(s) to make ({replaced} replacing what is there), {same} already right, {partial} incomplete skipped, {absent} with no file at all, {disks} disk image(s) with no file, {conflicts} conflict(s)",
+            "{n} conjunto(s) a hacer ({replaced} reemplazando lo que hay), {same} ya correcto(s), {partial} incompleto(s) omitido(s), {absent} sin ningún archivo, {disks} imagen(es) de disco sin archivo, {conflicts} conflicto(s)",
         ],
     ),
     (

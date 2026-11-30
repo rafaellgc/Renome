@@ -110,6 +110,12 @@ pub struct PlanItem {
     pub size: u64,
     pub crc32: u32,
     pub from: Origin,
+    /// A disk image (CHD): copied as it is, checked by the hash in its
+    /// header; its `crc32` is 0.
+    #[serde(default)]
+    pub disk: bool,
+    #[serde(default)]
+    pub sha1: Option<[u8; 20]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +140,10 @@ pub struct GamePlan {
     pub items: Vec<PlanItem>,
     /// Files of the set nobody gave.
     pub missing: Vec<String>,
+    /// Not a set: one disk image (CHD) put in the folder named for its
+    /// game, beside the game's zip or 7z. `items` has it alone.
+    #[serde(default)]
+    pub disk: bool,
 }
 
 /// A set that cannot be made as asked.
@@ -159,7 +169,7 @@ pub struct Totals {
     pub same: usize,
     pub replaced: usize,
     pub bytes: u64,
-    /// Disk images (CHD) the DAT lists: not rebuilt yet.
+    /// Disk images (CHD) the DATs list that no file was found for.
     pub disks: usize,
     pub conflicts: usize,
 }
@@ -187,7 +197,16 @@ struct SetDef<'a> {
 }
 
 fn wanted(i: &Item) -> bool {
-    i.status != Status::NoDump && i.kind != Kind::Disk
+    i.status != Status::NoDump
+}
+
+/// The name a disk image has as a file.
+fn disk_file(name: &str) -> String {
+    if name.to_lowercase().ends_with(".chd") {
+        name.to_string()
+    } else {
+        format!("{name}.chd")
+    }
 }
 
 fn same_content(a: &Item, b: &Item) -> bool {
@@ -416,7 +435,7 @@ fn read_sources(
         .iter()
         .flat_map(|d| d.entries.iter())
         .flat_map(|e| e.items.iter())
-        .any(|i| i.size.is_none() && wanted(i));
+        .any(|i| i.size.is_none() && i.kind != Kind::Disk && wanted(i));
     let want = |s: u64| any_sizeless || sizes.contains(&s);
     let how = Reading {
         wanted: &want,
@@ -547,7 +566,7 @@ fn write_sevenz(
     }
 }
 
-fn folder_contents(dir: &Path) -> Option<Vec<(String, u64, u32)>> {
+fn folder_contents(dir: &Path, disks: &HashSet<String>) -> Option<Vec<(String, u64, u32)>> {
     let mut v = Vec::new();
     for e in walkdir::WalkDir::new(dir).sort_by_file_name() {
         let e = e.ok()?;
@@ -562,6 +581,11 @@ fn folder_contents(dir: &Path) -> Option<Vec<(String, u64, u32)>> {
             .map(|c| c.as_os_str().to_string_lossy().into_owned())
             .collect::<Vec<_>>()
             .join("/");
+        if disks.contains(&rel) {
+            // A disk image: the size tells (reading it all would take long).
+            v.push((rel, e.metadata().ok()?.len(), 0));
+            continue;
+        }
         let mut f = File::open(e.path()).ok()?;
         let h = super::hash::hash_stream(&mut f, false, &|_| true).ok()??;
         v.push((rel, h.size, h.crc32));
@@ -576,7 +600,14 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
     }
     let have = match (output, target.is_dir()) {
         (Output::Zip, false) => zip_contents(target),
-        (Output::Folders, true) => folder_contents(target),
+        (Output::Folders, true) => folder_contents(
+            target,
+            &items
+                .iter()
+                .filter(|i| i.disk)
+                .map(|i| i.name.clone())
+                .collect(),
+        ),
         (Output::SevenZ, false) => sevenz_contents(target),
         _ => None,
     };
@@ -592,6 +623,37 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
     } else {
         Action::Replace
     }
+}
+
+/// Whether a disk image at `target` is the one the plan gives: the size
+/// and the hash in its header (the whole file is not read).
+fn disk_action(target: &Path, d: &PlanItem) -> Action {
+    if !target.exists() {
+        return Action::Create;
+    }
+    let same = fs::metadata(target).is_ok_and(|m| m.is_file() && m.len() == d.size)
+        && super::chd::read(target)
+            .ok()
+            .is_some_and(|i| Some(i.sha1) == d.sha1);
+    if same { Action::Same } else { Action::Replace }
+}
+
+/// A disk image copied as it is, then checked: the size, and the hash in
+/// the copy's header against the original's.
+fn copy_disk(from: &Path, to: &Path, size: u64, sha1: Option<[u8; 20]>) -> Result<(), String> {
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let n = fs::copy(from, to).map_err(|e| e.to_string())?;
+    let ok = n == size
+        && super::chd::read(to)
+            .ok()
+            .is_some_and(|i| sha1.is_none_or(|x| i.sha1 == x));
+    if !ok {
+        let _ = fs::remove_file(to);
+        return Err("romPackVerify".into());
+    }
+    Ok(())
 }
 
 /// The path with the links in it resolved, also when the end of it does
@@ -642,12 +704,6 @@ pub fn plan(
     let mut taken: HashSet<PathBuf> = HashSet::new();
     let mut used: HashMap<PathBuf, HashSet<Option<String>>> = HashMap::new();
     for dat in dats {
-        plan.totals.disks += dat
-            .entries
-            .iter()
-            .flat_map(|e| e.items.iter())
-            .filter(|i| i.kind == Kind::Disk)
-            .count();
         let folder = if o.by_dat {
             o.dest.join(clean(&dat.name))
         } else {
@@ -658,8 +714,10 @@ pub fn plan(
                 continue;
             }
             let mut items = Vec::new();
+            let mut disks: Vec<PlanItem> = Vec::new();
             let mut missing = Vec::new();
             for si in &set.items {
+                let is_disk = si.item.kind == Kind::Disk;
                 let Some(rel) = inside(&si.name) else {
                     plan.conflicts.push(Conflict {
                         dat: dat.name.clone(),
@@ -670,16 +728,31 @@ pub fn plan(
                     continue;
                 };
                 match sources.find(si.item) {
-                    Some(s) => items.push(PlanItem {
-                        name: rel,
-                        size: s.hashes.size,
-                        crc32: s.hashes.crc32,
-                        from: s.origin.clone(),
-                    }),
-                    None => missing.push(si.name.clone()),
+                    Some(s) => {
+                        let it = PlanItem {
+                            name: if is_disk { disk_file(&rel) } else { rel },
+                            size: s.hashes.size,
+                            crc32: s.hashes.crc32,
+                            from: s.origin.clone(),
+                            disk: is_disk,
+                            sha1: s.hashes.sha1.filter(|_| is_disk),
+                        };
+                        // Beside the game's zip or 7z, a disk is a file of its own.
+                        if is_disk && o.output != Output::Folders {
+                            disks.push(it);
+                        } else {
+                            items.push(it);
+                        }
+                    }
+                    None => {
+                        if is_disk {
+                            plan.totals.disks += 1;
+                        }
+                        missing.push(si.name.clone());
+                    }
                 }
             }
-            if items.is_empty() {
+            if items.is_empty() && disks.is_empty() {
                 plan.totals.absent += 1;
                 continue;
             }
@@ -690,6 +763,41 @@ pub fn plan(
             }
             let file = clean(&set.entry.name);
             if file.is_empty() {
+                continue;
+            }
+            for d in disks {
+                let target = folder.join(&file).join(&d.name);
+                if !taken.insert(PathBuf::from(target.to_string_lossy().to_lowercase())) {
+                    continue;
+                }
+                let action = disk_action(&target, &d);
+                match action {
+                    Action::Same => plan.totals.same += 1,
+                    Action::Replace => plan.totals.replaced += 1,
+                    Action::Create => {}
+                }
+                if action != Action::Same {
+                    plan.totals.files += 1;
+                    plan.totals.bytes += d.size;
+                }
+                used.entry(d.from.path.clone()).or_default().insert(None);
+                plan.games.push(GamePlan {
+                    dat: dat.name.clone(),
+                    name: format!("{}/{}", set.entry.name, d.name),
+                    target,
+                    action,
+                    complete: true,
+                    items: vec![d],
+                    missing: Vec::new(),
+                    disk: true,
+                });
+            }
+            if items.is_empty() {
+                if complete {
+                    plan.totals.complete += 1;
+                } else {
+                    plan.totals.partial += 1;
+                }
                 continue;
             }
             let target = match o.output {
@@ -735,6 +843,7 @@ pub fn plan(
                 complete,
                 items,
                 missing,
+                disk: false,
             });
         }
     }
@@ -964,12 +1073,25 @@ pub fn run(
     // 1. Every set beside its place.
     let mut built: Vec<(usize, PathBuf)> = Vec::new();
     let mut failed: HashSet<usize> = HashSet::new();
+    let mut new_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     for (n, g) in todo.iter().enumerate() {
         if cancelled() {
             out.stopped = true;
             break;
         }
         let temp = new_path(&g.target);
+        if g.disk
+            && let Some(dir) = temp.parent()
+        {
+            // The folders this makes are the run's, so the undo takes them.
+            let mut d = dir.to_path_buf();
+            while !d.exists() && d != o.dest && d.starts_with(&o.dest) {
+                new_dirs.insert(d.clone());
+                if !d.pop() {
+                    break;
+                }
+            }
+        }
         if let Some(dir) = temp.parent()
             && let Err(e) = fs::create_dir_all(dir)
         {
@@ -980,6 +1102,12 @@ pub fn run(
         let _ = fs::remove_file(&temp);
         let _ = fs::remove_dir_all(&temp);
         let r: Result<bool, String> = match o.output {
+            _ if g.disk => g
+                .items
+                .first()
+                .ok_or_else(|| "romRebuildSource".to_string())
+                .and_then(|d| copy_disk(&d.from.path, &temp, d.size, d.sha1))
+                .map(|()| true),
             Output::Zip => {
                 let sources: Vec<Source> = g
                     .items
@@ -995,7 +1123,13 @@ pub fn run(
             Output::Folders => g
                 .items
                 .iter()
-                .try_for_each(|i| copy_checked(&i.from.path, &temp.join(&i.name), i.size, i.crc32))
+                .try_for_each(|i| {
+                    if i.disk {
+                        copy_disk(&i.from.path, &temp.join(&i.name), i.size, i.sha1)
+                    } else {
+                        copy_checked(&i.from.path, &temp.join(&i.name), i.size, i.crc32)
+                    }
+                })
                 .map(|()| true),
         };
         match r {
@@ -1119,6 +1253,7 @@ pub fn run(
                     out.replaced += 1;
                 }
                 match o.output {
+                    _ if g.disk => created.push(g.target.clone()),
                     Output::Zip | Output::SevenZ => created.push(g.target.clone()),
                     Output::Folders => {
                         for i in &g.items {
@@ -1145,6 +1280,10 @@ pub fn run(
             }
         }
     }
+    // New folders last: the undo takes the files first, deepest folder first.
+    let mut dirs: Vec<PathBuf> = new_dirs.into_iter().filter(|d| d.exists()).collect();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    created.extend(dirs);
     if let Some(id) = &id {
         let _ = history.add_created(id, &created);
     }

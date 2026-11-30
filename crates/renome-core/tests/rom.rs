@@ -890,3 +890,83 @@ fn sevenz_output_is_read_back_and_undone() {
     history.undo(r.history_id.as_deref().unwrap()).unwrap();
     assert!(!file.exists());
 }
+
+#[test]
+fn disk_images_are_copied_in_rebuild_beside_the_zip_or_inside_the_folder() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let sha = [0xcdu8; 20];
+    let mut h = vec![0u8; 124];
+    h[..8].copy_from_slice(b"MComprHD");
+    h[8..12].copy_from_slice(&124u32.to_be_bytes());
+    h[12..16].copy_from_slice(&5u32.to_be_bytes());
+    h[84..104].copy_from_slice(&sha);
+    h.extend_from_slice(&[9u8; 3000]);
+    let a = bytes(1, 400);
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("found.chd"), &h).unwrap();
+    std::fs::write(src.join("a.bin"), &a).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<machine name="Mixed"><rom name="a.rom" size="400" crc="{:08x}"/><disk name="side" sha1="{}"/></machine>
+<machine name="OnlyDisk"><disk name="d" sha1="{}"/></machine>
+<machine name="Lost"><disk name="gone" sha1="{}"/></machine></datafile>"#,
+        crc32fast::hash(&a),
+        dat::hex(&sha),
+        dat::hex(&sha),
+        dat::hex(&[1u8; 20])
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    for output in [Output::Zip, Output::Folders] {
+        let out = d.path().join(format!("out-{output:?}"));
+        let history = History::new(d.path().join(format!("hist-{output:?}")));
+        let o = Rb {
+            dest: out.clone(),
+            output,
+            ..Rb::default()
+        };
+        let plan = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(plan.totals.disks, 1, "the lost one: {:?}", plan.totals);
+        let r = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+        assert!(r.errors.is_empty(), "{output:?}: {:?}", r.errors);
+        assert_eq!(
+            std::fs::read(out.join("OnlyDisk/d.chd")).unwrap(),
+            h,
+            "{output:?}"
+        );
+        assert_eq!(std::fs::read(out.join("Mixed/side.chd")).unwrap(), h);
+        match output {
+            Output::Zip => assert!(out.join("Mixed.zip").exists()),
+            _ => assert_eq!(std::fs::read(out.join("Mixed/a.rom")).unwrap(), a),
+        }
+        // Again: nothing left to do.
+        let again = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            again.games.iter().all(|g| g.action == rebuild::Action::Same),
+            "{output:?}"
+        );
+        history.undo(r.history_id.as_deref().unwrap()).unwrap();
+        assert!(!out.join("OnlyDisk").exists(), "{output:?}");
+        assert!(!out.join("Mixed").exists(), "{output:?}");
+    }
+}
