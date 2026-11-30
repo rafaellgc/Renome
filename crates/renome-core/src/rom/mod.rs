@@ -10,6 +10,7 @@ pub mod export;
 pub mod filter;
 pub mod hash;
 pub mod headers;
+pub mod integrity;
 pub mod pack;
 pub mod rebuild;
 pub mod rule;

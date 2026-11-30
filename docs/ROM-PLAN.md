@@ -1,9 +1,10 @@
 # Plano do módulo de ROMs e discos
 
-Estado (2026-11-29): **fase 1 implementada** (módulo `renome_core::rom`, janela
-e `renome-cli rom scan|rename`; especificação em `SPEC.md` §2.7 e §8.5; as
-decisões tomadas estão na §13). As fases 2 a 5 continuam só como plano.
-Nada aqui está prometido para uma versão.
+Estado (2026-11-30): **fases 1 a 5 feitas** na parte que é segura e cabe
+no desenho (o que ficou de fora de cada fase está nas §14 a §17). Fase 1
+na §13, janela e `renome-cli rom scan|rename|fixdat|mkdat|diff|rebuild|
+verify`; especificação em `SPEC.md` §2.7 e §8.5. Nada aqui está prometido
+para uma versão.
 
 Regra de todas as fases, a mesma do restante do projeto: a lógica mora em
 `renome-core` / `renome-services`; a janela e o `renome-cli` só chamam. Nada
@@ -682,3 +683,18 @@ crate `zip` não dá o controle; o zip do Renome é determinístico e só),
 limpeza e verificação funda de zip, recompactar no lugar (a reconstrução
 para uma pasta nova faz o papel, com o Histórico), folhas de faixas, e
 escrever/converter CHD (Q3: fora).
+
+## 17. Fase 5: o que foi feito (2026-11-30)
+
+Feito: a **verificação de integridade** (`rom::integrity`, `rom verify`):
+usa o cache de hashes (que já guarda o último hash conhecido de cada
+arquivo, com tamanho e data) para achar arquivos que mudaram sem mudar de
+tamanho nem de data. Sob pedido (Q8), não automática. Os **perfis** são as
+predefinições de regras que a janela e o CLI já têm (a regra Jogo guarda
+DATs, opções e filtro).
+
+Não feito: lote de perfis em sequência, configuração padrão para perfis
+novos, modo "suave" de CPU/disco, arquivo de configuração do CLI, limite de
+espaço e limpeza assistida das pastas de substituídos e de quarentena
+(são pastas comuns, que o usuário vê e apaga), e botão na janela para a
+verificação (só linha de comando).

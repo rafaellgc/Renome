@@ -6,6 +6,10 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- ROMs, phase 5 (the part that stands alone): `renome-cli rom verify
+  PATHS…` checks a collection for **silent damage**: files whose content
+  changed with no change of size or date since their hashes were kept.
+  The first run records; later runs compare; exit 1 when something changed.
 - ROMs, phase 4 of `docs/ROM-PLAN.md` (the part that is safe to do): files
   that start with a **header** the DATs do not count (NES/Famicom disk,
   Atari 7800, Lynx, 512-byte copier blocks) are identified without it and

@@ -477,6 +477,12 @@ impl HashStore {
         self.len() == 0
     }
 
+    /// What was kept for a file whose size and date are still as they were,
+    /// whatever was wanted when it was kept.
+    pub fn recorded(&self, path: &Path) -> Option<Container> {
+        self.get(path, &|_| false, false)
+    }
+
     fn get(&self, path: &Path, wanted: &dyn Fn(u64) -> bool, strong: bool) -> Option<Container> {
         let stamp = stamp_of(path)?;
         let map = self.map.locked();
@@ -541,7 +547,8 @@ impl HashStore {
         })
     }
 
-    fn put(&self, c: &Container) {
+    /// Keeps what was read of a file (as it is now on disk).
+    pub fn put(&self, c: &Container) {
         let (Some(stamp), Some(key)) = (stamp_of(&c.path), c.path.to_str()) else {
             return;
         };

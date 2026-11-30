@@ -799,3 +799,30 @@ fn rebuild_shows_the_plan_asks_builds_and_the_undo_takes_it_back() {
     assert_ne!(code, 0);
     assert!(err.contains("inside the source"), "{err}");
 }
+
+#[test]
+fn verify_records_then_finds_silent_damage() {
+    let p = Place::new("verify");
+    let files = p.files();
+    let (code, out, err) = p.run(&["rom", "verify", files.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(json(&out)["recorded"], 3, "{out}");
+    let (code, out, _) = p.run(&["rom", "verify", files.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(json(&out)["compared"], 3, "{out}");
+    // Damage that keeps the size and the date.
+    let f = files.join("x.bin");
+    let when = std::fs::metadata(&f).unwrap().modified().unwrap();
+    let mut b = std::fs::read(&f).unwrap();
+    b[10] ^= 0x55;
+    std::fs::write(&f, b).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&f)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+    let (code, out, _) = p.run(&["rom", "verify", files.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(json(&out)["changed"].as_array().unwrap().len(), 1, "{out}");
+}

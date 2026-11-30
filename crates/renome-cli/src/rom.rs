@@ -18,6 +18,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("rename", m)) => rename(m),
         Some(("fixdat", m)) => fixdat(m),
         Some(("rebuild", m)) => rebuild(m),
+        Some(("verify", m)) => verify(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
         _ => Ok(Exit::Usage),
@@ -622,6 +623,64 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
         return Ok(Exit::Stopped);
     }
     Ok(if done.errors.is_empty() {
+        Exit::Done
+    } else {
+        Exit::Failed
+    })
+}
+
+/// `rom verify`: finds files that changed with no change of size or date.
+fn verify(m: &ArgMatches) -> Result<Exit, String> {
+    let roots: Vec<PathBuf> = m
+        .get_many::<PathBuf>("paths")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    let store = renome_services::rom_hashes();
+    let mut progress = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}   ", t("romScanning", &[("p", &(done * 100 / total))]));
+            if done == total {
+                eprintln!();
+            }
+        }
+    };
+    let Some(check) =
+        rom::integrity::verify(&roots, &store, &mut progress, &crate::stop::requested)
+    else {
+        store.save();
+        out::note(&t("romStopped", &[]));
+        return Ok(Exit::Stopped);
+    };
+    store.save();
+    if out::json() {
+        println!(
+            "{}",
+            serde_json::to_string(&check).map_err(|e| e.to_string())?
+        );
+    } else {
+        for c in &check.changed {
+            let inner = c
+                .inner
+                .as_deref()
+                .map(|i| format!(" ({i})"))
+                .unwrap_or_default();
+            println!(
+                "{}{inner}: {}",
+                out::path(&c.path),
+                out::red(&t("romVerifyChanged", &[]))
+            );
+        }
+        out::note(&t(
+            "romVerifySummary",
+            &[
+                ("compared", &check.compared),
+                ("recorded", &check.recorded),
+                ("changed", &check.changed.len()),
+                ("unreadable", &check.unreadable.len()),
+            ],
+        ));
+    }
+    Ok(if check.changed.is_empty() {
         Exit::Done
     } else {
         Exit::Failed

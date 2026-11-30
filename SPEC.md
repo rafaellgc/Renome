@@ -2593,6 +2593,24 @@ are preferred to archived ones.
 - Not done: writing or converting zip with 7z/zstd, recompressing in place,
   cleaning zips, track sheets of multi-track images, writing CHD.
 
+
+#### Phase 5 (integrity)
+
+- **Integrity check** (`rom::integrity::verify`, `rom verify PATHS…
+  [--json]`): every file under the folders is read whole (MD5, SHA-1,
+  CRC-32; archives by their contents) and compared with what the hash
+  cache (2.7) kept for it. A file with nothing kept (or an archive file
+  never read) is recorded; a file whose size and date are those kept but
+  whose content now differs is *changed* (silent damage): it is listed
+  and the old record is kept, so the next run says it again. Exit 1 when
+  something changed, 130 when stopped. One file at a time.
+- Profiles are the rule sets the window saves as presets (the Game rule
+  holds its DATs, options and filter); the command line takes the same
+  rules with `-r`. Not done: a batch of profiles in sequence, a default
+  configuration for new profiles, a "gentle" low-priority mode, the
+  CLI configuration file, and limits and assisted cleaning for the
+  replaced and quarantine folders (they are plain folders to inspect).
+
 ### Identical copies
 
 - After the list changes, files with identical content are looked for in

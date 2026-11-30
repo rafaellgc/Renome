@@ -603,6 +603,11 @@ fn rom() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("verify")
+                .about(t("cmdRomVerify", &[]))
+                .arg(paths()),
+        )
+        .subcommand(
             rom_options(Command::new("fixdat").about(t("cmdRomFixdat", &[]))).arg(
                 Arg::new("output")
                     .short('o')

@@ -1864,6 +1864,30 @@ const CLI: &[(&str, [&str; 3])] = &[
         "romRebuildNothing",
         ["Nada a montar", "Nothing to build", "Nada que montar"],
     ),
+    (
+        "cmdRomVerify",
+        [
+            "Confere a coleção contra o que foi guardado: acha arquivos que mudaram sem mudar de tamanho nem de data (corrupção silenciosa); na primeira vez só guarda",
+            "Checks the collection against what was kept: finds files whose content changed with no change of size or date (silent corruption); the first time it only records",
+            "Comprueba la colección con lo guardado: encuentra archivos cuyo contenido cambió sin cambiar de tamaño ni de fecha (corrupción silenciosa); la primera vez solo guarda",
+        ],
+    ),
+    (
+        "romVerifySummary",
+        [
+            "{compared} conferido(s), {recorded} guardado(s) agora, {changed} alterado(s), {unreadable} ilegível(is)",
+            "{compared} compared, {recorded} recorded now, {changed} changed, {unreadable} unreadable",
+            "{compared} comprobado(s), {recorded} guardado(s) ahora, {changed} alterado(s), {unreadable} ilegible(s)",
+        ],
+    ),
+    (
+        "romVerifyChanged",
+        [
+            "ALTERADO sem mudar de tamanho nem de data",
+            "CHANGED with no change of size or date",
+            "ALTERADO sin cambiar de tamaño ni de fecha",
+        ],
+    ),
 ];
 
 /// A text by its key: the command line's own, else the page's, in the
