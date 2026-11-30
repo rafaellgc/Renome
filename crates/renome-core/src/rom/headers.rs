@@ -10,6 +10,50 @@
 //! renamed as it is, and a rebuild writes the set with a copy of what
 //! follows the header, as the DAT counts it.
 
+/// The order of bytes a Nintendo 64 cartridge image may be in, other than
+/// the big-endian one the DATs count (`80 37 12 40` at the start): a
+/// copier's pairs swapped (`37 80 40 12`, `.v64`) or each word reversed
+/// (`40 12 37 80`, `.n64`). Described in the emulators' public docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Swap {
+    Pairs,
+    Words,
+}
+
+impl Swap {
+    /// Which order a file is in, from its first bytes (`None`: the
+    /// DATs' order, or not a Nintendo 64 image).
+    pub fn of(head: &[u8]) -> Option<Swap> {
+        match head.get(..4)? {
+            [0x37, 0x80, 0x40, 0x12] => Some(Swap::Pairs),
+            [0x40, 0x12, 0x37, 0x80] => Some(Swap::Words),
+            _ => None,
+        }
+    }
+
+    /// Puts whole words of `b` in the DATs' order (a swap is its own
+    /// inverse); a part of a word at the end is left as it is.
+    pub fn apply(self, b: &mut [u8]) {
+        for w in b.as_chunks_mut::<4>().0 {
+            match self {
+                Swap::Pairs => {
+                    w.swap(0, 1);
+                    w.swap(2, 3);
+                }
+                Swap::Words => w.reverse(),
+            }
+        }
+    }
+
+    /// The extension the file keeps (a swapped image is not a `.z64`).
+    pub fn extension(self) -> &'static str {
+        match self {
+            Swap::Pairs => "v64",
+            Swap::Words => "n64",
+        }
+    }
+}
+
 /// How many bytes of a file's start [`header_len`] looks at.
 pub const PEEK: usize = 128;
 
@@ -51,6 +95,19 @@ impl Rules {
     /// under other ones is read again.
     pub fn fingerprint(&self) -> u64 {
         self.print
+    }
+
+    /// Whether a file of this size could start with a header after which
+    /// what is left has a size `wanted` says (a cheap test, before any
+    /// file is opened).
+    pub fn may_have_header(&self, size: u64, wanted: &dyn Fn(u64) -> bool) -> bool {
+        let custom = self.list.iter().map(|r| match r {
+            Custom::Signature(_, n) | Custom::Size(_, _, n) => *n,
+        });
+        [16usize, 64, 128, 512]
+            .into_iter()
+            .chain(custom)
+            .any(|n| (n as u64) < size && wanted(size - n as u64))
     }
 
     /// The header length of a file: the added rules first, then the
@@ -158,6 +215,19 @@ mod tests {
         assert_eq!(header_len(&[0; 16], 524_288), None);
         assert_eq!(header_len(&[0; 16], 512), None);
         assert_eq!(header_len(b"", 0), None);
+    }
+
+    #[test]
+    fn swapped_images_are_told_and_put_right() {
+        assert_eq!(Swap::of(&[0x37, 0x80, 0x40, 0x12, 0]), Some(Swap::Pairs));
+        assert_eq!(Swap::of(&[0x40, 0x12, 0x37, 0x80]), Some(Swap::Words));
+        assert_eq!(Swap::of(&[0x80, 0x37, 0x12, 0x40]), None);
+        let mut v = [0x37, 0x80, 0x40, 0x12, 9];
+        Swap::Pairs.apply(&mut v);
+        assert_eq!(v, [0x80, 0x37, 0x12, 0x40, 9]);
+        let mut n = [0x40, 0x12, 0x37, 0x80];
+        Swap::Words.apply(&mut n);
+        assert_eq!(n, [0x80, 0x37, 0x12, 0x40]);
     }
 
     #[test]

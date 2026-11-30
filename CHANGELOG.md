@@ -7,6 +7,14 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
+- ROMs: a **header inside a zip, 7z or RAR** is now found too (before, only loose
+  files were), so NES images with their header match a headerless DAT and a
+  rebuild writes them without it. **Nintendo 64 images in another order of
+  bytes** (`.v64`, `.n64`) are identified and renamed keeping their own
+  extension; a rebuild writes them in the DAT's order. **Trimmed ROMs** (the
+  end left off) are identified by filling them up to the next power of two
+  with `FF` or `00`; a rebuild writes them whole. The hash cache is read
+  again where it needs to be.
 - ROMs: **patches** (IPS, IPS32, UPS, BPS, PPF and xdelta: window
   "Patches…" and `rom patch`) make new copies of ROMs and images, checking
   what each format carries (UPS/BPS checksums, the PPF image block, the

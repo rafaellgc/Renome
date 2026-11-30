@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::dat::{Dat, Entry, Item, Kind, Status};
 use super::hash::{Container, HashStore, Hashes, Reading, examine_all};
+use super::headers::Swap;
 use super::pack::{self, Source};
 use super::scan::{clean, globs, walk};
 use crate::apply::{History, Hooks, Operation};
@@ -131,6 +132,14 @@ pub struct Origin {
     /// the set gets the file without them.
     #[serde(default)]
     pub skip: usize,
+    /// A Nintendo 64 image in another order of bytes: the set gets it in
+    /// the DATs' order.
+    #[serde(default)]
+    pub swap: Option<super::headers::Swap>,
+    /// A trimmed ROM: the byte and the size it is filled up to (the
+    /// set gets the whole ROM).
+    #[serde(default)]
+    pub pad: Option<(u8, u64)>,
     /// Not a file: this text is what is written (a track sheet with the
     /// names of the DAT; see [`super::sheets`]). `path` is the sheet it
     /// came from.
@@ -435,7 +444,12 @@ impl Sources {
                     && item.md5.is_none_or(|x| s.hashes.md5.is_none_or(|y| x == y))
                     && item.size.is_none_or(|x| x == s.hashes.size)
             })
-            .min_by_key(|s| (s.origin.inner.is_some(), s.origin.skip > 0))
+            .min_by_key(|s| {
+                (
+                    s.origin.inner.is_some(),
+                    s.origin.skip > 0 || s.origin.swap.is_some() || s.origin.pad.is_some(),
+                )
+            })
     }
 }
 
@@ -532,9 +546,53 @@ fn read_sources(
                     src.add(
                         Origin {
                             path: c.path.clone(),
+                            inner: Some(i.name.clone()),
+                            skip: 0,
+                            text: None,
+                            swap: None,
+                            pad: None,
+                        },
+                        h,
+                    );
+                }
+                // The same file without a header the DATs do not count.
+                if let Some((skip, h)) = i.headerless {
+                    src.add(
+                        Origin {
+                            path: c.path.clone(),
+                            inner: Some(i.name.clone()),
+                            skip,
+                            text: None,
+                            swap: None,
+                            pad: None,
+                        },
+                        h,
+                    );
+                }
+                // Or a ROM whose end was left off.
+                for (fill, h) in &i.padded {
+                    src.add(
+                        Origin {
+                            path: c.path.clone(),
+                            inner: Some(i.name.clone()),
+                            skip: 0,
+                            text: None,
+                            swap: None,
+                            pad: Some((*fill, h.size)),
+                        },
+                        *h,
+                    );
+                }
+                // Or in another order of bytes.
+                if let Some((sw, h)) = i.swapped {
+                    src.add(
+                        Origin {
+                            path: c.path.clone(),
                             inner: Some(i.name),
                             skip: 0,
                             text: None,
+                            swap: Some(sw),
+                            pad: None,
                         },
                         h,
                     );
@@ -549,6 +607,8 @@ fn read_sources(
                         inner: None,
                         skip: 0,
                         text: None,
+                        swap: None,
+                        pad: None,
                     },
                     h,
                 );
@@ -557,10 +617,38 @@ fn read_sources(
             if let Some((skip, h)) = i.headerless {
                 src.add(
                     Origin {
-                        path: c.path,
+                        path: c.path.clone(),
                         inner: None,
                         skip,
                         text: None,
+                        swap: None,
+                        pad: None,
+                    },
+                    h,
+                );
+            }
+            for (fill, h) in &i.padded {
+                src.add(
+                    Origin {
+                        path: c.path.clone(),
+                        inner: None,
+                        skip: 0,
+                        text: None,
+                        swap: None,
+                        pad: Some((*fill, h.size)),
+                    },
+                    *h,
+                );
+            }
+            if let Some((sw, h)) = i.swapped {
+                src.add(
+                    Origin {
+                        path: c.path,
+                        inner: None,
+                        skip: 0,
+                        text: None,
+                        swap: Some(sw),
+                        pad: None,
                     },
                     h,
                 );
@@ -765,6 +853,8 @@ fn sheet_item(si: &SetItem, items: &[PlanItem], sources: &Sources) -> Option<Pla
                 path: path.clone(),
                 inner: None,
                 skip: 0,
+                swap: None,
+                pad: None,
                 text: Some(made),
             },
             disk: false,
@@ -807,7 +897,12 @@ fn copy_disk(from: &Path, to: &Path, size: u64, sha1: Option<[u8; 20]>) -> Resul
 /// Whether an item can be linked to: a whole loose file (not a member of
 /// an archive, not without a header, not a text made for the set).
 fn linkable(link: Link, i: &PlanItem) -> bool {
-    link != Link::Copy && i.from.inner.is_none() && i.from.skip == 0 && i.from.text.is_none()
+    link != Link::Copy
+        && i.from.inner.is_none()
+        && i.from.skip == 0
+        && i.from.swap.is_none()
+        && i.from.pad.is_none()
+        && i.from.text.is_none()
 }
 
 /// Makes `to` a link to `from`; an `Err` when the system does not allow
@@ -1142,9 +1237,12 @@ fn stage(
         }
     }
     let headers = games.iter().any(|g| {
-        g.items
-            .iter()
-            .any(|i| i.from.skip > 0 || i.from.text.is_some())
+        g.items.iter().any(|i| {
+            i.from.skip > 0
+                || i.from.swap.is_some()
+                || i.from.pad.is_some()
+                || i.from.text.is_some()
+        })
     });
     if wanted.is_empty() && !headers {
         return Ok(true);
@@ -1239,31 +1337,6 @@ fn stage(
             }
         }
     }
-    // Files with a header the DAT does not count: what follows it is
-    // written out to be the file (the original is never touched).
-    let mut cut: HashMap<(PathBuf, usize), PathBuf> = HashMap::new();
-    for g in games.iter_mut() {
-        for i in &mut g.items {
-            if i.from.skip == 0 || i.from.inner.is_some() {
-                continue;
-            }
-            let key = (i.from.path.clone(), i.from.skip);
-            if !cut.contains_key(&key) {
-                if cancelled() {
-                    return Ok(false);
-                }
-                let to = next(stage_dir);
-                let mut f = File::open(&i.from.path).map_err(|e| e.to_string())?;
-                std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(i.from.skip as u64))
-                    .map_err(|e| e.to_string())?;
-                let mut o = File::create(&to).map_err(|e| e.to_string())?;
-                std::io::copy(&mut f, &mut o).map_err(|e| e.to_string())?;
-                cut.insert(key.clone(), to);
-            }
-            i.from.path = cut[&key].clone();
-            i.from.skip = 0;
-        }
-    }
     for g in games.iter_mut() {
         for i in &mut g.items {
             if let Some(inner) = i.from.inner.take() {
@@ -1275,7 +1348,78 @@ fn stage(
             }
         }
     }
+    // Files with a header the DAT does not count, or in another order of
+    // bytes: what the DAT counts is written out to be the file (the
+    // original is never touched).
+    let mut cut: HashMap<CutKey, PathBuf> = HashMap::new();
+    for g in games.iter_mut() {
+        for i in &mut g.items {
+            if i.from.skip == 0 && i.from.swap.is_none() && i.from.pad.is_none() {
+                continue;
+            }
+            let key = (i.from.path.clone(), i.from.skip, i.from.swap, i.from.pad);
+            if !cut.contains_key(&key) {
+                if cancelled() {
+                    return Ok(false);
+                }
+                let to = next(stage_dir);
+                let mut f = File::open(&i.from.path).map_err(|e| e.to_string())?;
+                std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(i.from.skip as u64))
+                    .map_err(|e| e.to_string())?;
+                let mut o = File::create(&to).map_err(|e| e.to_string())?;
+                match i.from.swap {
+                    None => {
+                        std::io::copy(&mut f, &mut o).map_err(|e| e.to_string())?;
+                    }
+                    Some(sw) => {
+                        let mut buf = vec![0u8; 1 << 20];
+                        loop {
+                            let n = read_full(&mut f, &mut buf).map_err(|e| e.to_string())?;
+                            if n == 0 {
+                                break;
+                            }
+                            sw.apply(&mut buf[..n]);
+                            o.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                        }
+                    }
+                }
+                // A trimmed ROM: its end is given back.
+                if let Some((fill, total)) = i.from.pad {
+                    let have = o.metadata().map_err(|e| e.to_string())?.len();
+                    let chunk = vec![fill; 1 << 20];
+                    let mut left = total.saturating_sub(have);
+                    while left > 0 {
+                        let n = left.min(chunk.len() as u64) as usize;
+                        o.write_all(&chunk[..n]).map_err(|e| e.to_string())?;
+                        left -= n as u64;
+                    }
+                }
+                cut.insert(key.clone(), to);
+            }
+            i.from.path = cut[&key].clone();
+            i.from.skip = 0;
+            i.from.swap = None;
+            i.from.pad = None;
+        }
+    }
     Ok(true)
+}
+
+/// What a staged copy of a source file is made from: the file, the header
+/// left off, the order of bytes, the fill of a trimmed ROM.
+type CutKey = (PathBuf, usize, Option<Swap>, Option<(u8, u64)>);
+
+/// Fills `buf` as far as the file goes.
+fn read_full(r: &mut dyn Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut have = 0;
+    while have < buf.len() {
+        let n = r.read(&mut buf[have..])?;
+        if n == 0 {
+            break;
+        }
+        have += n;
+    }
+    Ok(have)
 }
 
 fn new_path(target: &Path) -> PathBuf {

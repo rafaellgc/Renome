@@ -49,6 +49,17 @@ pub struct Inner {
     /// For a loose file that starts with a header the DATs do not count
     /// (see [`super::headers`]): its length and the hashes of what follows.
     pub headerless: Option<(usize, Hashes)>,
+    /// The start of the file was looked at for a header (inside an
+    /// archive, only when a size could call for it) and its length (0:
+    /// none).
+    pub peeked: Option<usize>,
+    /// A Nintendo 64 image in another order of bytes: which, and the
+    /// hashes of it put in the DATs' order.
+    pub swapped: Option<(super::headers::Swap, Hashes)>,
+    /// A ROM that may have been trimmed (its end left off): the hashes of
+    /// it filled up to the next power of two with each of the usual
+    /// bytes (`0xFF`, `0x00`); empty when it is not a candidate.
+    pub padded: Vec<(u8, Hashes)>,
     pub unreadable: bool,
 }
 
@@ -144,6 +155,228 @@ pub fn hash_stream(
     }))
 }
 
+/// Hashes of what follows a header the DATs do not count, along with the
+/// hashes of the whole: `r` is read once. `size` is the whole size (known
+/// for a file inside an archive before it is unpacked).
+struct Split {
+    hashes: Option<Hashes>,
+    headerless: Option<(usize, Hashes)>,
+    found: usize,
+    swapped: Option<(super::headers::Swap, Hashes)>,
+    padded: Vec<(u8, Hashes)>,
+}
+
+/// The sizes a trimmed ROM of this size may have had: the powers of two
+/// above it (up to eight times) that the DATs have, as long as filling up
+/// stays cheap.
+fn pad_targets(size: u64, wanted: &dyn Fn(u64) -> bool) -> Vec<u64> {
+    const BUDGET: u64 = 128 << 20;
+    let mut out = Vec::new();
+    if size < 1 << 16 || wanted(size) {
+        return out;
+    }
+    let mut spent = 0u64;
+    let mut p = match size.checked_next_power_of_two() {
+        Some(p) if p != size => p,
+        _ => return out,
+    };
+    while p <= size.saturating_mul(8) && p <= 1 << 30 {
+        spent += (p - size) * 2;
+        if spent > BUDGET && !out.is_empty() {
+            break;
+        }
+        if wanted(p) {
+            out.push(p);
+        }
+        let Some(n) = p.checked_mul(2) else { break };
+        p = n;
+    }
+    out
+}
+
+/// What `pre` (the sums of a file) become when the file is filled up to
+/// each of `totals` (ascending) with each of the usual bytes.
+fn padded_sums(pre: &Sums, totals: &[u64]) -> Vec<(u8, Hashes)> {
+    let mut out = Vec::new();
+    for fill in [0xFFu8, 0x00] {
+        let chunk = vec![fill; CHUNK];
+        let mut s = pre.clone();
+        for &total in totals {
+            let mut left = total.saturating_sub(s.size);
+            while left > 0 {
+                let n = left.min(CHUNK as u64) as usize;
+                s.update(&chunk[..n]);
+                left -= n as u64;
+            }
+            out.push((fill, s.clone().finish()));
+        }
+    }
+    out
+}
+
+/// Sums of a file put in the DATs' order of bytes as it is read.
+struct SwapSums {
+    swap: super::headers::Swap,
+    sums: Sums,
+    carry: Vec<u8>,
+}
+
+impl SwapSums {
+    fn new(swap: super::headers::Swap, strong: bool) -> Self {
+        SwapSums {
+            swap,
+            sums: Sums::new(strong),
+            carry: Vec::new(),
+        }
+    }
+    fn update(&mut self, b: &[u8]) {
+        self.carry.extend_from_slice(b);
+        let whole = self.carry.len() / 4 * 4;
+        let mut tail = self.carry.split_off(whole);
+        self.swap.apply(&mut self.carry);
+        self.sums.update(&self.carry);
+        self.carry.clear();
+        self.carry.append(&mut tail);
+    }
+    fn finish(mut self) -> Hashes {
+        let rest = std::mem::take(&mut self.carry);
+        self.sums.update(&rest);
+        self.sums.finish()
+    }
+}
+
+#[derive(Clone)]
+struct Sums {
+    crc: crc32fast::Hasher,
+    md5: Md5,
+    sha1: Sha1,
+    size: u64,
+    strong: bool,
+}
+
+impl Sums {
+    fn new(strong: bool) -> Self {
+        Sums {
+            crc: crc32fast::Hasher::new(),
+            md5: Md5::new(),
+            sha1: Sha1::new(),
+            size: 0,
+            strong,
+        }
+    }
+    fn update(&mut self, b: &[u8]) {
+        self.crc.update(b);
+        if self.strong {
+            self.md5.update(b);
+            self.sha1.update(b);
+        }
+        self.size += b.len() as u64;
+    }
+    fn finish(self) -> Hashes {
+        Hashes {
+            size: self.size,
+            crc32: self.crc.finalize(),
+            md5: self.strong.then(|| self.md5.finalize().into()),
+            sha1: self.strong.then(|| self.sha1.finalize().into()),
+        }
+    }
+}
+
+fn hash_split(
+    r: &mut dyn Read,
+    size: u64,
+    strong: bool,
+    rules: &super::headers::Rules,
+    wanted: &dyn Fn(u64) -> bool,
+    tick: &dyn Fn(u64) -> bool,
+) -> std::io::Result<Option<Split>> {
+    let full = wanted(size);
+    let pad = pad_targets(size, wanted);
+    let track = full || !pad.is_empty();
+    let mut all = Sums::new(strong);
+    let mut after: Option<(usize, Sums)> = None;
+    let mut found = 0usize;
+    let mut swapped: Option<SwapSums> = None;
+    let mut buf = vec![0u8; CHUNK];
+    // The first bytes decide whether there is a header.
+    let want = super::headers::PEEK.min(size as usize);
+    let mut have = 0;
+    while have < want {
+        let n = r.read(&mut buf[have..want])?;
+        if n == 0 {
+            break;
+        }
+        have += n;
+    }
+    if have > 0 {
+        let header = rules
+            .header_len(&buf[..have], size)
+            .filter(|n| (*n as u64) < size && *n <= have);
+        found = header.unwrap_or(0);
+        if header.is_none()
+            && size.is_multiple_of(4)
+            && wanted(size)
+            && let Some(sw) = super::headers::Swap::of(&buf[..have])
+        {
+            let mut ss = SwapSums::new(sw, strong);
+            ss.update(&buf[..have]);
+            swapped = Some(ss);
+        }
+        if let Some(n) = header.filter(|n| wanted(size - *n as u64)) {
+            let mut s = Sums::new(strong);
+            s.update(&buf[n..have]);
+            after = Some((n, s));
+        }
+        if track {
+            all.update(&buf[..have]);
+        }
+        if !tick(have as u64) {
+            return Ok(None);
+        }
+        // Neither the file nor what follows a header can match: no need to
+        // read the rest.
+        if !full && after.is_none() && pad.is_empty() {
+            return Ok(Some(Split {
+                hashes: None,
+                headerless: None,
+                found,
+                swapped: None,
+                padded: Vec::new(),
+            }));
+        }
+    }
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if track {
+            all.update(&buf[..n]);
+        }
+        if let Some((_, s)) = after.as_mut() {
+            s.update(&buf[..n]);
+        }
+        if let Some(s) = swapped.as_mut() {
+            s.update(&buf[..n]);
+        }
+        if !tick(n as u64) {
+            return Ok(None);
+        }
+    }
+    let padded = if pad.is_empty() {
+        Vec::new()
+    } else {
+        padded_sums(&all, &pad)
+    };
+    Ok(Some(Split {
+        hashes: full.then(|| all.finish()),
+        padded,
+        headerless: after.map(|(n, s)| (n, s.finish())),
+        found,
+        swapped: swapped.map(|s| (s.swap, s.finish())),
+    }))
+}
+
 /// What is in the file at `path` and the hashes of what `wanted` (given a
 /// size) says can match. `None` when stopped.
 pub fn examine(
@@ -181,9 +414,9 @@ pub fn examine_with(
     if let Some(kind) = archive_of(path) {
         c.archive = true;
         let done = match kind {
-            Archive::Zip => zip_inners(path, wanted, strong, tick, &mut c),
-            Archive::SevenZ => sevenz_inners(path, wanted, strong, tick, &mut c),
-            Archive::Rar => rar_inners(path, wanted, strong, tick, &mut c),
+            Archive::Zip => zip_inners(path, wanted, strong, rules, tick, &mut c),
+            Archive::SevenZ => sevenz_inners(path, wanted, strong, rules, tick, &mut c),
+            Archive::Rar => rar_inners(path, wanted, strong, rules, tick, &mut c),
         };
         match done {
             Ok(true) => return Some(c),
@@ -205,6 +438,9 @@ pub fn examine_with(
         size,
         hashes: None,
         headerless: None,
+        peeked: None,
+        swapped: None,
+        padded: Vec::new(),
         unreadable: false,
     };
     let is_chd = path
@@ -246,8 +482,75 @@ pub fn examine_with(
             Err(_) => inner.unreadable = true,
         }
     }
+    // A Nintendo 64 image in another order of bytes.
+    if inner.headerless.is_none()
+        && wanted(size)
+        && size.is_multiple_of(4)
+        && let Some(sw) = loose_swap(path)
+    {
+        match File::open(path).and_then(|f| hash_swapped(&mut BufReader::new(f), sw, strong, tick))
+        {
+            Ok(Some(h)) => inner.swapped = Some((sw, h)),
+            Ok(None) => return None,
+            Err(_) => inner.unreadable = true,
+        }
+    }
+    // A ROM that may have been trimmed.
+    let targets = pad_targets(size, wanted);
+    if !targets.is_empty() {
+        match File::open(path).and_then(|f| {
+            let mut sums = Sums::new(strong);
+            let mut r = BufReader::new(f);
+            let mut buf = vec![0u8; CHUNK];
+            loop {
+                let n = r.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                sums.update(&buf[..n]);
+                if !tick(n as u64) {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(padded_sums(&sums, &targets)))
+        }) {
+            Ok(Some(v)) => inner.padded = v,
+            Ok(None) => return None,
+            Err(_) => inner.unreadable = true,
+        }
+    }
     c.inners.push(inner);
     Some(c)
+}
+
+fn loose_swap(path: &Path) -> Option<super::headers::Swap> {
+    let mut head = [0u8; 4];
+    File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .ok()?;
+    super::headers::Swap::of(&head)
+}
+
+/// Hashes `r` as it is once put in the DATs' order of bytes.
+fn hash_swapped(
+    r: &mut dyn Read,
+    swap: super::headers::Swap,
+    strong: bool,
+    tick: &dyn Fn(u64) -> bool,
+) -> std::io::Result<Option<Hashes>> {
+    let mut sums = SwapSums::new(swap, strong);
+    let mut buf = vec![0u8; CHUNK];
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        sums.update(&buf[..n]);
+        if !tick(n as u64) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(sums.finish()))
 }
 
 /// The length of the header the file at `path` starts with, if any.
@@ -265,6 +568,8 @@ fn inner_of(
     size: u64,
     r: Option<&mut dyn Read>,
     strong: bool,
+    rules: &super::headers::Rules,
+    wanted: &dyn Fn(u64) -> bool,
     tick: &dyn Fn(u64) -> bool,
 ) -> Result<Option<Inner>, ()> {
     let mut inner = Inner {
@@ -272,11 +577,20 @@ fn inner_of(
         size,
         hashes: None,
         headerless: None,
+        peeked: None,
+        swapped: None,
+        padded: Vec::new(),
         unreadable: false,
     };
     if let Some(r) = r {
-        match hash_stream(r, strong, tick) {
-            Ok(Some(h)) => inner.hashes = Some(h),
+        match hash_split(r, size, strong, rules, wanted, tick) {
+            Ok(Some(sp)) => {
+                inner.hashes = sp.hashes;
+                inner.headerless = sp.headerless;
+                inner.peeked = Some(sp.found);
+                inner.swapped = sp.swapped;
+                inner.padded = sp.padded;
+            }
             Ok(None) => return Ok(None),
             Err(_) => inner.unreadable = true,
         }
@@ -288,6 +602,7 @@ fn zip_inners(
     path: &Path,
     wanted: &dyn Fn(u64) -> bool,
     strong: bool,
+    rules: &super::headers::Rules,
     tick: &dyn Fn(u64) -> bool,
     c: &mut Container,
 ) -> Result<bool, String> {
@@ -312,25 +627,52 @@ fn zip_inners(
             size,
             hashes: None,
             headerless: None,
+            peeked: None,
+            swapped: None,
+            padded: Vec::new(),
             unreadable: false,
         };
-        if wanted(size) {
-            if strong {
-                match z.by_index(i) {
-                    Ok(mut e) => match hash_stream(&mut e, true, tick) {
-                        Ok(Some(h)) => inner.hashes = Some(h),
-                        Ok(None) => return Ok(false),
-                        Err(_) => inner.unreadable = true,
-                    },
+        // The CRC in the directory is enough for the whole file unless the
+        // strong sums are asked; a header the DATs do not count is found by
+        // reading the entry's start.
+        let crc_only = !strong && wanted(size);
+        let header = rules.may_have_header(size, wanted);
+        if crc_only {
+            inner.hashes = Some(Hashes {
+                size,
+                crc32: crc,
+                md5: None,
+                sha1: None,
+            });
+        }
+        // A Nintendo 64 image in another order of bytes has other sums: the
+        // start of a big entry tells (only that is unpacked).
+        let swap_seen = crc_only
+            && !header
+            && size >= 1 << 20
+            && size.is_multiple_of(4)
+            && z.by_index(i).is_ok_and(|mut e| {
+                let mut four = [0u8; 4];
+                e.read_exact(&mut four).is_ok() && super::headers::Swap::of(&four).is_some()
+            });
+        let pad = !pad_targets(size, wanted).is_empty();
+        if (wanted(size) && strong) || header || swap_seen || pad {
+            let w = |s: u64| !(crc_only && !swap_seen && s == size) && wanted(s);
+            match z.by_index(i) {
+                Ok(mut e) => match hash_split(&mut e, size, strong, rules, &w, tick) {
+                    Ok(Some(sp)) => {
+                        if sp.hashes.is_some() {
+                            inner.hashes = sp.hashes;
+                        }
+                        inner.headerless = sp.headerless;
+                        inner.peeked = Some(sp.found);
+                        inner.swapped = sp.swapped;
+                        inner.padded = sp.padded;
+                    }
+                    Ok(None) => return Ok(false),
                     Err(_) => inner.unreadable = true,
-                }
-            } else {
-                inner.hashes = Some(Hashes {
-                    size,
-                    crc32: crc,
-                    md5: None,
-                    sha1: None,
-                });
+                },
+                Err(_) => inner.unreadable = true,
             }
         }
         c.inners.push(inner);
@@ -345,6 +687,7 @@ fn sevenz_inners(
     path: &Path,
     wanted: &dyn Fn(u64) -> bool,
     strong: bool,
+    rules: &super::headers::Rules,
     tick: &dyn Fn(u64) -> bool,
     c: &mut Container,
 ) -> Result<bool, String> {
@@ -357,8 +700,19 @@ fn sevenz_inners(
                 return Ok(true);
             }
             let size = entry.size();
-            let r: Option<&mut dyn Read> = wanted(size).then_some(data);
-            match inner_of(entry.name().to_string(), size, r, strong, tick) {
+            let r: Option<&mut dyn Read> = (wanted(size)
+                || rules.may_have_header(size, wanted)
+                || !pad_targets(size, wanted).is_empty())
+            .then_some(data);
+            match inner_of(
+                entry.name().to_string(),
+                size,
+                r,
+                strong,
+                rules,
+                wanted,
+                tick,
+            ) {
                 Ok(Some(i)) => {
                     c.inners.push(i);
                     Ok(true)
@@ -377,6 +731,7 @@ fn rar_inners(
     path: &Path,
     wanted: &dyn Fn(u64) -> bool,
     strong: bool,
+    rules: &super::headers::Rules,
     tick: &dyn Fn(u64) -> bool,
     c: &mut Container,
 ) -> Result<bool, String> {
@@ -386,8 +741,12 @@ fn rar_inners(
             return Ok(true);
         }
         let size = e.size.unwrap_or(0);
-        let r: Option<&mut dyn Read> = (wanted(size) && !e.encrypted).then_some(data);
-        match inner_of(e.name.clone(), size, r, strong, tick) {
+        let r: Option<&mut dyn Read> = ((wanted(size)
+            || rules.may_have_header(size, wanted)
+            || !pad_targets(size, wanted).is_empty())
+            && !e.encrypted)
+            .then_some(data);
+        match inner_of(e.name.clone(), size, r, strong, rules, wanted, tick) {
             Ok(Some(mut i)) => {
                 i.unreadable |= e.encrypted;
                 c.inners.push(i);
@@ -437,6 +796,12 @@ struct SavedInner {
     hashes: Option<SavedHashes>,
     #[serde(default)]
     headerless: Option<(usize, SavedHashes)>,
+    #[serde(default)]
+    peeked: Option<usize>,
+    #[serde(default)]
+    swapped: Option<(super::headers::Swap, SavedHashes)>,
+    #[serde(default)]
+    padded: Vec<(u8, SavedHashes)>,
     unreadable: bool,
 }
 
@@ -445,6 +810,14 @@ struct SavedContainer {
     /// Made by a reader that looked for headers (older entries did not).
     #[serde(default)]
     headers: bool,
+    /// Made by a reader that also looked for headers inside archives
+    /// (older entries of archives did not).
+    #[serde(default)]
+    deep: bool,
+    /// Made by a reader that also looked for Nintendo 64 images in
+    /// another order of bytes.
+    #[serde(default)]
+    swaps: bool,
     /// Which header rules the person had added then (0: none).
     #[serde(default)]
     rules: u64,
@@ -549,7 +922,8 @@ impl HashStore {
         let map = self.map.locked();
         let s = map.get(path.to_str()?)?;
         if s.stamp != stamp
-            || (!s.archive && (!s.headers || rules.is_some_and(|r| s.rules != r.fingerprint())))
+            || (s.archive && !s.deep)
+            || ((!s.archive && !s.headers) || rules.is_some_and(|r| s.rules != r.fingerprint()))
         {
             return None;
         }
@@ -598,11 +972,81 @@ impl HashStore {
             {
                 return None;
             }
+            if s.archive && headerless.is_none() && !i.unreadable {
+                let r = rules.cloned().unwrap_or_default();
+                let again = match i.peeked {
+                    None => r.may_have_header(i.size, wanted),
+                    Some(0) => false,
+                    Some(n) => wanted(i.size - n as u64),
+                };
+                if again {
+                    return None;
+                }
+            }
+            let swapped = i.swapped.as_ref().map(|(w, h)| {
+                (
+                    *w,
+                    Hashes {
+                        size: h.size,
+                        crc32: h.crc32,
+                        md5: h.md5.as_deref().and_then(from_hex::<16>),
+                        sha1: h.sha1.as_deref().and_then(from_hex::<20>),
+                    },
+                )
+            });
+            if let Some((_, h)) = &swapped
+                && strong
+                && !h.strong()
+            {
+                return None;
+            }
+            // Written by a reader that did not look for swapped images: a
+            // big file that may be one is read again.
+            if !s.swaps
+                && swapped.is_none()
+                && !i.unreadable
+                && i.size >= 1 << 20
+                && i.size.is_multiple_of(4)
+                && wanted(i.size)
+                && (s.archive || loose_swap(path).is_some())
+            {
+                return None;
+            }
+            let padded: Vec<(u8, Hashes)> = i
+                .padded
+                .iter()
+                .map(|(f, h)| {
+                    (
+                        *f,
+                        Hashes {
+                            size: h.size,
+                            crc32: h.crc32,
+                            md5: h.md5.as_deref().and_then(from_hex::<16>),
+                            sha1: h.sha1.as_deref().and_then(from_hex::<20>),
+                        },
+                    )
+                })
+                .collect();
+            // May be a trimmed ROM, and was not asked then (or not as
+            // strongly as now).
+            if !i.unreadable {
+                let targets = pad_targets(i.size, wanted);
+                if targets
+                    .iter()
+                    .any(|t| !padded.iter().any(|(_, h)| h.size == *t))
+                    || (!targets.is_empty() && strong && padded.iter().any(|(_, h)| !h.strong()))
+                {
+                    return None;
+                }
+            }
             inners.push(Inner {
                 name: i.name.clone(),
                 size: i.size,
                 hashes,
                 headerless,
+                peeked: i.peeked,
+                swapped,
+                padded,
                 unreadable: i.unreadable,
             });
         }
@@ -644,6 +1088,33 @@ impl HashStore {
                         },
                     )
                 }),
+                peeked: i.peeked,
+                swapped: i.swapped.map(|(w, h)| {
+                    (
+                        w,
+                        SavedHashes {
+                            size: h.size,
+                            crc32: h.crc32,
+                            md5: h.md5.map(|b| hex(&b)),
+                            sha1: h.sha1.map(|b| hex(&b)),
+                        },
+                    )
+                }),
+                padded: i
+                    .padded
+                    .iter()
+                    .map(|(f, h)| {
+                        (
+                            *f,
+                            SavedHashes {
+                                size: h.size,
+                                crc32: h.crc32,
+                                md5: h.md5.map(|b| hex(&b)),
+                                sha1: h.sha1.map(|b| hex(&b)),
+                            },
+                        )
+                    })
+                    .collect(),
                 unreadable: i.unreadable,
             })
             .collect();
@@ -651,6 +1122,8 @@ impl HashStore {
             key.to_string(),
             SavedContainer {
                 headers: true,
+                deep: true,
+                swaps: true,
                 rules: c.rules,
                 stamp,
                 archive: c.archive,
@@ -858,6 +1331,41 @@ mod tests {
         // A zip that is not one is broken, not a panic.
         let bad = tempfile(d.path(), "bad.zip", b"not a zip");
         assert!(examine(&bad, &|_| true, false, &tick).unwrap().broken);
+    }
+
+    #[test]
+    fn a_header_inside_a_zip_is_found_for_a_dat_that_does_not_count_it() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("h.zip");
+        let body = vec![7u8; 300];
+        let mut file = b"NES\x1a\x01\x01".to_vec();
+        file.extend_from_slice(&[0; 10]);
+        file.extend_from_slice(&body);
+        let mut z = zip::ZipWriter::new(File::create(&p).unwrap());
+        z.start_file("g.nes", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(&file).unwrap();
+        z.finish().unwrap();
+        let tick = |_: u64| true;
+        let rules = crate::rom::headers::Rules::default();
+        let mut want = crc32fast::Hasher::new();
+        want.update(&body);
+        let want = want.finalize();
+        for strong in [false, true] {
+            // Only the size without the header is in the DATs.
+            let c = examine_with(&p, &|s| s == 300, strong, &rules, &tick).unwrap();
+            let i = &c.inners[0];
+            assert!(i.hashes.is_none(), "the whole file matches nothing");
+            let (skip, h) = i.headerless.unwrap();
+            assert_eq!((skip, h.size, h.crc32), (16, 300, want));
+            // Both sizes wanted: both sums.
+            let c = examine_with(&p, &|_| true, strong, &rules, &tick).unwrap();
+            assert_eq!(c.inners[0].hashes.unwrap().size, 316);
+            assert_eq!(c.inners[0].headerless.unwrap().1.crc32, want);
+        }
+        // No size matches: nothing is read, nothing is kept.
+        let c = examine_with(&p, &|s| s == 5, false, &rules, &tick).unwrap();
+        assert!(c.inners[0].hashes.is_none() && c.inners[0].headerless.is_none());
     }
 
     #[test]

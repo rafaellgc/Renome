@@ -787,6 +787,200 @@ fn a_file_with_a_header_the_dat_does_not_count_is_named_for_what_follows() {
 }
 
 #[test]
+fn a_header_inside_a_zip_is_cut_when_the_dat_does_not_count_it() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb};
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let body = bytes(7, 4096);
+    let mut headered = b"NES\x1a\x02\x01\0\0\0\0\0\0\0\0\0\0".to_vec();
+    headered.extend_from_slice(&body);
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let mut z = zip::ZipWriter::new(std::fs::File::create(src.join("x.zip")).unwrap());
+    z.start_file("g.nes", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    z.write_all(&headered).unwrap();
+    z.finish().unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game"><rom name="Game.nes" size="4096" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&body)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let r = rom::scan(
+        &dats,
+        std::slice::from_ref(&src),
+        &Options::default(),
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(r.totals.identified, 1, "{:?}", r.totals);
+    let out = d.path().join("out");
+    let history = History::new(d.path().join("hist"));
+    let o = Rb {
+        dest: out.clone(),
+        ..Rb::default()
+    };
+    let p = rebuild::plan(
+        &dats,
+        std::slice::from_ref(&src),
+        &o,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let r = rebuild::run(&p, &o, &history, &Hooks::none(), &|| false);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let mut z = zip::ZipArchive::new(std::fs::File::open(out.join("Game.zip")).unwrap()).unwrap();
+    let mut got = Vec::new();
+    std::io::Read::read_to_end(&mut z.by_name("Game.nes").unwrap(), &mut got).unwrap();
+    assert_eq!(got, body);
+}
+
+#[test]
+fn nintendo_64_images_in_other_orders_of_bytes_are_found_and_set_right() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb};
+    let d = tempfile::tempdir().unwrap();
+    let mut z64 = vec![0x80, 0x37, 0x12, 0x40];
+    z64.extend_from_slice(&bytes(5, 2 << 20));
+    let v64: Vec<u8> = z64
+        .chunks(4)
+        .flat_map(|w| [w[1], w[0], w[3], w[2]])
+        .collect();
+    let n64: Vec<u8> = z64
+        .chunks(4)
+        .flat_map(|w| [w[3], w[2], w[1], w[0]])
+        .collect();
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.v64"), &v64).unwrap();
+    std::fs::write(src.join("b.n64"), &n64).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game One"><rom name="Game One.z64" size="{}" crc="{:08x}"/></game></datafile>"#,
+        z64.len(),
+        crc32fast::hash(&z64)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let scan = |dir: &Path| {
+        rom::scan(
+            &dats,
+            &[dir.to_path_buf()],
+            &Options::default(),
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    // The same game twice: one is the copy of the other.
+    let r = scan(&src);
+    assert_eq!(r.totals.identified, 2, "{:?}", r.totals);
+    assert_eq!(r.totals.repeated, 1, "{:?}", r.totals);
+    // Alone, each keeps its own extension (the DAT's `.z64` would be a lie).
+    for (file, want) in [("a.v64", "Game One.v64"), ("b.n64", "Game One.n64")] {
+        let one = d.path().join(format!("one-{file}"));
+        std::fs::create_dir_all(&one).unwrap();
+        std::fs::copy(src.join(file), one.join(file)).unwrap();
+        let r = scan(&one);
+        assert_eq!(r.operations.len(), 1, "{:?}", r.totals);
+        assert_eq!(
+            r.operations[0].to.file_name().unwrap().to_string_lossy(),
+            want
+        );
+    }
+    // A set has it in the DAT's order.
+    let out = d.path().join("out");
+    let history = History::new(d.path().join("hist"));
+    let o = Rb {
+        dest: out.clone(),
+        ..Rb::default()
+    };
+    let p = rebuild::plan(
+        &dats,
+        std::slice::from_ref(&src),
+        &o,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let r = rebuild::run(&p, &o, &history, &Hooks::none(), &|| false);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let mut z =
+        zip::ZipArchive::new(std::fs::File::open(out.join("Game One.zip")).unwrap()).unwrap();
+    let mut got = Vec::new();
+    std::io::Read::read_to_end(&mut z.by_name("Game One.z64").unwrap(), &mut got).unwrap();
+    assert_eq!(got, z64);
+}
+
+#[test]
+fn a_trimmed_rom_is_found_and_the_set_has_it_whole() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb};
+    let d = tempfile::tempdir().unwrap();
+    let kept = bytes(3, 70_000);
+    let mut whole = kept.clone();
+    whole.resize(262_144, 0xFF);
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("t.nds"), &kept).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game Two"><rom name="Game Two.nds" size="262144" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&whole)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let r = rom::scan(
+        &dats,
+        std::slice::from_ref(&src),
+        &Options::default(),
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(r.totals.identified, 1, "{:?}", r.totals);
+    assert_eq!(
+        r.operations[0].to.file_name().unwrap().to_string_lossy(),
+        "Game Two.nds"
+    );
+    let out = d.path().join("out");
+    let history = History::new(d.path().join("hist"));
+    let o = Rb {
+        dest: out.clone(),
+        ..Rb::default()
+    };
+    let p = rebuild::plan(
+        &dats,
+        std::slice::from_ref(&src),
+        &o,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let r = rebuild::run(&p, &o, &history, &Hooks::none(), &|| false);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let mut z =
+        zip::ZipArchive::new(std::fs::File::open(out.join("Game Two.zip")).unwrap()).unwrap();
+    let mut got = Vec::new();
+    std::io::Read::read_to_end(&mut z.by_name("Game Two.nds").unwrap(), &mut got).unwrap();
+    assert_eq!(got, whole);
+}
+
+#[test]
 fn a_disk_image_is_identified_from_its_header_alone() {
     let d = tempfile::tempdir().unwrap();
     let sha = [0xabu8; 20];

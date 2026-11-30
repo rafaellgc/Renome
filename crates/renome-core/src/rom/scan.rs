@@ -641,6 +641,8 @@ struct Found {
     size: u64,
     hashes: Option<Hashes>,
     refs: Vec<Ref>,
+    /// A Nintendo 64 image found through the DATs' order of its bytes.
+    swap: Option<super::headers::Swap>,
 }
 
 /// Characters a file name cannot have on some system, and the dots and
@@ -1137,6 +1139,7 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
                 inner: c.archive.then(|| i.name.clone()),
             };
             let mut hashes = i.hashes;
+            let mut swap = None;
             let mut refs = hashes
                 .as_ref()
                 .map(|h| index.candidates(h))
@@ -1152,11 +1155,34 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
                     hashes = Some(*h);
                 }
             }
+            // Or an image whose bytes are in another order.
+            if refs.is_empty()
+                && let Some((sw, h)) = &i.swapped
+            {
+                let r = index.candidates(h);
+                if !r.is_empty() {
+                    refs = r;
+                    hashes = Some(*h);
+                    swap = Some(*sw);
+                }
+            }
+            // Or a ROM whose end was left off.
+            if refs.is_empty() {
+                for (_, h) in &i.padded {
+                    let r = index.candidates(h);
+                    if !r.is_empty() {
+                        refs = r;
+                        hashes = Some(*h);
+                        break;
+                    }
+                }
+            }
             out.push(Found {
                 place,
                 size: i.size,
                 hashes,
                 refs,
+                swap,
             });
         }
         if c.broken {
@@ -1168,6 +1194,7 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
                 size: c.size,
                 hashes: None,
                 refs: Vec::new(),
+                swap: None,
             });
         }
     }
@@ -1436,6 +1463,7 @@ fn inner_renames(index: &Index, parts: &[&Found], dat: u32, entry: u32) -> Vec<(
         let Some(new) = super::rebuild::inside(&index.item(*r).name) else {
             return Vec::new();
         };
+        let new = swapped_extension(new, f.swap, &old);
         if !news.insert(new.to_lowercase()) {
             return Vec::new();
         }
@@ -1503,6 +1531,23 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// What a file is called by a DAT: the name, the DAT and the game.
 type Named = (String, String, String);
 
+/// A Nintendo 64 image in another order of bytes is not what the DAT's
+/// extension says (`.z64`): it keeps its own (`.v64`, `.n64`), or the one
+/// that tells its order when it has none of those.
+fn swapped_extension(name: String, swap: Option<super::headers::Swap>, current: &str) -> String {
+    let Some(sw) = swap else { return name };
+    let own = Path::new(current)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| ["v64", "n64"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+        .unwrap_or_else(|| sw.extension());
+    let cut = name
+        .rfind('.')
+        .filter(|i| name[*i..].find(['/', '\\']).is_none())
+        .unwrap_or(name.len());
+    format!("{}.{own}", &name[..cut])
+}
+
 /// The name of a loose file that was identified, and the DAT and game it
 /// is from.
 fn loose_name(index: &Index, f: &Found, opts: &Options, report: &mut Report) -> Option<Named> {
@@ -1521,14 +1566,15 @@ fn loose_name(index: &Index, f: &Found, opts: &Options, report: &mut Report) -> 
         .map(|r| {
             let dat = index.dats[r.dat as usize];
             let entry = index.entry(*r);
+            let name = render(
+                &opts.loose_name,
+                &opts.frontend,
+                dat,
+                entry,
+                Some(index.item(*r)),
+            );
             (
-                render(
-                    &opts.loose_name,
-                    &opts.frontend,
-                    dat,
-                    entry,
-                    Some(index.item(*r)),
-                ),
+                swapped_extension(name, f.swap, &current),
                 dat,
                 entry.name.as_str(),
             )
