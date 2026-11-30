@@ -639,7 +639,7 @@ pub struct Reading<'a> {
 /// Asks the system to give the calling thread less of the processor than
 /// the programs the person is using.
 fn lower_priority() {
-    #[cfg(unix)]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     // SAFETY: `setpriority` only changes the niceness of the calling thread.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 10);
