@@ -50,6 +50,9 @@ pub enum Output {
     Zip,
     /// One folder per game, the files in it.
     Folders,
+    /// One 7z per game, every file compressed on its own (not solid), so
+    /// one file can be read without unpacking the others.
+    SevenZ,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -481,6 +484,69 @@ fn zip_contents(path: &Path) -> Option<Vec<(String, u64, u32)>> {
     Some(v)
 }
 
+/// What a 7z holds: name, size, CRC of each file.
+fn sevenz_contents(path: &Path) -> Option<Vec<(String, u64, u32)>> {
+    let r = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty()).ok()?;
+    Some(
+        r.archive()
+            .files
+            .iter()
+            .filter(|e| !e.is_directory())
+            .map(|e| (e.name().to_string(), e.size(), e.crc as u32))
+            .collect(),
+    )
+}
+
+/// Writes the items into a 7z, then reads it back and checks every file
+/// against the size and CRC the DAT gave.
+fn write_sevenz(
+    temp: &Path,
+    items: &[PlanItem],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<bool, String> {
+    let mut w = sevenz_rust2::ArchiveWriter::create(temp).map_err(|e| e.to_string())?;
+    for i in items {
+        if cancelled() {
+            return Ok(false);
+        }
+        let f = File::open(&i.from.path).map_err(|e| e.to_string())?;
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(&i.name), Some(f))
+            .map_err(|e| e.to_string())?;
+    }
+    w.finish().map_err(|e| e.to_string())?;
+    // Read it back: the real bytes, not the sizes the header claims.
+    let mut have: HashSet<(String, u64, u32)> = HashSet::new();
+    let mut r = sevenz_rust2::ArchiveReader::open(temp, sevenz_rust2::Password::empty())
+        .map_err(|e| e.to_string())?;
+    r.for_each_entries(|e, data| {
+        if e.is_directory() {
+            return Ok(true);
+        }
+        let mut h = crc32fast::Hasher::new();
+        let mut n = 0u64;
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let k = data.read(&mut buf)?;
+            if k == 0 {
+                break;
+            }
+            h.update(&buf[..k]);
+            n += k as u64;
+        }
+        have.insert((e.name().to_string(), n, h.finalize()));
+        Ok(true)
+    })
+    .map_err(|e| e.to_string())?;
+    if items
+        .iter()
+        .all(|i| have.contains(&(i.name.clone(), i.size, i.crc32)))
+    {
+        Ok(true)
+    } else {
+        Err("romRebuildVerify".into())
+    }
+}
+
 fn folder_contents(dir: &Path) -> Option<Vec<(String, u64, u32)>> {
     let mut v = Vec::new();
     for e in walkdir::WalkDir::new(dir).sort_by_file_name() {
@@ -511,6 +577,7 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
     let have = match (output, target.is_dir()) {
         (Output::Zip, false) => zip_contents(target),
         (Output::Folders, true) => folder_contents(target),
+        (Output::SevenZ, false) => sevenz_contents(target),
         _ => None,
     };
     let Some(have) = have else {
@@ -628,6 +695,7 @@ pub fn plan(
             let target = match o.output {
                 Output::Zip => folder.join(format!("{file}.zip")),
                 Output::Folders => folder.join(&file),
+                Output::SevenZ => folder.join(format!("{file}.7z")),
             };
             if !taken.insert(PathBuf::from(target.to_string_lossy().to_lowercase())) {
                 plan.conflicts.push(Conflict {
@@ -923,6 +991,7 @@ pub fn run(
                     .collect();
                 pack::pack(&temp, &sources, cancelled).map(|p| p.is_some())
             }
+            Output::SevenZ => write_sevenz(&temp, &g.items, cancelled),
             Output::Folders => g
                 .items
                 .iter()
@@ -1050,7 +1119,7 @@ pub fn run(
                     out.replaced += 1;
                 }
                 match o.output {
-                    Output::Zip => created.push(g.target.clone()),
+                    Output::Zip | Output::SevenZ => created.push(g.target.clone()),
                     Output::Folders => {
                         for i in &g.items {
                             created.push(g.target.join(&i.name));

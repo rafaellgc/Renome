@@ -2590,7 +2590,8 @@ are preferred to archived ones.
   (and MD5 in version 3) is the file's hash; the content is not read. A
   version this reader does not know makes the file unreadable. A disk
   item's name takes `.chd` when it has none.
-- Not done: writing or converting zip with 7z/zstd, recompressing in place,
+- Done later: rebuild writes **7z** (`Output::SevenZ`, non-solid LZMA2, read back and checked against size+CRC before it goes in place).
+- Not done: writing zstd or converting zips to it, recompressing in place,
   cleaning zips, track sheets of multi-track images, writing CHD.
 
 

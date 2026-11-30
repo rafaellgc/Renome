@@ -14,7 +14,7 @@ changed in the code between releases and is kept for the unreleased work.
   that start with a **header** the DATs do not count (NES/Famicom disk,
   Atari 7800, Lynx, 512-byte copier blocks) are identified without it and
   renamed as they are; **CHD** images (v3–v5) are identified from their
-  header's SHA-1 without reading them. Writing 7z/zstd, CHD creation and
+  header's SHA-1 without reading them. Rebuild also writes **7z** (one per game, each file on its own, read back to check). Writing zstd, CHD creation and
   in-place recompression are not done.
 - ROMs, phase 3 of `docs/ROM-PLAN.md`: **Rebuild sets** (`rom rebuild`,
   and *Rebuild sets…* in the Game rule's DAT tools) builds a zip or folder

@@ -830,3 +830,63 @@ fn a_disk_image_is_identified_from_its_header_alone() {
         "disk game.chd"
     );
 }
+
+#[test]
+fn sevenz_output_is_read_back_and_undone() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (bytes(1, 5000), bytes(2, 700));
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.bin"), &a).unwrap();
+    std::fs::write(src.join("b.bin"), &b).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game"><rom name="x/one.rom" size="5000" crc="{:08x}"/><rom name="two.rom" size="700" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&b)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let out = d.path().join("out");
+    let history = History::new(d.path().join("hist"));
+    let o = Rb {
+        dest: out.clone(),
+        output: Output::SevenZ,
+        ..Rb::default()
+    };
+    let go = || {
+        let p = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        (rebuild::run(&p, &o, &history, &Hooks::none(), &|| false), p)
+    };
+    let (r, _) = go();
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let file = out.join("Game.7z");
+    assert!(file.exists());
+    let mut rd =
+        sevenz_rust2::ArchiveReader::open(&file, sevenz_rust2::Password::empty()).unwrap();
+    let mut got = std::collections::BTreeMap::new();
+    rd.for_each_entries(|e, data| {
+        let mut v = Vec::new();
+        std::io::Read::read_to_end(data, &mut v)?;
+        got.insert(e.name().to_string(), v);
+        Ok(true)
+    })
+    .unwrap();
+    assert_eq!(got["x/one.rom"], a);
+    assert_eq!(got["two.rom"], b);
+    // A second run finds it complete.
+    let (r2, p2) = go();
+    assert_eq!(r2.made, 0, "{:?}", p2.totals);
+    history.undo(r.history_id.as_deref().unwrap()).unwrap();
+    assert!(!file.exists());
+}

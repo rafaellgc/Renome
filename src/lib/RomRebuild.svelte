@@ -58,6 +58,7 @@
       <label>{t("romRebuildFormat")}
         <select bind:value={output}>
           <option value="zip">{t("romRebuildZip")}</option>
+          <option value="sevenZ">{t("romRebuildSevenZ")}</option>
           <option value="folders">{t("romRebuildFolders")}</option>
         </select>
       </label>

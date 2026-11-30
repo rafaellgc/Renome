@@ -1767,9 +1767,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "argRomRebuildFormat",
         [
-            "Um zip por jogo (zip) ou uma pasta por jogo (folders)",
-            "A zip per game (zip) or a folder per game (folders)",
-            "Un zip por juego (zip) o una carpeta por juego (folders)",
+            "Um zip (zip), um 7z (7z) ou uma pasta (folders) por jogo",
+            "A zip (zip), a 7z (7z) or a folder (folders) per game",
+            "Un zip (zip), un 7z (7z) o una carpeta (folders) por juego",
         ],
     ),
     (
@@ -1794,6 +1794,14 @@ const CLI: &[(&str, [&str; 3])] = &[
             "Pasta dos conjuntos substituídos (padrão: _replaced dentro do destino)",
             "Folder for replaced sets (default: _replaced in the destination)",
             "Carpeta de los conjuntos reemplazados (por defecto: _replaced dentro del destino)",
+        ],
+    ),
+    (
+        "romRebuildVerify",
+        [
+            "O 7z gravado não confere com o que o DAT pede; foi descartado",
+            "The 7z written does not match what the DAT asks for; it was discarded",
+            "El 7z escrito no coincide con lo que pide el DAT; se descartó",
         ],
     ),
     (

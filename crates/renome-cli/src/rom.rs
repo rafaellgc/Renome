@@ -481,6 +481,7 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
     };
     let output = match m.get_one::<String>("format").map(String::as_str) {
         Some("folders") => Output::Folders,
+        Some("7z") => Output::SevenZ,
         _ => Output::Zip,
     };
     let o = rebuild::Options {
