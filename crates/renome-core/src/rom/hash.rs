@@ -61,6 +61,8 @@ pub struct Container {
     pub inners: Vec<Inner>,
     /// The archive could not be opened (its inside is unknown).
     pub broken: bool,
+    /// Which header rules the person added were used (0: none).
+    pub rules: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -126,6 +128,17 @@ pub fn examine(
     strong: bool,
     tick: &dyn Fn(u64) -> bool,
 ) -> Option<Container> {
+    examine_with(path, wanted, strong, &super::headers::Rules::default(), tick)
+}
+
+/// [`examine`], with the header rules the person added.
+pub fn examine_with(
+    path: &Path,
+    wanted: &dyn Fn(u64) -> bool,
+    strong: bool,
+    rules: &super::headers::Rules,
+    tick: &dyn Fn(u64) -> bool,
+) -> Option<Container> {
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let mut c = Container {
         path: path.to_path_buf(),
@@ -133,6 +146,7 @@ pub fn examine(
         archive: false,
         inners: Vec::new(),
         broken: false,
+        rules: rules.fingerprint(),
     };
     let Some(kind) = archive_of(path) else {
         let mut inner = Inner {
@@ -168,7 +182,7 @@ pub fn examine(
             }
         }
         // A header the DATs do not count: the file may be what follows it.
-        if let Some(skip) = loose_header(path, size)
+        if let Some(skip) = loose_header(path, size, rules)
             && wanted(size - skip as u64)
         {
             match File::open(path).and_then(|mut f| {
@@ -201,12 +215,12 @@ pub fn examine(
 }
 
 /// The length of the header the file at `path` starts with, if any.
-fn loose_header(path: &Path, size: u64) -> Option<usize> {
+fn loose_header(path: &Path, size: u64, rules: &super::headers::Rules) -> Option<usize> {
     let mut head = vec![0u8; super::headers::PEEK.min(size as usize)];
     File::open(path)
         .and_then(|mut f| f.read_exact(&mut head))
         .ok()?;
-    super::headers::header_len(&head, size).filter(|n| (*n as u64) < size)
+    rules.header_len(&head, size).filter(|n| (*n as u64) < size)
 }
 
 /// An inner file read through `r` (or only listed).
@@ -395,6 +409,9 @@ struct SavedContainer {
     /// Made by a reader that looked for headers (older entries did not).
     #[serde(default)]
     headers: bool,
+    /// Which header rules the person had added then (0: none).
+    #[serde(default)]
+    rules: u64,
     stamp: Stamp,
     archive: bool,
     broken: bool,
@@ -480,14 +497,24 @@ impl HashStore {
     /// What was kept for a file whose size and date are still as they were,
     /// whatever was wanted when it was kept.
     pub fn recorded(&self, path: &Path) -> Option<Container> {
-        self.get(path, &|_| false, false)
+        self.get(path, &|_| false, false, None)
     }
 
-    fn get(&self, path: &Path, wanted: &dyn Fn(u64) -> bool, strong: bool) -> Option<Container> {
+    /// What was kept, when it was kept under the same added header rules
+    /// as `rules` (`None`: whichever).
+    fn get(
+        &self,
+        path: &Path,
+        wanted: &dyn Fn(u64) -> bool,
+        strong: bool,
+        rules: Option<&super::headers::Rules>,
+    ) -> Option<Container> {
         let stamp = stamp_of(path)?;
         let map = self.map.locked();
         let s = map.get(path.to_str()?)?;
-        if s.stamp != stamp || (!s.archive && !s.headers) {
+        if s.stamp != stamp
+            || (!s.archive && (!s.headers || rules.is_some_and(|r| s.rules != r.fingerprint())))
+        {
             return None;
         }
         let mut inners = Vec::new();
@@ -526,7 +553,7 @@ impl HashStore {
             // A header whose rest is wanted now, and was not looked at before.
             if headerless.is_none()
                 && !s.archive
-                && loose_header(path, i.size).is_some_and(|n| wanted(i.size - n as u64))
+                && loose_header(path, i.size, rules.unwrap_or(&super::headers::Rules::default())).is_some_and(|n| wanted(i.size - n as u64))
             {
                 return None;
             }
@@ -544,6 +571,7 @@ impl HashStore {
             archive: s.archive,
             inners,
             broken: s.broken,
+            rules: s.rules,
         })
     }
 
@@ -582,6 +610,7 @@ impl HashStore {
             key.to_string(),
             SavedContainer {
                 headers: true,
+                rules: c.rules,
                 stamp,
                 archive: c.archive,
                 broken: c.broken,
@@ -601,6 +630,8 @@ pub struct Reading<'a> {
     pub threads: usize,
     /// Ignore what the store has kept (it is written anew).
     pub fresh: bool,
+    /// The header rules the person added.
+    pub rules: &'a super::headers::Rules,
 }
 
 /// Examines `paths` with a few threads at a time. `progress` gets the
@@ -638,7 +669,7 @@ pub fn examine_all(
                     }
                     let p = &paths[i];
                     let kept = (!how.fresh)
-                        .then(|| store.get(p, how.wanted, how.strong))
+                        .then(|| store.get(p, how.wanted, how.strong, Some(how.rules)))
                         .flatten();
                     let c = match kept {
                         Some(c) => {
@@ -646,7 +677,7 @@ pub fn examine_all(
                             Some(c)
                         }
                         None => {
-                            let c = examine(p, how.wanted, how.strong, &tick);
+                            let c = examine_with(p, how.wanted, how.strong, how.rules, &tick);
                             if let Some(c) = &c {
                                 store.put(c);
                             }
@@ -728,6 +759,7 @@ mod tests {
             strong: false,
             threads: 2,
             fresh: false,
+            rules: &crate::rom::headers::Rules::default(),
         };
         let got = examine_all(&[a, b], &how, &store, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(got[0].inners[0].hashes.unwrap().crc32, 0x3524_41C2);
@@ -776,6 +808,7 @@ mod tests {
             strong: false,
             threads: 1,
             fresh: false,
+            rules: &crate::rom::headers::Rules::default(),
         };
         let store = HashStore::open(&file);
         examine_all(
@@ -789,12 +822,12 @@ mod tests {
         assert!(file.exists());
         let again = HashStore::open(&file);
         assert_eq!(again.len(), 1);
-        assert!(again.get(&a, &|_| true, false).is_some());
+        assert!(again.get(&a, &|_| true, false, None).is_some());
         // Needing MD5 and SHA-1 now, what was kept is not enough.
-        assert!(again.get(&a, &|_| true, true).is_none());
+        assert!(again.get(&a, &|_| true, true, None).is_none());
         // The file changed: nothing kept for it.
         std::fs::write(&a, b"abcd").unwrap();
-        assert!(again.get(&a, &|_| true, false).is_none());
+        assert!(again.get(&a, &|_| true, false, None).is_none());
     }
 
     #[test]
@@ -808,6 +841,7 @@ mod tests {
             strong: false,
             threads: 1,
             fresh: false,
+            rules: &crate::rom::headers::Rules::default(),
         };
         examine_all(
             std::slice::from_ref(&a),
@@ -818,7 +852,7 @@ mod tests {
         )
         .unwrap();
         std::fs::rename(&a, &b).unwrap();
-        assert!(store.get(&b, &|_| true, false).is_none());
+        assert!(store.get(&b, &|_| true, false, None).is_none());
         let op = crate::apply::Operation {
             from: a.clone(),
             to: b.clone(),
@@ -826,7 +860,7 @@ mod tests {
             within: None,
         };
         store.follow(&[op]);
-        assert!(store.get(&b, &|_| true, false).is_some());
+        assert!(store.get(&b, &|_| true, false, None).is_some());
         assert_eq!(store.len(), 1, "the old name is gone");
         // A file changed since is not followed.
         let c = tempfile(d.path(), "c.bin", b"abcd");
@@ -848,7 +882,7 @@ mod tests {
             copy: false,
             within: None,
         }]);
-        assert!(store.get(&e, &|_| true, false).is_none());
+        assert!(store.get(&e, &|_| true, false, None).is_none());
     }
 
     #[test]
@@ -860,6 +894,7 @@ mod tests {
             strong: false,
             threads: 1,
             fresh: false,
+            rules: &crate::rom::headers::Rules::default(),
         };
         let r = examine_all(&[a], &how, &HashStore::memory(), &mut |_, _| {}, &|| true);
         assert!(r.is_none());

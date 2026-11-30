@@ -474,6 +474,13 @@ fn rom_input(c: Command) -> Command {
                 .allow_hyphen_values(true)
                 .value_name("TERM"),
         )
+        .arg(
+            Arg::new("header-rule")
+                .long("header-rule")
+                .help(t("argRomHeaderRule", &[]))
+                .action(ArgAction::Append)
+                .value_name("RULE"),
+        )
 }
 
 /// The options `rom scan` and `rom rename` share.

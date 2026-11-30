@@ -644,6 +644,8 @@
         <label>{label("ignore")} <textarea rows="3" bind:value={r.ignore} spellcheck="false"></textarea></label>
         <label>{label("filter")} <textarea rows="2" class="mono" bind:value={r.filter} placeholder="region:Europe&#10;-beta" spellcheck="false"></textarea></label>
         <p class="hint">{optHint("filter")}</p>
+        <label>{label("headerRules")} <textarea rows="2" class="mono" bind:value={r.headerRules} placeholder="sig 4e45531a 16" spellcheck="false"></textarea></label>
+        <p class="hint">{optHint("headerRules")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}</span></label>
         <h4 class="sect">{t("sectSearch")}</h4>
         {#if rom}

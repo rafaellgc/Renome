@@ -970,3 +970,68 @@ fn disk_images_are_copied_in_rebuild_beside_the_zip_or_inside_the_folder() {
         assert!(!out.join("Mixed").exists(), "{output:?}");
     }
 }
+
+#[test]
+fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let body = bytes(5, 2048);
+    let mut one = b"NES\x1a".to_vec();
+    one.extend_from_slice(&[0u8; 12]);
+    one.extend_from_slice(&body);
+    // A system the program does not know, told by a rule the person adds.
+    let other = bytes(6, 900);
+    let mut two = b"TSTHDR!!".to_vec();
+    two.extend_from_slice(&[0u8; 24]);
+    two.extend_from_slice(&other);
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("one.nes"), &one).unwrap();
+    std::fs::write(src.join("two.bin"), &two).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="One"><rom name="one.rom" size="2048" crc="{:08x}"/></game>
+<game name="Two"><rom name="two.rom" size="900" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&body),
+        crc32fast::hash(&other)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    renome_core::rom::headers::validate("sig 545354484452212 32").unwrap_err();
+    for output in [Output::Zip, Output::Folders] {
+        let out = d.path().join(format!("out-{output:?}"));
+        let history = History::new(d.path().join(format!("hist-{output:?}")));
+        let o = Rb {
+            dest: out.clone(),
+            output,
+            fresh: true,
+            header_rules: "sig 5453544844522121 32".into(),
+            ..Rb::default()
+        };
+        let plan = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(plan.totals.complete, 2, "{:?}", plan.totals);
+        let r = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+        assert!(r.errors.is_empty(), "{output:?}: {:?}", r.errors);
+        if output == Output::Folders {
+            assert_eq!(std::fs::read(out.join("One/one.rom")).unwrap(), body);
+            assert_eq!(std::fs::read(out.join("Two/two.rom")).unwrap(), other);
+        } else {
+            let mut z = zip::ZipArchive::new(std::fs::File::open(out.join("One.zip")).unwrap())
+                .unwrap();
+            let mut got = Vec::new();
+            std::io::Read::read_to_end(&mut z.by_name("one.rom").unwrap(), &mut got).unwrap();
+            assert_eq!(got, body);
+        }
+    }
+    // The originals are as they were.
+    assert_eq!(std::fs::read(src.join("one.nes")).unwrap(), one);
+}

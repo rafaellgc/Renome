@@ -1271,6 +1271,13 @@ pub const RULES: &[RuleSpec] = &[
                 "romFilter",
                 Some("romFilterHint"),
             ),
+            o(
+                "headerRules",
+                Kind::Lines,
+                EMPTY,
+                "romHeaderRules",
+                Some("romHeaderRulesHint"),
+            ),
             o("extensions", Kind::Text, EMPTY, "romExts", None),
             o("byDat", Kind::Bool, NO, "romByDat", Some("romByDatHint")),
             o("fresh", Kind::Bool, NO, "romFresh", None),

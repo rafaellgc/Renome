@@ -74,6 +74,8 @@ pub struct Options {
     pub extensions: Vec<String>,
     pub threads: usize,
     pub fresh: bool,
+    /// Headers of other systems the person added (see [`super::headers`]).
+    pub header_rules: String,
 }
 
 impl Default for Options {
@@ -90,6 +92,7 @@ impl Default for Options {
             extensions: Vec::new(),
             threads: 0,
             fresh: false,
+            header_rules: String::new(),
         }
     }
 }
@@ -100,6 +103,10 @@ impl Default for Options {
 pub struct Origin {
     pub path: PathBuf,
     pub inner: Option<String>,
+    /// Bytes at the start of the file the DAT does not count (a header):
+    /// the set gets the file without them.
+    #[serde(default)]
+    pub skip: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -376,7 +383,7 @@ impl Sources {
                     && item.md5.is_none_or(|x| s.hashes.md5.is_none_or(|y| x == y))
                     && item.size.is_none_or(|x| x == s.hashes.size)
             })
-            .min_by_key(|s| s.origin.inner.is_some())
+            .min_by_key(|s| (s.origin.inner.is_some(), s.origin.skip > 0))
     }
 }
 
@@ -437,11 +444,13 @@ fn read_sources(
         .flat_map(|e| e.items.iter())
         .any(|i| i.size.is_none() && i.kind != Kind::Disk && wanted(i));
     let want = |s: u64| any_sizeless || sizes.contains(&s);
+    let rules = super::headers::Rules::parse(&o.header_rules).ok()?;
     let how = Reading {
         wanted: &want,
         strong: true,
         threads: if o.threads == 0 { 4 } else { o.threads },
         fresh: o.fresh,
+        rules: &rules,
     };
     let containers: Vec<Container> = examine_all(&paths, &how, store, progress, cancelled)?;
     for c in containers {
@@ -453,20 +462,35 @@ fn read_sources(
                         Origin {
                             path: c.path.clone(),
                             inner: Some(i.name),
+                            skip: 0,
                         },
                         h,
                     );
                 }
             }
             src.inners.insert(c.path, n);
-        } else if let Some(h) = c.inners.into_iter().next().and_then(|i| i.hashes) {
-            src.add(
-                Origin {
-                    path: c.path,
-                    inner: None,
-                },
-                h,
-            );
+        } else if let Some(i) = c.inners.into_iter().next() {
+            if let Some(h) = i.hashes {
+                src.add(
+                    Origin {
+                        path: c.path.clone(),
+                        inner: None,
+                        skip: 0,
+                    },
+                    h,
+                );
+            }
+            // The same file without a header the DATs do not count.
+            if let Some((skip, h)) = i.headerless {
+                src.add(
+                    Origin {
+                        path: c.path,
+                        inner: None,
+                        skip,
+                    },
+                    h,
+                );
+            }
         }
     }
     Some(src)
@@ -899,7 +923,10 @@ fn stage(
             }
         }
     }
-    if wanted.is_empty() {
+    let headers = games
+        .iter()
+        .any(|g| g.items.iter().any(|i| i.from.skip > 0));
+    if wanted.is_empty() && !headers {
         return Ok(true);
     }
     fs::create_dir_all(stage_dir).map_err(|e| e.to_string())?;
@@ -980,6 +1007,31 @@ fn stage(
                     return Err(e);
                 }
             }
+        }
+    }
+    // Files with a header the DAT does not count: what follows it is
+    // written out to be the file (the original is never touched).
+    let mut cut: HashMap<(PathBuf, usize), PathBuf> = HashMap::new();
+    for g in games.iter_mut() {
+        for i in &mut g.items {
+            if i.from.skip == 0 || i.from.inner.is_some() {
+                continue;
+            }
+            let key = (i.from.path.clone(), i.from.skip);
+            if !cut.contains_key(&key) {
+                if cancelled() {
+                    return Ok(false);
+                }
+                let to = next(stage_dir);
+                let mut f = File::open(&i.from.path).map_err(|e| e.to_string())?;
+                std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(i.from.skip as u64))
+                    .map_err(|e| e.to_string())?;
+                let mut o = File::create(&to).map_err(|e| e.to_string())?;
+                std::io::copy(&mut f, &mut o).map_err(|e| e.to_string())?;
+                cut.insert(key.clone(), to);
+            }
+            i.from.path = cut[&key].clone();
+            i.from.skip = 0;
         }
     }
     for g in games.iter_mut() {
