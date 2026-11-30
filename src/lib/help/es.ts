@@ -941,6 +941,19 @@ ${ex("Película.es.ass", "Película.es.srt")}
 </ol>
 <h4>La lista de DAT</h4>
 <p>La tarjeta muestra los DAT por su nombre (la ruta completa está en la sugerencia), con cuántos juegos tiene cada uno y el total arriba. La lista se desplaza sola y tiene <b>búsqueda</b> por nombre. Cada fila tiene un botón para <b>quitarla de la lista</b>, y <b>Quitar todos</b> lo limpia todo. Al añadir una <b>carpeta</b>, los DAT que tiene entran uno a uno (el aviso dice cuántos), para que quite los que no le interesan. Un archivo que desapareció aparece como <b>no encontrado</b>, y uno que no es DAT dice por qué.</p>
+<h4>Dónde conseguir DAT</h4>
+<p>Los DAT los hacen y mantienen los proyectos de preservación, no Renome, y Renome no los descarga: consíguelos en el proyecto y añade el archivo o la carpeta a la tarjeta. Cada sitio tiene sus propias reglas de uso, así que léelas. Algunos puntos de partida:</p>
+<ul>
+<li><b>No-Intro</b> (consolas de cartucho y portátiles): <code>https://no-intro.org</code>, los DAT salen de <code>https://datomatic.no-intro.org</code></li>
+<li><b>Redump</b> (discos): <code>http://redump.org/downloads/</code></li>
+<li><b>TOSEC</b> (ordenadores y más): <code>https://www.tosecdev.org/downloads</code></li>
+<li><b>MAME</b> (arcade): <code>https://www.mamedev.org</code> and <code>https://github.com/mamedev/mame</code>; los paquetes de DAT de <b>progetto-SNAPS</b>: <code>https://www.progettosnaps.net/dats/</code>; <b>Pleasuredome</b>: <code>https://www.pleasuredome.org.uk</code></li>
+<li><b>FinalBurn Neo</b>: <code>https://github.com/finalburnneo/FBNeo</code> (la carpeta <code>dats</code>)</li>
+<li><b>libretro-database</b> (muchos sistemas): <code>https://github.com/libretro/libretro-database</code> (las carpetas <code>dat</code> y <code>metadat</code>)</li>
+<li><b>Total DOS Collection</b> (DOS): <code>http://www.totaldoscollection.org/nugnugnug/</code></li>
+<li><b>ADVANsCEne</b> (listas de portátiles de la escena): <code>https://www.advanscene.com</code></li>
+<li><b>TruRip</b> (conjuntos de discos antiguos): el sitio ya no existe; los últimos conjuntos están en el Internet Archive (<code>https://archive.org</code>, busca "Trurip Dats")</li>
+</ul>
 <h4>Cómo identifica</h4>
 <p>Solo el <b>contenido</b> identifica: el tamaño y los códigos del archivo se comparan con los del DAT. El nombre del archivo nunca decide (solo sirve de pista, en el informe, para decir que un archivo desconocido tiene el nombre de un elemento, pero otro tamaño u otro contenido). Los archivos dentro de <b>zip, 7z y RAR</b> se leen por dentro; un comprimido que tiene <b>todos</b> los archivos de un juego, y nada más, recibe el nombre del juego (el nombre de los archivos de dentro se comprueba: si difiere del DAT, el botón <b>Corregir nombres dentro de los archivos</b> los regraba). Solo se lee lo que puede coincidir: un archivo cuyo tamaño no tiene ningún elemento ni se abre. Lo ya leído queda guardado mientras el tamaño y la fecha del archivo no cambien; <b>Leer todo de nuevo</b> lo ignora.</p>
 <h4>El estado de cada juego</h4>
