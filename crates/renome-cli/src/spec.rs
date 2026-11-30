@@ -475,6 +475,12 @@ fn rom_input(c: Command) -> Command {
                 .value_name("TERM"),
         )
         .arg(
+            Arg::new("gentle")
+                .long("gentle")
+                .help(t("argRomGentle", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
             Arg::new("header-rule")
                 .long("header-rule")
                 .help(t("argRomHeaderRule", &[]))

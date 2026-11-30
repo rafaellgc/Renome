@@ -1035,3 +1035,48 @@ fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
     // The originals are as they were.
     assert_eq!(std::fs::read(src.join("one.nes")).unwrap(), one);
 }
+
+#[test]
+fn standalone_sets_take_the_bios_chain_and_the_devices() {
+    use renome_core::rom::rebuild::{self, Mode, Options as Rb};
+    let d = tempfile::tempdir().unwrap();
+    let (m, dv, b1, b0) = (bytes(1, 100), bytes(2, 110), bytes(3, 120), bytes(4, 130));
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    for (n, b) in [("m", &m), ("dv", &dv), ("b1", &b1), ("b0", &b0)] {
+        std::fs::write(src.join(n), b).unwrap();
+    }
+    let rom = |n: &str, b: &Vec<u8>| {
+        format!(r#"<rom name="{n}" size="{}" crc="{:08x}"/>"#, b.len(), crc32fast::hash(b))
+    };
+    let xml = format!(
+        r#"<mame><machine name="m" romof="bios1">{}<device_ref name="dev"/></machine>
+<machine name="dev" isdevice="yes">{}</machine>
+<machine name="bios1" isbios="yes" romof="bios0">{}</machine>
+<machine name="bios0" isbios="yes">{}</machine></mame>"#,
+        rom("m.rom", &m),
+        rom("dev.rom", &dv),
+        rom("b1.rom", &b1),
+        rom("b0.rom", &b0)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let o = Rb {
+        dest: d.path().join("out"),
+        mode: Mode::Standalone,
+        ..Rb::default()
+    };
+    let plan = rebuild::plan(
+        &dats,
+        std::slice::from_ref(&src),
+        &o,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let g = plan.games.iter().find(|g| g.name == "m").unwrap();
+    let mut names: Vec<&str> = g.items.iter().map(|i| i.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["b0.rom", "b1.rom", "dev.rom", "m.rom"]);
+}

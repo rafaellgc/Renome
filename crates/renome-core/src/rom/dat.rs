@@ -43,6 +43,8 @@ pub struct Entry {
     pub parent: Option<String>,
     /// The BIOS set it needs.
     pub bios_of: Option<String>,
+    /// The devices (machines of their own, with files) it uses.
+    pub devices: Vec<String>,
     pub items: Vec<Item>,
 }
 
@@ -323,10 +325,17 @@ fn parse_xml(text: &str) -> Result<Dat, String> {
     if root.has_tag_name("dat") {
         return super::dattext::parse_scene(&doc);
     }
-    if !root.has_tag_name("datafile") {
+    // The list a MAME program writes of its own machines has `mame` at
+    // the top and no header.
+    let listing = root.has_tag_name("mame");
+    if !root.has_tag_name("datafile") && !listing {
         return Err("datNotDat".into());
     }
     let mut dat = Dat::default();
+    if listing {
+        dat.name = "MAME".into();
+        dat.version = root.attribute("build").unwrap_or_default().to_string();
+    }
     for n in root.children().filter(|n| n.is_element()) {
         match n.tag_name().name() {
             "header" => {
@@ -377,6 +386,13 @@ fn entry(n: roxmltree::Node, skipped: &mut usize) -> Entry {
             "rom" => push(&mut e, c, Kind::Rom, skipped),
             "disk" => push(&mut e, c, Kind::Disk, skipped),
             "sample" => push(&mut e, c, Kind::Sample, skipped),
+            "device_ref" => {
+                if let Some(d) = c.attribute("name").filter(|d| !d.is_empty())
+                    && !e.devices.iter().any(|x| x == d)
+                {
+                    e.devices.push(d.to_string());
+                }
+            }
             _ => {}
         }
     }

@@ -1281,6 +1281,7 @@ pub const RULES: &[RuleSpec] = &[
             o("extensions", Kind::Text, EMPTY, "romExts", None),
             o("byDat", Kind::Bool, NO, "romByDat", Some("romByDatHint")),
             o("fresh", Kind::Bool, NO, "romFresh", None),
+            o("gentle", Kind::Bool, NO, "romGentle", Some("romGentleHint")),
             o("pack", Kind::Bool, NO, "romPack", Some("romPackHint")),
         ],
     },

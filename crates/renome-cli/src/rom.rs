@@ -41,6 +41,7 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
         fresh: m.get_flag("fresh"),
         show_nodump: !m.get_flag("no-nodump"),
         header_rules: header_rules(m)?,
+        gentle: m.get_flag("gentle"),
         ..Options::default()
     };
     if let Some(n) = m.get_one::<String>("name") {
@@ -511,6 +512,7 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
         threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
         fresh: m.get_flag("fresh"),
         header_rules: header_rules(m)?,
+        gentle: m.get_flag("gentle"),
     };
     let system = m
         .get_one::<String>("system")

@@ -44,6 +44,8 @@ pub struct Options {
     pub fresh: bool,
     /// Headers of other systems the person added (see [`super::headers`]).
     pub header_rules: String,
+    /// Spare the computer: one file at a time, at a lower priority.
+    pub gentle: bool,
     /// List the items nobody has dumped.
     pub show_nodump: bool,
     /// The name of a loose file, from the DAT's fields.
@@ -62,6 +64,7 @@ impl Default for Options {
             threads: 0,
             fresh: false,
             header_rules: String::new(),
+            gentle: false,
             show_nodump: true,
             loose_name: "{file}".into(),
             archive_name: "{game}".into(),
@@ -778,6 +781,7 @@ pub fn scan(
         threads,
         fresh: opts.fresh,
         rules: &rules,
+        gentle: opts.gentle,
     };
     let Some(mut containers) = hash::examine_all(&paths, &how, store, progress, cancelled) else {
         return Ok(None);

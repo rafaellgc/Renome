@@ -76,6 +76,8 @@ pub struct Options {
     pub fresh: bool,
     /// Headers of other systems the person added (see [`super::headers`]).
     pub header_rules: String,
+    /// Spare the computer: one file at a time, at a lower priority.
+    pub gentle: bool,
 }
 
 impl Default for Options {
@@ -93,6 +95,7 @@ impl Default for Options {
             threads: 0,
             fresh: false,
             header_rules: String::new(),
+            gentle: false,
         }
     }
 }
@@ -265,13 +268,31 @@ fn sets<'a>(dat: &'a Dat, mode: Mode, conflicts: &mut Vec<Conflict>) -> Vec<SetD
             .iter()
             .map(|e| {
                 let mut items = all(e);
-                if let Some(bios) = e.bios_of.as_deref().and_then(|b| by_name.get(b)) {
-                    let have: HashSet<String> =
-                        items.iter().map(|i| i.name.to_lowercase()).collect();
+                // The BIOS chain (a BIOS can have one of its own) and the
+                // devices the machine uses, and theirs, each once.
+                let mut have: HashSet<String> =
+                    items.iter().map(|i| i.name.to_lowercase()).collect();
+                let mut seen: HashSet<&str> = HashSet::from([e.name.as_str()]);
+                let mut queue: Vec<&'a Entry> = Vec::new();
+                let mut next = |from: &'a Entry, queue: &mut Vec<&'a Entry>| {
+                    for n in from.bios_of.iter().chain(from.devices.iter()) {
+                        if let Some(x) = by_name.get(n.as_str())
+                            && seen.insert(x.name.as_str())
+                        {
+                            queue.push(x);
+                        }
+                    }
+                };
+                next(e, &mut queue);
+                let mut at = 0;
+                while at < queue.len() {
+                    let x = queue[at];
+                    at += 1;
+                    next(x, &mut queue);
                     items.extend(
-                        own(bios)
+                        own(x)
                             .into_iter()
-                            .filter(|i| !have.contains(&i.name.to_lowercase())),
+                            .filter(|i| have.insert(i.name.to_lowercase())),
                     );
                 }
                 SetDef { entry: e, items }
@@ -451,6 +472,7 @@ fn read_sources(
         threads: if o.threads == 0 { 4 } else { o.threads },
         fresh: o.fresh,
         rules: &rules,
+        gentle: o.gentle,
     };
     let containers: Vec<Container> = examine_all(&paths, &how, store, progress, cancelled)?;
     for c in containers {

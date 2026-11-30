@@ -353,8 +353,14 @@ pub(crate) async fn rom_rebuild_plan(
     let stop = stop_signal(&app);
     let emitter = app.clone();
     let mut options = options;
-    if let renome_core::rules::Rule::Rom { header_rules, .. } = &rule {
+    if let renome_core::rules::Rule::Rom {
+        header_rules,
+        gentle,
+        ..
+    } = &rule
+    {
         options.header_rules = header_rules.clone();
+        options.gentle = *gentle;
     }
     in_background(app, move |state| {
         let _disk = state.busy_disk.locked();

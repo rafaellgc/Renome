@@ -647,6 +647,7 @@
         <label>{label("headerRules")} <textarea rows="2" class="mono" bind:value={r.headerRules} placeholder="sig 4e45531a 16" spellcheck="false"></textarea></label>
         <p class="hint">{optHint("headerRules")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}</span></label>
+        <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
         <h4 class="sect">{t("sectSearch")}</h4>
         {#if rom}
           <div class="movie-actions">

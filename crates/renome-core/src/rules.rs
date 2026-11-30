@@ -566,6 +566,10 @@ pub enum Rule {
         /// [`crate::rom::headers`].
         #[serde(default)]
         header_rules: String,
+        /// Spare the computer: files are read one at a time, at a lower
+        /// priority (slower, and the computer stays free for other uses).
+        #[serde(default)]
+        gentle: bool,
     },
     /// Subtitle tools (see [`crate::subtext`], [`crate::mkvsubs`]): other
     /// text formats named `.srt` (the app then makes them SubRip); the

@@ -1610,6 +1610,14 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argRomGentle",
+        [
+            "Poupa o computador: um arquivo por vez, com prioridade baixa (mais lento)",
+            "Spares the computer: one file at a time, at a low priority (slower)",
+            "Cuida el equipo: un archivo a la vez, con prioridad baja (más lento)",
+        ],
+    ),
+    (
         "argRomHeaderRule",
         [
             "Cabeçalho de outro sistema: \"sig HEX TAMANHO\" ou \"size MÓDULO RESTO TAMANHO\"; repita para vários",

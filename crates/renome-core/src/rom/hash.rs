@@ -632,6 +632,18 @@ pub struct Reading<'a> {
     pub fresh: bool,
     /// The header rules the person added.
     pub rules: &'a super::headers::Rules,
+    /// Spare the computer: one file at a time, at a lower priority.
+    pub gentle: bool,
+}
+
+/// Asks the system to give the calling thread less of the processor than
+/// the programs the person is using.
+fn lower_priority() {
+    #[cfg(unix)]
+    // SAFETY: `setpriority` only changes the niceness of the calling thread.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
 }
 
 /// Examines `paths` with a few threads at a time. `progress` gets the
@@ -654,10 +666,13 @@ pub fn examine_all(
     let finished = AtomicUsize::new(0);
     let out: Mutex<Vec<Option<Container>>> = Mutex::new(vec![None; paths.len()]);
     let stopped = Arc::new(AtomicBool::new(false));
-    let threads = how.threads.clamp(1, 16).min(paths.len().max(1));
+    let threads = if how.gentle { 1 } else { how.threads.clamp(1, 16) }.min(paths.len().max(1));
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
+                if how.gentle {
+                    lower_priority();
+                }
                 let tick = |n: u64| {
                     done.fetch_add(n, Ordering::Relaxed);
                     !cancelled() && !stopped.load(Ordering::Relaxed)
@@ -760,6 +775,7 @@ mod tests {
             threads: 2,
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
+            gentle: false,
         };
         let got = examine_all(&[a, b], &how, &store, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(got[0].inners[0].hashes.unwrap().crc32, 0x3524_41C2);
@@ -809,6 +825,7 @@ mod tests {
             threads: 1,
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
+            gentle: false,
         };
         let store = HashStore::open(&file);
         examine_all(
@@ -842,6 +859,7 @@ mod tests {
             threads: 1,
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
+            gentle: false,
         };
         examine_all(
             std::slice::from_ref(&a),
@@ -895,6 +913,7 @@ mod tests {
             threads: 1,
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
+            gentle: false,
         };
         let r = examine_all(&[a], &how, &HashStore::memory(), &mut |_, _| {}, &|| true);
         assert!(r.is_none());
