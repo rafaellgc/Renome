@@ -758,4 +758,29 @@ A pedido ("ignorar a criação de CHD e fazer os outros"):
   reconstrução; "no lugar" = grava ao lado, confere, move o antigo para
   `_replaced` (ou pasta escolhida), troca. Um item do Histórico.
 
-Continua fora: zip bit a bit (torrentzip), criar/converter CHD.
+Continua fora: zip bit a bit (torrentzip).
+
+## 20. CHD: criar, conferir, desmontar, recomprimir (2026-11-30)
+
+Decisão do usuário: **empacotar o chdman** em vez de chamar um programa de
+fora. Verificado no código do MAME 0.289: `chdman.cpp`, `chd.cpp`, todo
+`src/lib/util` e o núcleo `src/osd` que ele liga são BSD-3-Clause (ou MIT /
+domínio público); as bibliotecas (zlib, zstd BSD, FLAC BSD, expat e
+utf8proc MIT, LZMA SDK domínio público, AES-256-CBC MIT) são permissivas. O
+MAME como um todo é GPL-2, mas os arquivos GPL (vídeo, shaders) não entram
+no chdman. Os avisos vão em `THIRD-PARTY-NOTICES.md`.
+
+- Três cópias no repositório (`crates/renome-core/assets/chdman/`): Windows
+  x64 (o `chdman.exe` do lançamento oficial, SHA-256 conferido), Linux x64
+  (`tools/chdman/build.py` num contêiner Ubuntu 22.04: pede no máximo
+  glibc 2.34) e macOS universal (compilado na VM, uma vez por arquitetura e
+  unido com `lipo`; só a fatia Intel foi executada na VM, a Apple Silicon
+  será exercitada pelo teste da CI no macOS).
+- `build.rs` põe a cópia do sistema de destino dentro do executável; nada a
+  instalar, funciona sem internet. Sem cópia (outras arquiteturas), as
+  ações dizem `chdUnavailable`.
+- Achado: o chdman trava (laço, 100% de CPU) ao conferir uma imagem de CD
+  danificada em certos pontos; o Renome encerra o processo após 60 s sem
+  saída.
+- Fora: laserdisc, ARM no Windows/Linux, baixar DATs (o manual só lista os
+  endereços dos projetos).

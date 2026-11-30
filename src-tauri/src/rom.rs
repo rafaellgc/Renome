@@ -405,6 +405,56 @@ pub(crate) async fn rom_rebuild_plan(
     .await?
 }
 
+/// CHD disk images (`create`, `verify`, `info`, `extract`, `recompress`)
+/// with the chdman the program carries; `rom-progress` as it works. The
+/// images made are one History entry.
+#[tauri::command]
+pub(crate) async fn rom_chd(
+    app: AppHandle,
+    action: String,
+    inputs: Vec<PathBuf>,
+    out_dir: Option<PathBuf>,
+    codecs: Option<String>,
+    kind: Option<String>,
+) -> Result<renome_services::chd::Outcome, String> {
+    use renome_services::chd as svc;
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let action = svc::Action::parse(&action).ok_or("chdNoAction")?;
+        let _disk = state.busy_disk.locked();
+        let _lock = if action.writes() {
+            renome_services::RenameLock::take(|| ()).ok()
+        } else {
+            None
+        };
+        let req = svc::Request {
+            action,
+            inputs,
+            out_dir,
+            codecs,
+            kind: match kind.as_deref() {
+                Some("cd") => Some(rom::chdtool::Kind::Cd),
+                Some("hd") => Some(rom::chdtool::Kind::Hd),
+                Some("dvd") => Some(rom::chdtool::Kind::Dvd),
+                _ => None,
+            },
+        };
+        let last = std::cell::Cell::new(Instant::now());
+        let mut progress = |done: u64, total: u64| {
+            if last.get().elapsed() > Duration::from_millis(150) || done == total {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        svc::run(&req, &state.history, &mut progress, &stop)
+    })
+    .await?
+}
+
 /// Works out the rewriting of archives whose inner file names are not the
 /// DAT's (`fixes`: the archive and (name now, name in the DAT) pairs); the
 /// plan is kept for [`rom_rebuild_run`]. `None` when stopped.

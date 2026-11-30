@@ -9,7 +9,7 @@ import { api } from "$lib/api";
 import { notify } from "$lib/dialogs.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
+import type { RomChdOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
 
 /** Games (or files) one page of the report holds, and the most one list shows at once. */
@@ -39,6 +39,9 @@ export class Roms {
   /** The rebuild dialog: open, the last plan, what it did. */
   rebuildOpen = $state(false);
   convertOpen = $state(false);
+  chdOpen = $state(false);
+  chdOutcome = $state<RomChdOutcome | null>(null);
+  chdError = $state("");
   /** The conversion dialog is for the names inside the archives, not for the format. */
   insideMode = $state(false);
   plan = $state<RomPlanView | null>(null);
@@ -251,6 +254,23 @@ export class Roms {
       this.plan = await api.romRebuildPlan($state.snapshot(step.rule), paths, { ...options });
     } catch (e) {
       this.rebuildError = tError(e);
+    } finally {
+      off();
+      this.progress = null;
+    }
+  }
+
+  /** Runs a CHD action (make, check, take apart, recompress) on the files the person picked. */
+  async runChd(action: string, inputs: string[], outDir: string | null, codecs: string | null, kind: string | null) {
+    if (this.progress || !inputs.length) return;
+    this.chdOutcome = null;
+    this.chdError = "";
+    this.progress = { done: 0, total: 0 };
+    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    try {
+      this.chdOutcome = await api.romChd(action, inputs, outDir, codecs || null, kind);
+    } catch (e) {
+      this.chdError = tError(e);
     } finally {
       off();
       this.progress = null;

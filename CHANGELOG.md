@@ -20,6 +20,14 @@ changed in the code between releases and is kept for the unreleased work.
   the DAT is written again in place with the DAT's names (new one beside,
   read back, the old one to `_replaced`; History, undo). A RAR is told to
   be converted first.
+- ROMs: **CHD images** (window, and `rom chd create|verify|info|extract|
+  recompress`): the program now carries MAME's `chdman` (BSD-3-Clause; the
+  licenses are in `crates/renome-core/assets/chdman/THIRD-PARTY-NOTICES.md`)
+  and uses it to make CHDs from `.cue`/`.gdi`/`.toc`/`.iso`/disk images,
+  check them, take them apart and recompress them. Each image made is read
+  back and checked before it is put in place; nothing is overwritten; the
+  files made go into the History. The manual lists the preservation
+  projects to get DATs from.
 - ROMs: **Convert collection** (window and `rom convert DIR --format
   zip|zip-zstd|7z|folders`) changes the format of the zip/7z/RAR files of
   a folder in place, without a DAT: each new archive is written beside,
@@ -35,8 +43,8 @@ changed in the code between releases and is kept for the unreleased work.
   that start with a **header** the DATs do not count (NES/Famicom disk,
   Atari 7800, Lynx, 512-byte copier blocks) are identified without it and
   renamed as they are; **CHD** images (v3–v5) are identified from their
-  header's SHA-1 without reading them. Creating CHD and recompressing zips
-  in place are not done.
+  header's SHA-1 without reading them. Recompressing zips in
+  place is not done.
 - ROMs, phase 3 of `docs/ROM-PLAN.md`: **Rebuild sets** (`rom rebuild`,
   and *Rebuild sets…* in the Game rule's DAT tools) builds a zip or folder
   per game from the files found in the folders (loose or inside zip, 7z

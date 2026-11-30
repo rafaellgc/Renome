@@ -4732,6 +4732,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "walkdir",
  "xxhash-rust",
  "zip",
 ]

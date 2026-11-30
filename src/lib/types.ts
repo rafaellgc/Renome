@@ -1030,6 +1030,13 @@ export interface RomPlanGame {
 }
 
 /** A rebuild plan at a glance: the counts and the first sets. */
+export interface RomChdOutcome {
+  items: { path: string; ok: boolean; text: string; damaged: boolean }[];
+  made: number;
+  stopped: boolean;
+  historyId: string | null;
+}
+
 export interface RomCheck {
   compared: number; recorded: number; bytes: number;
   changed: { path: string; inner: string | null }[];

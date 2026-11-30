@@ -38,6 +38,7 @@ pub mod bookconv;
 pub mod bookmeta;
 pub mod books;
 pub mod catalog;
+pub mod chdman;
 pub mod comicbook;
 pub mod comics;
 pub mod convert;

@@ -1814,6 +1814,144 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cmdRomChd",
+        [
+            "Imagens de disco CHD: criar, conferir, desmontar e recomprimir (com o chdman que o programa traz)",
+            "CHD disk images: make, check, take apart and recompress (with the chdman the program carries)",
+            "Imágenes de disco CHD: crear, comprobar, deshacer y recomprimir (con el chdman que trae el programa)",
+        ],
+    ),
+    (
+        "cmdRomChdCreate",
+        [
+            "Cria CHDs a partir de .cue, .gdi, .toc, .iso ou imagens de disco rígido; cada um é lido de volta e conferido antes de ficar no lugar",
+            "Makes CHDs from .cue, .gdi, .toc, .iso or hard disk images; each is read back and checked before it is put in place",
+            "Crea CHD a partir de .cue, .gdi, .toc, .iso o imágenes de disco duro; cada uno se lee de vuelta y se comprueba antes de quedar en su sitio",
+        ],
+    ),
+    (
+        "cmdRomChdVerify",
+        [
+            "Lê CHDs por inteiro e diz se estão íntegros (de pastas, todos os .chd)",
+            "Reads CHDs whole and says whether they are sound (for folders, every .chd)",
+            "Lee los CHD enteros y dice si están íntegros (de carpetas, todos los .chd)",
+        ],
+    ),
+    (
+        "cmdRomChdInfo",
+        [
+            "Mostra o que é um CHD: versão, tipo, tamanho, compressão e o SHA-1 que os DATs listam",
+            "Shows what a CHD is: version, kind, size, compression and the SHA-1 the DATs list",
+            "Muestra qué es un CHD: versión, tipo, tamaño, compresión y el SHA-1 que listan los DAT",
+        ],
+    ),
+    (
+        "cmdRomChdExtract",
+        [
+            "Desmonta CHDs: .cue e .bin de um CD, .img de um disco rígido, .iso de um DVD",
+            "Takes CHDs apart: .cue and .bin of a CD, .img of a hard disk, .iso of a DVD",
+            "Deshace CHD: .cue y .bin de un CD, .img de un disco duro, .iso de un DVD",
+        ],
+    ),
+    (
+        "cmdRomChdRecompress",
+        [
+            "Regrava CHDs com outra compressão (ou na versão atual do formato), em outra pasta",
+            "Writes CHDs again with other compression (or the current version of the format), in another folder",
+            "Regraba CHD con otra compresión (o en la versión actual del formato), en otra carpeta",
+        ],
+    ),
+    (
+        "argRomChdOut",
+        [
+            "Pasta onde ficam os arquivos novos (ao criar, o padrão é ao lado da entrada)",
+            "Folder for the new files (when creating, the default is beside the input)",
+            "Carpeta de los archivos nuevos (al crear, por defecto junto a la entrada)",
+        ],
+    ),
+    (
+        "argRomChdCodecs",
+        [
+            "Compressão do chdman, como lzma,zlib,huff,flac ou cdlz,cdzl,cdfl (vazio: a que ele escolhe)",
+            "chdman compression, like lzma,zlib,huff,flac or cdlz,cdzl,cdfl (empty: its own choice)",
+            "Compresión de chdman, como lzma,zlib,huff,flac o cdlz,cdzl,cdfl (vacío: la que él elige)",
+        ],
+    ),
+    (
+        "argRomChdKind",
+        [
+            "O tipo de disco quando o nome não diz: cd, hd ou dvd",
+            "The kind of disk when the name does not say: cd, hd or dvd",
+            "El tipo de disco cuando el nombre no lo dice: cd, hd o dvd",
+        ],
+    ),
+    (
+        "chdNeedOutDir",
+        [
+            "Diga a pasta de saída com --out-dir",
+            "Name the output folder with --out-dir",
+            "Indica la carpeta de salida con --out-dir",
+        ],
+    ),
+    ("chdDamaged", ["DANIFICADO", "DAMAGED", "DAÑADO"]),
+    (
+        "chdUnavailable",
+        [
+            "Esta versão do programa não traz o chdman",
+            "This build of the program does not carry chdman",
+            "Esta versión del programa no trae chdman",
+        ],
+    ),
+    (
+        "chdExtract",
+        [
+            "Não deu para preparar o chdman na pasta de dados do programa",
+            "Could not prepare chdman in the data folder of the program",
+            "No se pudo preparar chdman en la carpeta de datos del programa",
+        ],
+    ),
+    (
+        "chdExists",
+        [
+            "Já existe um arquivo com esse nome; nada foi sobrescrito",
+            "A file with that name exists already; nothing was overwritten",
+            "Ya existe un archivo con ese nombre; no se sobrescribió nada",
+        ],
+    ),
+    (
+        "chdVerify",
+        [
+            "O CHD criado não passou na conferência e foi descartado",
+            "The CHD made did not pass the check and was discarded",
+            "El CHD creado no pasó la comprobación y se descartó",
+        ],
+    ),
+    ("chdStopped", ["Interrompido", "Stopped", "Detenido"]),
+    (
+        "chdStalled",
+        [
+            "O chdman parou de responder (uma imagem danificada pode travá-lo) e foi encerrado",
+            "chdman stopped answering (a damaged image can make it loop) and was ended",
+            "chdman dejó de responder (una imagen dañada puede atascarlo) y se cerró",
+        ],
+    ),
+    (
+        "chdUnknownKind",
+        [
+            "Não sei de que tipo de disco é: diga com --kind",
+            "I cannot tell what kind of disk it is: say it with --kind",
+            "No sé de qué tipo de disco es: indícalo con --kind",
+        ],
+    ),
+    (
+        "chdFailed",
+        [
+            "O chdman não conseguiu",
+            "chdman could not do it",
+            "chdman no pudo",
+        ],
+    ),
+    (
         "argRomGentle",
         [
             "Poupa o computador: um arquivo por vez, com prioridade baixa (mais lento)",

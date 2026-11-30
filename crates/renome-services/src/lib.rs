@@ -9,6 +9,7 @@
 pub mod acoustid;
 pub mod after;
 pub mod anilist;
+pub mod chd;
 pub mod checks;
 pub mod comics;
 pub mod comicvine;
@@ -200,6 +201,13 @@ pub static ANSWERS: std::sync::LazyLock<renome_core::answers::Store> =
 /// The hashes of ROM files kept between runs (in the cache folder).
 pub fn rom_hashes() -> renome_core::rom::HashStore {
     renome_core::rom::HashStore::open(&cache_root().join("roms").join("hashes.json"))
+}
+
+/// The chdman the program carries, written to the cache folder when it
+/// is not already there. Error keys: `chdUnavailable` (this build has
+/// none), `chdExtract`.
+pub fn chdman_exe() -> Result<std::path::PathBuf, String> {
+    renome_core::chdman::extract(&cache_root().join("chdman"))
 }
 
 /// After a renaming (or sending) of a list with the ROM rule: what was

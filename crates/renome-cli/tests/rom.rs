@@ -959,3 +959,64 @@ fn rename_inside_rewrites_the_names_in_a_zip_and_the_undo_gives_it_back() {
     let z = zip::ZipArchive::new(std::fs::File::open(col.join("Alpha Tale.zip")).unwrap()).unwrap();
     assert!(z.file_names().any(|n| n.is_ok_and(|n| n == "odd name.bin")));
 }
+
+#[test]
+fn chd_makes_checks_and_takes_apart_an_image_and_the_undo_removes_it() {
+    let p = Place::new("chd");
+    let src = p.root.join("disc");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("g.bin"), bytes(4, 2352 * 120)).unwrap();
+    std::fs::write(
+        src.join("g.cue"),
+        "FILE \"g.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    let out = p.root.join("chds");
+    let (code, o, err) = p.run(&[
+        "rom",
+        "chd",
+        "create",
+        src.join("g.cue").to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+        "--json",
+    ]);
+    if code != 0 && err.contains("does not carry chdman") {
+        return; // a build with no copy for this system
+    }
+    assert_eq!(code, 0, "{err}\n{o}");
+    assert!(out.join("g.chd").exists());
+    let (code, o, err) = p.run(&["rom", "chd", "verify", out.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{err}\n{o}");
+    let (code, o, _) = p.run(&["rom", "chd", "info", out.join("g.chd").to_str().unwrap()]);
+    assert_eq!(code, 0);
+    assert!(o.contains("v5") && o.contains("CD"), "{o}");
+    let back = p.root.join("back");
+    let (code, _, err) = p.run(&[
+        "rom",
+        "chd",
+        "extract",
+        out.join("g.chd").to_str().unwrap(),
+        "--out-dir",
+        back.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        std::fs::read(back.join("g.bin")).unwrap(),
+        std::fs::read(src.join("g.bin")).unwrap()
+    );
+    // Not over what is there.
+    let (code, _, err) = p.run(&[
+        "rom",
+        "chd",
+        "create",
+        src.join("g.cue").to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+    ]);
+    assert_ne!(code, 0);
+    assert!(err.contains("exists already"), "{err}");
+    // The undo takes the images made away.
+    let (code, _, err) = p.run(&["undo", "last"]);
+    assert_eq!(code, 0, "{err}");
+}

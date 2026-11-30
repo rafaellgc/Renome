@@ -370,6 +370,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         rom_make_dat,
         rom_diff,
         rom_verify,
+        rom_chd,
         rom_convert_plan,
         rom_inside_plan,
         rom_rebuild_plan,

@@ -22,6 +22,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("empty-quarantine", m)) => empty_quarantine(m),
         Some(("batch", m)) => batch(m),
         Some(("convert", m)) => convert(m),
+        Some(("chd", m)) => chd(m),
         Some(("rename-inside", m)) => rename_inside(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
@@ -774,6 +775,99 @@ fn batch(m: &ArgMatches) -> Result<Exit, String> {
     }
     out::note(&t("romBatchDone", &[("n", &ran)]));
     Ok(worst)
+}
+
+/// `rom chd create|verify|extract|info|recompress`: CHD disk images, with
+/// the chdman the program carries (the work is `renome_services::chd`).
+fn chd(m: &ArgMatches) -> Result<Exit, String> {
+    use renome_services::chd as svc;
+    let Some((name, a)) = m.subcommand() else {
+        return Ok(Exit::Usage);
+    };
+    let Some(action) = svc::Action::parse(name) else {
+        return Ok(Exit::Usage);
+    };
+    let req = svc::Request {
+        action,
+        inputs: a
+            .get_many::<PathBuf>("paths")
+            .map(|v| v.cloned().collect())
+            .unwrap_or_default(),
+        out_dir: a.try_get_one::<PathBuf>("out-dir").ok().flatten().cloned(),
+        codecs: a.try_get_one::<String>("codecs").ok().flatten().cloned(),
+        kind: match a
+            .try_get_one::<String>("kind")
+            .ok()
+            .flatten()
+            .map(String::as_str)
+        {
+            Some("cd") => Some(rom::chdtool::Kind::Cd),
+            Some("hd") => Some(rom::chdtool::Kind::Hd),
+            Some("dvd") => Some(rom::chdtool::Kind::Dvd),
+            _ => None,
+        },
+    };
+    let _lock = if action.writes() {
+        Some(renome_services::RenameLock::take(|| {
+            out::note(&t("waitingWindow", &[]))
+        })?)
+    } else {
+        None
+    };
+    let history = renome_core::History::new(renome_services::history_dir());
+    let mut progress = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}%   ", done * 100 / total);
+        }
+    };
+    let done =
+        svc::run(&req, &history, &mut progress, &crate::stop::requested).map_err(|e| t(&e, &[]))?;
+    if out::live() {
+        eprintln!();
+    }
+    let mut failed = 0usize;
+    for i in &done.items {
+        if i.damaged {
+            failed += 1;
+            if !out::json() {
+                println!(
+                    "{}: {}",
+                    out::path(&i.path),
+                    out::red(&t("chdDamaged", &[]))
+                );
+            }
+        } else if i.ok {
+            if !out::json() {
+                println!("{}: {}", out::path(&i.path), i.text);
+            }
+        } else {
+            failed += 1;
+            if !out::json() {
+                let (key, detail) = i.text.split_once(": ").unwrap_or((&i.text, ""));
+                let text = if detail.is_empty() {
+                    t(key, &[])
+                } else {
+                    format!("{}: {detail}", t(key, &[]))
+                };
+                out::error(&format!("{}: {text}", out::path(&i.path)));
+            }
+        }
+    }
+    if out::json() {
+        println!(
+            "{}",
+            serde_json::to_string(&done).map_err(|e| e.to_string())?
+        );
+    }
+    if done.stopped {
+        out::note(&t("romStopped", &[]));
+        return Ok(Exit::Stopped);
+    }
+    Ok(if failed == 0 {
+        Exit::Done
+    } else {
+        Exit::Failed
+    })
 }
 
 /// `rom rename-inside`: the files inside archives get the names of the DAT.

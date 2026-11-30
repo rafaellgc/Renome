@@ -14,6 +14,24 @@ fn paths() -> Arg {
         .value_parser(clap::value_parser!(std::path::PathBuf))
         .value_hint(clap::ValueHint::AnyPath)
 }
+fn chd_args(c: Command) -> Command {
+    c.arg(paths())
+}
+fn chd_out(required: bool) -> Arg {
+    Arg::new("out-dir")
+        .long("out-dir")
+        .help(t("argRomChdOut", &[]))
+        .value_name("DIR")
+        .required(required)
+        .value_parser(clap::value_parser!(std::path::PathBuf))
+        .value_hint(clap::ValueHint::DirPath)
+}
+fn chd_codecs() -> Arg {
+    Arg::new("codecs")
+        .long("codecs")
+        .help(t("argRomChdCodecs", &[]))
+        .value_name("LIST")
+}
 fn rule_sources(c: Command) -> Command {
     c.arg(
         Arg::new("rule")
@@ -631,6 +649,37 @@ fn rom() -> Command {
                         .short('y')
                         .help(t("argYes", &[]))
                         .action(ArgAction::SetTrue),
+                ),
+        )
+        .subcommand(
+            Command::new("chd")
+                .about(t("cmdRomChd", &[]))
+                .subcommand_required(true)
+                .subcommand(
+                    chd_args(Command::new("create").about(t("cmdRomChdCreate", &[])))
+                        .arg(chd_out(false))
+                        .arg(chd_codecs())
+                        .arg(
+                            Arg::new("kind")
+                                .long("kind")
+                                .help(t("argRomChdKind", &[]))
+                                .value_parser(["cd", "hd", "dvd"]),
+                        ),
+                )
+                .subcommand(chd_args(
+                    Command::new("verify").about(t("cmdRomChdVerify", &[])),
+                ))
+                .subcommand(chd_args(
+                    Command::new("info").about(t("cmdRomChdInfo", &[])),
+                ))
+                .subcommand(
+                    chd_args(Command::new("extract").about(t("cmdRomChdExtract", &[])))
+                        .arg(chd_out(true)),
+                )
+                .subcommand(
+                    chd_args(Command::new("recompress").about(t("cmdRomChdRecompress", &[])))
+                        .arg(chd_out(true))
+                        .arg(chd_codecs()),
                 ),
         )
         .subcommand(

@@ -2642,7 +2642,24 @@ are preferred to archived ones.
     `rebuild::run` rewrites each in place. CLI `rom rename-inside`; the
     window button counts the archives and opens the conversion dialog in
     "inside" mode (`rom_inside_plan`).
-- Not done: torrent-style (bit-exact) zips, cleaning zips, creating CHD.
+  - **CHD tool** (`chdman` carried inside the program): the MAME 0.289
+    `chdman` (BSD-3-Clause and permissive libraries; `crates/renome-core/
+    assets/chdman/THIRD-PARTY-NOTICES.md`) is put into the executable by
+    `crates/renome-core/build.rs` (`include_bytes!` of the file for the
+    target system, none elsewhere), written to `cache/chdman/` on first
+    use (`renome_core::chdman`) and run as a separate process. Linux x64
+    and macOS (universal) copies are built by `tools/chdman/build.py`
+    (Linux in an Ubuntu 22.04 container, glibc ≤ 2.34, static libstdc++);
+    the Windows one is the official release's. `rom::chdtool` runs
+    `createcd|createhd|createdvd`, `verify`, `info`, `extractcd|hd|dvd`,
+    `copy`; outputs are written under `.renome-new`, read back with
+    `verify` and only then renamed in place, never over a file; a run
+    with 60 s of silence is ended (`chdStalled`; a damaged CD image makes
+    chdman loop). `renome_services::chd::run` is the loop the window
+    (`rom_chd`) and the CLI (`rom chd create|verify|info|extract|
+    recompress`) share; the files made are one History entry.
+- Not done: torrent-style (bit-exact) zips, cleaning zips, laserdisc CHD,
+  CHD for Windows/Linux on ARM.
 
 
 #### Phase 5 (integrity)

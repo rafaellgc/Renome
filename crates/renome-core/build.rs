@@ -27,7 +27,37 @@ fn formats<'a>(s: &'a str, apps: &[&'a str]) -> Option<Vec<&'a str>> {
     }
 }
 
+/// The copy of chdman for the system being built for (see
+/// `tools/chdman/README.md`): its bytes are put into the program, or
+/// `None` when this system has none.
+fn chdman() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/chdman");
+    println!("cargo::rerun-if-changed={}", dir.display());
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let name = match (os.as_str(), arch.as_str()) {
+        ("linux", "x86_64") => "chdman-linux-x86_64",
+        ("windows", "x86_64") => "chdman-windows-x86_64.exe",
+        ("macos", _) => "chdman-macos-universal",
+        _ => "",
+    };
+    let file = dir.join(name);
+    let code = if !name.is_empty() && file.is_file() {
+        format!(
+            "pub static BLOB: Option<&[u8]> = Some(include_bytes!({:?}));\n\
+             pub const NAME: &str = {:?};\n",
+            file.display().to_string(),
+            name
+        )
+    } else {
+        "pub static BLOB: Option<&[u8]> = None;\npub const NAME: &str = \"\";\n".to_string()
+    };
+    let out_dir = std::env::var("OUT_DIR").unwrap();
+    std::fs::write(Path::new(&out_dir).join("chdman.rs"), code).unwrap();
+}
+
 fn main() {
+    chdman();
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib/readers.ts");
     println!("cargo::rerun-if-changed={}", src.display());
     let text = std::fs::read_to_string(&src).expect("src/lib/readers.ts");
