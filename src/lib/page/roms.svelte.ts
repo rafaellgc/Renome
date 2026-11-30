@@ -9,7 +9,7 @@ import { api } from "$lib/api";
 import { notify } from "$lib/dialogs.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomChdOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
+import type { RomChdOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
 
 /** Games (or files) one page of the report holds, and the most one list shows at once. */
@@ -42,6 +42,9 @@ export class Roms {
   chdOpen = $state(false);
   chdOutcome = $state<RomChdOutcome | null>(null);
   chdError = $state("");
+  playlistOpen = $state(false);
+  playlistOutcome = $state<RomPlaylistOutcome | null>(null);
+  playlistError = $state("");
   /** The conversion dialog is for the names inside the archives, not for the format. */
   insideMode = $state(false);
   plan = $state<RomPlanView | null>(null);
@@ -257,6 +260,18 @@ export class Roms {
     } finally {
       off();
       this.progress = null;
+    }
+  }
+
+  /** Makes the `.m3u` playlists of the games with several discs in the folders picked. */
+  async runPlaylist(inputs: string[]) {
+    if (this.progress || !inputs.length) return;
+    this.playlistOutcome = null;
+    this.playlistError = "";
+    try {
+      this.playlistOutcome = await api.romPlaylist(inputs);
+    } catch (e) {
+      this.playlistError = tError(e);
     }
   }
 

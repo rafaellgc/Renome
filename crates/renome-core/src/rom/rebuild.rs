@@ -1601,4 +1601,106 @@ mod tests {
         assert_eq!(merged.totals.conflicts, 0);
         assert_eq!(split.totals.absent, 1);
     }
+
+    /// The three ways the MAME collections are published come as three DATs
+    /// with no `cloneof`/`romof` in them: what each says is the form. A
+    /// rebuild with one of them gives that form, from files wherever they are.
+    #[test]
+    fn a_dat_of_each_published_form_gives_that_form_from_the_same_files() {
+        let (p, c, k, b) = (bytes(1, 300), bytes(2, 200), bytes(3, 100), bytes(4, 80));
+        let dat_of = |games: &str| {
+            parse(&format!(
+                "<datafile><header><name>Made Up</name></header>{games}</datafile>"
+            ))
+            .unwrap()
+        };
+        let m = |name: &str, extra: &[String], isbios: bool| {
+            format!(
+                "<machine name=\"{name}\"{}>{}</machine>",
+                if isbios { " isbios=\"yes\"" } else { "" },
+                extra.concat()
+            )
+        };
+        let (rp, rs, rc, rb) = (
+            rom("p.rom", &p, None),
+            rom("shared.rom", &c, None),
+            rom("c.rom", &k, None),
+            rom("bios.rom", &b, None),
+        );
+        // Split: the clone has only what differs; the BIOS is its own set.
+        let split = dat_of(&format!(
+            "{}{}{}",
+            m("bios", std::slice::from_ref(&rb), true),
+            m("parent", &[rp.clone(), rs.clone()], false),
+            m("clone", std::slice::from_ref(&rc), false)
+        ));
+        // Merged: the parent has its clones' files; the BIOS apart.
+        let merged = dat_of(&format!(
+            "{}{}",
+            m("bios", std::slice::from_ref(&rb), true),
+            m("parent", &[rp.clone(), rs.clone(), rc.clone()], false)
+        ));
+        // Non-merged: each set whole, the BIOS in each.
+        let non = dat_of(&format!(
+            "{}{}{}",
+            m("bios", std::slice::from_ref(&rb), true),
+            m("parent", &[rp.clone(), rs.clone(), rb.clone()], false),
+            m("clone", &[rs.clone(), rc.clone(), rb.clone()], false)
+        ));
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        fs::create_dir_all(&src).unwrap();
+        for (n, by) in [("a", &p), ("b", &c), ("c", &k), ("d", &b)] {
+            fs::write(src.join(n), by).unwrap();
+        }
+        let build = |dat: Dat, mode: Mode| {
+            let o = Options {
+                dest: d.path().join("out"),
+                mode,
+                ..Options::default()
+            };
+            plan(
+                &[dat],
+                std::slice::from_ref(&src),
+                &o,
+                &HashStore::memory(),
+                &mut |_, _| {},
+                &|| false,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        for mode in [Mode::Split, Mode::Merged, Mode::NonMerged, Mode::Standalone] {
+            assert_eq!(
+                names(&build(split.clone(), mode)),
+                vec![
+                    ("bios".to_string(), s(&["bios.rom"])),
+                    ("clone".to_string(), s(&["c.rom"])),
+                    ("parent".to_string(), s(&["p.rom", "shared.rom"])),
+                ],
+                "split DAT, mode {mode:?}"
+            );
+            assert_eq!(
+                names(&build(merged.clone(), mode)),
+                vec![
+                    ("bios".to_string(), s(&["bios.rom"])),
+                    ("parent".to_string(), s(&["c.rom", "p.rom", "shared.rom"])),
+                ],
+                "merged DAT, mode {mode:?}"
+            );
+            assert_eq!(
+                names(&build(non.clone(), mode)),
+                vec![
+                    ("bios".to_string(), s(&["bios.rom"])),
+                    ("clone".to_string(), s(&["bios.rom", "c.rom", "shared.rom"])),
+                    (
+                        "parent".to_string(),
+                        s(&["bios.rom", "p.rom", "shared.rom"])
+                    ),
+                ],
+                "non-merged DAT, mode {mode:?}"
+            );
+        }
+    }
 }

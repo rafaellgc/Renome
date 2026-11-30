@@ -1814,6 +1814,50 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cmdRomPlaylist",
+        [
+            "Cria playlists .m3u para jogos de vários discos (Nome (Disc 1).cue, Nome (Disc 2).cue… viram Nome.m3u); nunca sobrescreve uma que diz outra coisa",
+            "Makes .m3u playlists for games on several discs (Name (Disc 1).cue, Name (Disc 2).cue… become Name.m3u); never overwrites one that says something else",
+            "Crea listas .m3u para juegos de varios discos (Nombre (Disc 1).cue, Nombre (Disc 2).cue… pasan a Nombre.m3u); nunca sobrescribe una que dice otra cosa",
+        ],
+    ),
+    (
+        "playlistMade",
+        ["playlist criada", "playlist made", "lista creada"],
+    ),
+    (
+        "playlistSame",
+        [
+            "já existe, igual",
+            "already there, the same",
+            "ya existe, igual",
+        ],
+    ),
+    (
+        "playlistDiffers",
+        [
+            "já existe e diz outra coisa: mantida",
+            "already there and says something else: kept",
+            "ya existe y dice otra cosa: se mantiene",
+        ],
+    ),
+    (
+        "playlistNone",
+        [
+            "Nenhum jogo de vários discos encontrado",
+            "No game on several discs found",
+            "Ningún juego de varios discos encontrado",
+        ],
+    ),
+    (
+        "playlistWrite",
+        [
+            "Não consegui gravar a playlist",
+            "Could not write the playlist",
+            "No pude grabar la lista",
+        ],
+    ),
+    (
         "cmdRomChd",
         [
             "Imagens de disco CHD: criar, conferir, desmontar e recomprimir (com o chdman que o programa traz)",

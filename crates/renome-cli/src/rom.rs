@@ -23,6 +23,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("batch", m)) => batch(m),
         Some(("convert", m)) => convert(m),
         Some(("chd", m)) => chd(m),
+        Some(("playlist", m)) => playlist(m),
         Some(("rename-inside", m)) => rename_inside(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
@@ -775,6 +776,44 @@ fn batch(m: &ArgMatches) -> Result<Exit, String> {
     }
     out::note(&t("romBatchDone", &[("n", &ran)]));
     Ok(worst)
+}
+
+/// `rom playlist PATHS`: `.m3u` playlists for games with several discs
+/// (the work is `renome_services::playlist`).
+fn playlist(m: &ArgMatches) -> Result<Exit, String> {
+    let inputs: Vec<PathBuf> = m
+        .get_many::<PathBuf>("paths")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
+    let history = renome_core::History::new(renome_services::history_dir());
+    let done = renome_services::playlist::run(&inputs, &history);
+    if out::json() {
+        println!(
+            "{}",
+            serde_json::to_string(&done).map_err(|e| e.to_string())?
+        );
+    } else {
+        for i in &done.items {
+            match i.state {
+                "made" => println!("{}: {}", out::path(&i.path), t("playlistMade", &[])),
+                "same" => println!("{}: {}", out::path(&i.path), t("playlistSame", &[])),
+                "differs" => println!("{}: {}", out::path(&i.path), t("playlistDiffers", &[])),
+                _ => {
+                    let (key, detail) = i.text.split_once(": ").unwrap_or((&i.text, ""));
+                    out::error(&format!("{}: {} {detail}", out::path(&i.path), t(key, &[])))
+                }
+            }
+        }
+        if done.items.is_empty() {
+            out::note(&t("playlistNone", &[]));
+        }
+    }
+    Ok(if done.items.iter().any(|i| i.state == "error") {
+        Exit::Failed
+    } else {
+        Exit::Done
+    })
 }
 
 /// `rom chd create|verify|extract|info|recompress`: CHD disk images, with

@@ -73,7 +73,7 @@ impl Default for Options {
     }
 }
 
-const FIELDS: [&str; 9] = [
+const FIELDS: [&str; 13] = [
     "file",
     "item",
     "ext",
@@ -83,6 +83,10 @@ const FIELDS: [&str; 9] = [
     "maker",
     "parent",
     "system",
+    "title",
+    "letter",
+    "region",
+    "languages",
 ];
 
 /// `romTemplateField` when a name pattern has a `{field}` that does not
@@ -667,17 +671,26 @@ fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
     while let Some(i) = rest.find('{') {
         out.push_str(&rest[..i]);
         let Some(j) = rest[i..].find('}') else { break };
-        out.push_str(match &rest[i + 1..i + j] {
-            "file" => file.as_str(),
-            "item" => stem.as_str(),
-            "ext" => ext.as_str(),
-            "game" => e.name.as_str(),
-            "description" => e.description.as_str(),
-            "year" => e.year.as_str(),
-            "maker" => e.maker.as_str(),
-            "parent" => e.parent.as_deref().unwrap_or(""),
-            "system" => dat.name.as_str(),
-            _ => "",
+        use std::borrow::Cow::{Borrowed, Owned};
+        out.push_str(&match &rest[i + 1..i + j] {
+            "file" => Borrowed(file.as_str()),
+            "item" => Borrowed(stem.as_str()),
+            "ext" => Borrowed(ext.as_str()),
+            "game" => Borrowed(e.name.as_str()),
+            "description" => Borrowed(e.description.as_str()),
+            "year" => Borrowed(e.year.as_str()),
+            "maker" => Borrowed(e.maker.as_str()),
+            "parent" => Borrowed(e.parent.as_deref().unwrap_or("")),
+            "system" => Borrowed(dat.name.as_str()),
+            "title" => Borrowed(super::filter::title(&e.name)),
+            "letter" => Owned(super::filter::letter(&e.name)),
+            "region" => Owned(super::filter::region(&e.name)),
+            "languages" => Owned(
+                super::filter::languages(&e.name)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            _ => Borrowed(""),
         });
         rest = &rest[i + j + 1..];
     }

@@ -1037,6 +1037,12 @@ export interface RomChdOutcome {
   historyId: string | null;
 }
 
+export interface RomPlaylistOutcome {
+  items: { path: string; state: "made" | "same" | "differs" | "error"; text: string }[];
+  made: number;
+  historyId: string | null;
+}
+
 export interface RomCheck {
   compared: number; recorded: number; bytes: number;
   changed: { path: string; inner: string | null }[];

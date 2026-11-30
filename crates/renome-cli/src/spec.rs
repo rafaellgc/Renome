@@ -652,6 +652,11 @@ fn rom() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("playlist")
+                .about(t("cmdRomPlaylist", &[]))
+                .arg(paths()),
+        )
+        .subcommand(
             Command::new("chd")
                 .about(t("cmdRomChd", &[]))
                 .subcommand_required(true)

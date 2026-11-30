@@ -45,6 +45,10 @@ pub struct Entry {
     pub bios_of: Option<String>,
     /// The devices (machines of their own, with files) it uses.
     pub devices: Vec<String>,
+    /// The DAT says this machine is a BIOS (`isbios="yes"`).
+    pub is_bios: bool,
+    /// The DAT says this machine is a device, not a game (`isdevice="yes"`).
+    pub is_device: bool,
     pub items: Vec<Item>,
 }
 
@@ -375,6 +379,8 @@ fn entry(n: roxmltree::Node, skipped: &mut usize) -> Entry {
             .attribute("romof")
             .filter(|s| !s.is_empty())
             .map(String::from),
+        is_bios: n.attribute("isbios") == Some("yes"),
+        is_device: n.attribute("isdevice") == Some("yes"),
         ..Entry::default()
     };
     for c in n.children().filter(|c| c.is_element()) {

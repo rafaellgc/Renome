@@ -455,6 +455,21 @@ pub(crate) async fn rom_chd(
     .await?
 }
 
+/// `.m3u` playlists for the games with several discs in the folders and
+/// files picked (`renome_services::playlist`); one History entry.
+#[tauri::command]
+pub(crate) async fn rom_playlist(
+    app: AppHandle,
+    inputs: Vec<PathBuf>,
+) -> Result<renome_services::playlist::Outcome, String> {
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let _lock = renome_services::RenameLock::take(|| ()).ok();
+        Ok(renome_services::playlist::run(&inputs, &state.history))
+    })
+    .await?
+}
+
 /// Works out the rewriting of archives whose inner file names are not the
 /// DAT's (`fixes`: the archive and (name now, name in the DAT) pairs); the
 /// plan is kept for [`rom_rebuild_run`]. `None` when stopped.

@@ -6,6 +6,18 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+
+- ROMs: **name fields** `{title}`, `{letter}`, `{region}` and `{languages}`
+  (so `{system}/{letter}/{file}` files games under their first letter);
+  the filter reads the MAME DATs' `isbios`/`isdevice`; **playlists** `.m3u`
+  for games on several discs (window button, `rom playlist`), never
+  overwriting one that says something else.
+- ROMs: the game filter learns **kinds** (`category:demo|beta|proto|sample|
+  unlicensed|homebrew|aftermarket|pirate|debug|program|bios|device|baddump`,
+  `only:retail`), **languages** (`lang:Pt`) and **one game per family**
+  (`single` with `prefer:region:…|lang:…|newest|oldest|verified|good|
+  retail|parent|/expr/`, in the order written). Same lines in the window,
+  the profiles and `--filter`.
 - ROMs, the rest of the plan's leftovers: the rebuild also writes a **7z**
   per game (not solid, read back and checked) or a **zip with Zstandard**;
   **copies disk images (CHD)** into the sets; writes files **without the

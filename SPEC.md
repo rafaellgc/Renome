@@ -2501,6 +2501,21 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   (or there is none) and no excluding one. The games left out are removed
   from the DATs before the scan, so they are not missing and name no files.
   `romBadFilter` for an invalid expression.
+  More terms (same file, `rom::filter`, used by the window, the profiles
+  and the CLI alike): `lang:X` (a word of a tag made only of language
+  codes, `(En,Pt)`); `category:K` with K one of `demo beta proto sample
+  unlicensed homebrew aftermarket pirate debug program bios device
+  baddump` (from the name's tags; `bios` and `device` also from the DAT's
+  `romof`/device references; `baddump` also from the items' status);
+  `only:retail` leaves out all of them. **One game per family**: the line
+  `single` (or `1g1r`) keeps, after the terms, the best game of each
+  parent and its clones; a DAT with no parent at all has the families told
+  by the title (name before its first `(` or `[`). The best is the one
+  with the greatest list of scores, one per `prefer:` line in the order
+  written: `region:A,B` / `lang:A,B` (earlier wins), `newest` / `oldest`
+  (`Rev N`, `Rev A`, `vX.Y` in the name; none is 0), `verified`, `good`,
+  `retail`, `parent`, `/regex/`; a tie keeps the first in the DAT.
+  `romBadFilter` also for an unknown category or preference.
 - **DAT of what is missing** (`rom::fixdats`, `rom fixdat`): one DAT per
   scanned DAT with something missing, named `fix_<name>`; games complete
   or *nothing to find* are left out, a partial game keeps only its missing
@@ -2661,6 +2676,29 @@ are preferred to archived ones.
 - Not done: torrent-style (bit-exact) zips, cleaning zips, laserdisc CHD,
   CHD for Windows/Linux on ARM.
 
+
+- **Name fields, kinds and families (2026-11-30)**: the name patterns also
+  take `{title}` (name without its tags), `{letter}` (first letter of the
+  title, `#` when it is not a letter), `{region}` (first parenthesised tag
+  that is not a list of language codes) and `{languages}` (the codes,
+  comma-joined). A DAT's `isbios="yes"` and `isdevice="yes"` are read
+  (`Entry.is_bios`, `is_device`) and make `category:bios` / `category:device`
+  true. The MAME DATs of the *merged*, *split* and *non-merged* forms
+  carry no `cloneof`/`romof`, so `single` finds no families in them (each
+  machine is its own); No-Intro parent-clone DATs do.
+- **MAME forms by DAT**: the published split, merged and non-merged
+  collections each come with a DAT that has no `cloneof`/`romof`/`merge`;
+  the content of the DAT is the form. `rebuild` with such a DAT builds
+  that form from files found by hash wherever they are, whatever form
+  they are in; `Mode` changes nothing for it (test
+  `a_dat_of_each_published_form_gives_that_form_from_the_same_files`).
+  `Mode` only re-arranges a DAT that carries `cloneof`/`romof`/`merge`.
+- **Playlists** (`rom::playlist`, `renome_services::playlist`, window
+  button, `rom playlist PATHS`): for each folder and game with two or more
+  discs named `(Disc N)`/`(Disk N)`/`(CD N)` in one of `.cue .chd .gdi .iso
+  .cdi .ccd` (the first extension that has two or more), `Name.m3u` lists
+  the file names in disc order. Never overwrites: the same text is `same`,
+  other text `differs` (kept). One History entry.
 
 #### Phase 5 (integrity)
 
