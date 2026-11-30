@@ -666,6 +666,7 @@ fn profile_args(p: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<St
                 "rebuild",
                 "fixdat",
                 "verify",
+                "convert",
                 "empty-quarantine",
             ]
             .contains(a)
