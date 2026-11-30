@@ -656,7 +656,7 @@
         <p class="hint">{optHint("headerRules")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}</span></label>
         <label>{label("frontend")} <input class="mono" list="rom-frontends" bind:value={r.frontend} placeholder="batocera" spellcheck="false" /></label>
-        <datalist id="rom-frontends"><option value="batocera"></option><option value="esde"></option><option value="minui"></option></datalist>
+        <datalist id="rom-frontends"><option value="batocera"></option><option value="esde"></option><option value="minui"></option><option value="archr"></option><option value="retrobat"></option><option value="knulli"></option><option value="retrodeck"></option></datalist>
         <p class="hint">{optHint("frontend")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
         <h4 class="sect">{t("sectSearch")}</h4>

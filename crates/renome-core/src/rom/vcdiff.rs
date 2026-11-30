@@ -173,32 +173,97 @@ impl Cache {
     }
 }
 
-/// A section as it is in the window: plain, or compressed with LZMA (a
-/// length of the plain text, then an xz stream).
-fn section(raw: &[u8], compressed: bool, secondary: Option<u8>) -> Result<Vec<u8>, String> {
-    if !compressed {
-        return Ok(raw.to_vec());
+/// A number as the XZ format writes it: seven bits at a time, low first.
+fn xz_int(b: &[u8], at: &mut usize) -> Result<u64, String> {
+    let mut x = 0u64;
+    for shift in (0..63).step_by(7) {
+        let v = *b.get(*at).ok_or_else(broken)?;
+        *at += 1;
+        x |= ((v & 0x7f) as u64) << shift;
+        if v & 0x80 == 0 {
+            return Ok(x);
+        }
     }
-    if secondary != Some(2) {
+    Err(broken())
+}
+
+/// What the XZ stream header and the block header of a compressed section
+/// say: where the LZMA2 data starts and the size of its dictionary.
+fn xz_start(xz: &[u8]) -> Result<(usize, u32), String> {
+    if xz.get(..6) != Some(&[0xFD, b'7', b'z', b'X', b'Z', 0]) {
+        return Err(broken());
+    }
+    let start = 12;
+    let size = *xz.get(start).ok_or_else(broken)? as usize;
+    if size == 0 {
+        return Err(broken());
+    }
+    let header_len = (size + 1) * 4;
+    let head = xz.get(start..start + header_len).ok_or_else(broken)?;
+    let flags = head[1];
+    let mut at = 2;
+    if flags & 0x40 != 0 {
+        xz_int(head, &mut at)?;
+    }
+    if flags & 0x80 != 0 {
+        xz_int(head, &mut at)?;
+    }
+    // One filter: LZMA2 (id 0x21) with one byte of properties, the size of
+    // its dictionary.
+    if flags & 3 != 0 || xz_int(head, &mut at)? != 0x21 || xz_int(head, &mut at)? != 1 {
         return Err("patchUnsupported".into());
     }
-    let mut c = Cur { b: raw, at: 0 };
-    let plain = c.int()?;
-    if plain > 1 << 30 {
+    let p = *head.get(at).ok_or_else(broken)?;
+    if p > 40 {
         return Err(broken());
     }
-    let mut out = Vec::with_capacity(plain);
-    lzma_rust2::XzReader::new(&raw[c.at..], true)
-        .read_to_end(&mut out)
-        .map_err(|_| broken())?;
-    if out.len() != plain {
-        return Err(broken());
+    let dict: u32 = if p == 40 {
+        u32::MAX
+    } else {
+        (2 | (p as u32 & 1)) << (p / 2 + 11)
+    };
+    Ok((start + header_len, dict))
+}
+
+/// The compressed sections of one kind (data, instructions or addresses),
+/// window by window, as one LZMA2 stream: xdelta3 keeps the compressor
+/// going from window to window, so only the first has the XZ headers and
+/// the others go on with the next chunks. The plain text of each.
+fn decode_stream(pieces: &[(usize, &[u8])]) -> Result<Vec<Vec<u8>>, String> {
+    let Some((_, first)) = pieces.first() else {
+        return Ok(Vec::new());
+    };
+    let (skip, dict) = xz_start(first)?;
+    let mut joined: Vec<u8> = first[skip..].to_vec();
+    for (_, p) in &pieces[1..] {
+        joined.extend_from_slice(p);
+    }
+    let mut reader = lzma_rust2::Lzma2Reader::new(joined.as_slice(), dict, None);
+    let mut out = Vec::with_capacity(pieces.len());
+    for (plain, _) in pieces {
+        let mut buf = vec![0u8; *plain];
+        reader
+            .read_exact(&mut buf)
+            .map_err(|e| format!("patchBroken: {e}"))?;
+        out.push(buf);
     }
     Ok(out)
 }
 
 pub fn is_vcdiff(patch: &[u8]) -> bool {
     patch.starts_with(&[0xD6, 0xC3, 0xC4])
+}
+
+/// One window as the patch holds it, before its sections are read.
+struct Window<'a> {
+    from_source: bool,
+    from_target: bool,
+    seg_len: usize,
+    seg_pos: usize,
+    target_len: usize,
+    adler: Option<u32>,
+    /// Data, instructions and addresses: the bytes, and whether compressed.
+    sections: [(&'a [u8], bool); 3],
 }
 
 pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
@@ -217,16 +282,14 @@ pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
         let n = c.int()?;
         c.take(n)?;
     }
-    let table = code_table();
-    let mut out: Vec<u8> = Vec::new();
+    // Pass 1: the windows.
+    let mut windows: Vec<Window> = Vec::new();
     while c.at < patch.len() {
         let win = c.byte()?;
-        let (mut seg_from_source, mut seg_from_target) = (false, false);
+        let (from_source, from_target) = (win & 1 != 0, win & 2 != 0);
         let (mut seg_len, mut seg_pos) = (0usize, 0usize);
-        if win & 3 != 0 {
-            seg_from_source = win & 1 != 0;
-            seg_from_target = win & 2 != 0;
-            if seg_from_source && seg_from_target {
+        if from_source || from_target {
+            if from_source && from_target {
                 return Err(broken());
             }
             seg_len = c.int()?;
@@ -244,30 +307,77 @@ pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
         } else {
             None
         };
-        let data = section(d.take(n_data)?, dind & 1 != 0, secondary)?;
-        let inst = section(d.take(n_inst)?, dind & 2 != 0, secondary)?;
-        let addr = section(d.take(n_addr)?, dind & 4 != 0, secondary)?;
-        if target_len > 1 << 30 {
+        let sections = [
+            (d.take(n_data)?, dind & 1 != 0),
+            (d.take(n_inst)?, dind & 2 != 0),
+            (d.take(n_addr)?, dind & 4 != 0),
+        ];
+        windows.push(Window {
+            from_source,
+            from_target,
+            seg_len,
+            seg_pos,
+            target_len,
+            adler,
+            sections,
+        });
+    }
+    // Pass 2: the sections, plain; the compressed ones of a kind as one
+    // stream through all the windows.
+    let mut plain: Vec<[Vec<u8>; 3]> = windows
+        .iter()
+        .map(|w| w.sections.map(|(b, _)| b.to_vec()))
+        .collect();
+    #[allow(clippy::needless_range_loop)] // `kind` picks a section of every window
+    for kind in 0..3 {
+        let mut which = Vec::new();
+        let mut pieces: Vec<(usize, &[u8])> = Vec::new();
+        for (i, w) in windows.iter().enumerate() {
+            let (raw, compressed) = w.sections[kind];
+            if !compressed {
+                continue;
+            }
+            if secondary != Some(2) {
+                return Err("patchUnsupported".into());
+            }
+            let mut cc = Cur { b: raw, at: 0 };
+            let size = cc.int()?;
+            if size > 1 << 30 {
+                return Err(broken());
+            }
+            which.push(i);
+            pieces.push((size, &raw[cc.at..]));
+        }
+        for (i, text) in which.into_iter().zip(decode_stream(&pieces)?) {
+            plain[i][kind] = text;
+        }
+    }
+    // Pass 3: the instructions.
+    let table = code_table();
+    let mut out: Vec<u8> = Vec::new();
+    for (w, sections) in windows.iter().zip(&plain) {
+        let [data, inst, addr] = sections;
+        if w.target_len > 1 << 30 {
             return Err(broken());
         }
         // What copies may read: the source segment, then the window made.
-        let segment: Vec<u8> = if seg_from_source {
+        let segment: Vec<u8> = if w.from_source {
             source
-                .get(seg_pos..seg_pos.checked_add(seg_len).ok_or_else(broken)?)
+                .get(w.seg_pos..w.seg_pos.checked_add(w.seg_len).ok_or_else(broken)?)
                 .ok_or_else(|| "patchSource".to_string())?
                 .to_vec()
-        } else if seg_from_target {
-            out.get(seg_pos..seg_pos.checked_add(seg_len).ok_or_else(broken)?)
+        } else if w.from_target {
+            out.get(w.seg_pos..w.seg_pos.checked_add(w.seg_len).ok_or_else(broken)?)
                 .ok_or_else(broken)?
                 .to_vec()
         } else {
             Vec::new()
         };
-        let mut win_out: Vec<u8> = Vec::with_capacity(target_len);
+        let mut win_out: Vec<u8> = Vec::with_capacity(w.target_len);
         let (mut data_c, mut inst_c, mut addr_c) = (
-            Cur { b: &data, at: 0 },
-            Cur { b: &inst, at: 0 },
-            Cur { b: &addr, at: 0 },
+            Cur { b: data, at: 0 },
+            Cur { b: inst, at: 0 },
+            Cur { b: addr, at: 0 },
         );
         let mut cache = Cache::new();
         while inst_c.at < inst.len() {
@@ -277,7 +387,7 @@ pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
                     continue;
                 }
                 let size = if h.size == 0 { inst_c.int()? } else { h.size };
-                if win_out.len() + size > target_len {
+                if win_out.len() + size > w.target_len {
                     return Err(broken());
                 }
                 match h.op {
@@ -303,10 +413,10 @@ pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
                 }
             }
         }
-        if win_out.len() != target_len {
+        if win_out.len() != w.target_len {
             return Err(broken());
         }
-        if adler.is_some_and(|a| a != adler32(&win_out)) {
+        if w.adler.is_some_and(|a| a != adler32(&win_out)) {
             return Err("patchResult".into());
         }
         out.extend_from_slice(&win_out);

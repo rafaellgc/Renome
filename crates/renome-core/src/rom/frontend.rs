@@ -146,6 +146,8 @@ const SYSTEMS: &[(&str, &[&str])] = &[
 /// A model: the folder of each system.
 pub struct Preset {
     pub id: &'static str,
+    /// Other names the same model goes by (a front end made from another).
+    pub aliases: &'static [&'static str],
     pub name: &'static str,
     pub folders: &'static [(&'static str, &'static str)],
 }
@@ -332,23 +334,81 @@ const MINUI: &[(&str, &str)] = &[
     ("virtualboy", "Virtual Boy (VB)"),
 ];
 
+/// Arch R: the "System folders" table of its documentation, and the names
+/// under it (the table is a part of the 125 systems; the whole list is
+/// `/usr/share/archr/systems.cfg` on the device).
+const ARCHR: &[(&str, &str)] = &[
+    ("nes", "nes"),
+    ("snes", "snes"),
+    ("n64", "n64"),
+    ("gb", "gb"),
+    ("gbc", "gbc"),
+    ("gba", "gba"),
+    ("nds", "nds"),
+    ("megadrive", "megadrive"),
+    ("mastersystem", "mastersystem"),
+    ("gamegear", "gamegear"),
+    ("segacd", "segacd"),
+    ("sega32x", "sega32x"),
+    ("saturn", "saturn"),
+    ("dreamcast", "dreamcast"),
+    ("psx", "psx"),
+    ("psp", "psp"),
+    ("pcengine", "pcengine"),
+    ("pcenginecd", "pcenginecd"),
+    ("supergrafx", "sgfx"),
+    ("neogeo", "neogeo"),
+    ("fbneo", "fbneo"),
+    ("mame", "mame"),
+    ("atari2600", "atari2600"),
+    ("lynx", "atarilynx"),
+    ("jaguar", "atarijaguar"),
+    ("wonderswan", "wonderswan"),
+    ("wonderswancolor", "wonderswancolor"),
+    ("ngp", "ngp"),
+    ("ngpc", "ngpc"),
+    ("dos", "pc"),
+    ("colecovision", "coleco"),
+    ("odyssey2", "odyssey"),
+    ("pc88", "pc88"),
+    ("pc98", "pc98"),
+];
+
 pub const PRESETS: &[Preset] = &[
     Preset {
         id: "batocera",
+        // RetroBat's page lists the same folders; Knulli is made from Batocera.
+        aliases: &["retrobat", "knulli"],
         name: "Batocera",
         folders: BATOCERA,
     },
     Preset {
         id: "esde",
+        // RetroDECK follows ES-DE's structure.
+        aliases: &["retrodeck"],
         name: "ES-DE",
         folders: ESDE,
     },
     Preset {
         id: "minui",
+        aliases: &[],
         name: "MinUI",
         folders: MINUI,
     },
+    Preset {
+        id: "archr",
+        aliases: &["arch-r"],
+        name: "Arch R",
+        folders: ARCHR,
+    },
 ];
+
+fn preset(id: &str) -> Option<&'static Preset> {
+    let id = id.trim();
+    PRESETS.iter().find(|p| {
+        p.id.eq_ignore_ascii_case(id) || p.aliases.iter().any(|a| a.eq_ignore_ascii_case(id))
+    })
+}
 
 /// The system of a DAT's name (a key of the list), by its beginning.
 pub fn system_of(dat_name: &str) -> Option<&'static str> {
@@ -410,17 +470,14 @@ pub fn load(spec: &str) -> Result<Mapping, String> {
     if spec.is_empty() {
         return Ok(m);
     }
-    if let Some(p) = PRESETS.iter().find(|p| p.id.eq_ignore_ascii_case(spec)) {
+    if let Some(p) = preset(spec) {
         m.add_preset(p);
         return Ok(m);
     }
     let text = std::fs::read_to_string(spec).map_err(|_| "romFrontendFile".to_string())?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| "romFrontendBad")?;
     if let Some(base) = v.get("extends").and_then(|b| b.as_str()) {
-        let p = PRESETS
-            .iter()
-            .find(|p| p.id.eq_ignore_ascii_case(base.trim()))
-            .ok_or("romFrontendUnknown")?;
+        let p = preset(base).ok_or("romFrontendUnknown")?;
         m.add_preset(p);
     }
     let systems = v.get("systems").and_then(|s| s.as_object());
@@ -529,6 +586,20 @@ mod tests {
             None,
             "the model has no such system"
         );
+        // Front ends made from another, and a model that is a part of a list.
+        assert_eq!(
+            f("retrodeck", "Nintendo - Nintendo GameCube").as_deref(),
+            Some("gc")
+        );
+        assert_eq!(
+            f("Knulli", "Sega - Mega-CD - Sega CD").as_deref(),
+            Some("megacd")
+        );
+        assert_eq!(
+            f("archr", "Atari - Atari Lynx (LNX)").as_deref(),
+            Some("atarilynx")
+        );
+        assert_eq!(f("archr", "Sony - PlayStation 2"), None);
         assert_eq!(f("", gba), None);
     }
 

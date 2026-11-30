@@ -1478,3 +1478,41 @@ fn an_archive_is_read_as_what_its_first_bytes_say() {
     assert_eq!(r.totals.unreadable, 0, "nothing is called damaged");
     assert_eq!(r.totals.files, 3);
 }
+
+/// A file as the tests' fixtures made it: the same generator in every
+/// language that built them.
+fn lcg(seed: u32, len: usize) -> Vec<u8> {
+    let mut x = seed.wrapping_mul(2654435761).wrapping_add(12345);
+    (0..len)
+        .map(|_| {
+            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+            (x >> 24) as u8
+        })
+        .collect()
+}
+
+/// Patches the real `xdelta3` made (default, with no secondary compression,
+/// and in several windows) of a file the generator makes: all give the
+/// target, and a wrong source is refused.
+#[test]
+fn real_xdelta3_patches_give_the_target() {
+    use renome_core::rom::patch;
+    let src = lcg(9, 2_500_000);
+    let mut tgt = src.clone();
+    tgt[500_000..500_040].copy_from_slice(&lcg(10, 40));
+    tgt.splice(1_200_000..1_200_000, lcg(11, 3000));
+    tgt.drain(1_800_000..1_801_500);
+    tgt.extend_from_slice(&[0u8; 4096]);
+    for name in ["xdelta-lzma", "xdelta-plain", "xdelta-multi"] {
+        let p = std::fs::read(Path::new("tests/fixtures").join(format!("{name}.xdelta"))).unwrap();
+        assert_eq!(patch::Format::of(&p), Some(patch::Format::Xdelta));
+        assert!(patch::apply(&src, &p).unwrap() == tgt, "{name}");
+        let mut other = src.clone();
+        other[1000] ^= 1;
+        assert_eq!(
+            patch::apply(&other, &p).unwrap_err(),
+            "patchResult",
+            "{name}"
+        );
+    }
+}

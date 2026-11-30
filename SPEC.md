@@ -2700,8 +2700,10 @@ are preferred to archived ones.
   `romFrontendFile|Bad|Unknown`). The system of a DAT is told by the
   beginning of its name (`system_of`, longest beginning that is followed by a
   non-letter wins). A system a model lacks keeps the DAT's name. The three
-  models come from Batocera's systems page, the ES-DE user guide and MinUI's
-  skeleton `Roms` folders; no others are included.
+  models come from Batocera's systems page (aliases `retrobat`, whose page
+  lists the same folders, and `knulli`, made from Batocera), the ES-DE user
+  guide (alias `retrodeck`), MinUI's skeleton `Roms` folders and Arch R's
+  "System folders" table (a part of its systems); no others are included.
 - **Patches** (`rom::patch`, `renome_services::patch`, window "Patches…",
   `rom patch ROMS --patch FILES [--out-dir DIR]`): IPS, IPS32, UPS and
   BPS, told by their first bytes. A new file `Name (patch).ext` is written
@@ -2713,8 +2715,12 @@ are preferred to archived ones.
   ROM given. Whole file in memory, up to 1 GiB (`patchTooBig`). Also
   **PPF** 1/2/3 (records; the 1024-byte image block of 2/3 is compared,
   `patchSource`; a FILE_ID.DIZ trailer is not a record) and **xdelta**
-  (`rom::vcdiff`, RFC 3284 with the default code table; LZMA-compressed
-  sections read through the XZ reader of `lzma-rust2`; each window's
+  (`rom::vcdiff`, RFC 3284 with the default code table; checked against
+  patches the real xdelta3 3.1.0 makes (default, `-S none`, `-n`, `-9`, several
+  windows; three small ones are test fixtures). LZMA-compressed sections:
+  xdelta3 keeps one LZMA2 stream per kind of section through all the
+  windows (only the first has the XZ headers and no index or footer), read
+  with the LZMA2 reader of `lzma-rust2`; each window's
   Adler-32 checked, `patchResult`; other secondary compressors and own code
   tables are `patchUnsupported`). `patch::fits` says whether a patch can
   tell the ROM is not its own (UPS/BPS CRC, PPF block): such a patch skips
