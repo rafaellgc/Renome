@@ -13,6 +13,7 @@ pub mod headers;
 pub mod integrity;
 pub mod quarantine;
 pub mod pack;
+pub mod sheets;
 pub mod rebuild;
 pub mod rule;
 pub mod scan;

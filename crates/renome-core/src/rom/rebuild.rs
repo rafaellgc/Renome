@@ -113,6 +113,11 @@ pub struct Origin {
     /// the set gets the file without them.
     #[serde(default)]
     pub skip: usize,
+    /// Not a file: this text is what is written (a track sheet with the
+    /// names of the DAT; see [`super::sheets`]). `path` is the sheet it
+    /// came from.
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -367,6 +372,8 @@ struct Sources {
     inners: HashMap<PathBuf, usize>,
     /// Which root each file was found under.
     root_of: HashMap<PathBuf, usize>,
+    /// Track sheets found (loose, small, text), for the DATs that list some.
+    sheets: Vec<(PathBuf, String)>,
 }
 
 impl Sources {
@@ -456,6 +463,24 @@ fn read_sources(
         src.root_of.insert(p.clone(), r);
         paths.push(p);
     }
+    let lists_sheets = dats
+        .iter()
+        .flat_map(|d| d.entries.iter())
+        .flat_map(|e| e.items.iter())
+        .any(|i| super::sheets::is_sheet(&i.name));
+    if lists_sheets {
+        for p in &paths {
+            let is = p
+                .file_name()
+                .is_some_and(|n| super::sheets::is_sheet(&n.to_string_lossy()));
+            if is
+                && fs::metadata(p).is_ok_and(|m| m.len() <= 1 << 20)
+                && let Ok(text) = fs::read_to_string(p)
+            {
+                src.sheets.push((p.clone(), text));
+            }
+        }
+    }
     let sizes: HashSet<u64> = dats
         .iter()
         .flat_map(|d| d.entries.iter())
@@ -488,6 +513,7 @@ fn read_sources(
                             path: c.path.clone(),
                             inner: Some(i.name),
                             skip: 0,
+                            text: None,
                         },
                         h,
                     );
@@ -501,6 +527,7 @@ fn read_sources(
                         path: c.path.clone(),
                         inner: None,
                         skip: 0,
+                        text: None,
                     },
                     h,
                 );
@@ -512,6 +539,7 @@ fn read_sources(
                         path: c.path,
                         inner: None,
                         skip,
+                        text: None,
                     },
                     h,
                 );
@@ -674,6 +702,56 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
     }
 }
 
+/// The name of a file as it was found: the last part of its path, or of its
+/// name inside the archive.
+fn found_name(o: &Origin) -> String {
+    let n = o
+        .inner
+        .clone()
+        .unwrap_or_else(|| o.path.to_string_lossy().into_owned());
+    n.rsplit(['/', '\\']).next().unwrap_or(&n).to_lowercase()
+}
+
+/// The track sheet `si` asks for, made from a sheet found that names the
+/// set's tracks by the names they were found under: it is taken only when,
+/// with the DAT's names put in, it is the file the DAT lists.
+fn sheet_item(si: &SetItem, items: &[PlanItem], sources: &Sources) -> Option<PlanItem> {
+    let rel = inside(&si.name)?;
+    let mut map: HashMap<String, String> = HashMap::new();
+    for i in items.iter().filter(|i| !i.disk) {
+        map.insert(found_name(&i.from), i.name.clone());
+        map.insert(
+            i.name.rsplit('/').next().unwrap_or(&i.name).to_lowercase(),
+            i.name.clone(),
+        );
+    }
+    sources.sheets.iter().find_map(|(path, text)| {
+        let made = super::sheets::rewrite(text, &si.name, &map)?;
+        let h = super::hash::hash_stream(&mut made.as_bytes(), true, &|_| true)
+            .ok()
+            .flatten()?;
+        let it = si.item;
+        let right = it.size == Some(h.size)
+            && it.crc32.is_none_or(|c| c == h.crc32)
+            && it.md5.is_none_or(|m| Some(m) == h.md5)
+            && it.sha1.is_none_or(|s| Some(s) == h.sha1)
+            && (it.crc32.is_some() || it.md5.is_some() || it.sha1.is_some());
+        right.then(|| PlanItem {
+            name: rel.clone(),
+            size: h.size,
+            crc32: h.crc32,
+            from: Origin {
+                path: path.clone(),
+                inner: None,
+                skip: 0,
+                text: Some(made),
+            },
+            disk: false,
+            sha1: None,
+        })
+    })
+}
+
 /// Whether a disk image at `target` is the one the plan gives: the size
 /// and the hash in its header (the whole file is not read).
 fn disk_action(target: &Path, d: &PlanItem) -> Action {
@@ -764,6 +842,7 @@ pub fn plan(
             }
             let mut items = Vec::new();
             let mut disks: Vec<PlanItem> = Vec::new();
+            let mut pending: Vec<&SetItem> = Vec::new();
             let mut missing = Vec::new();
             for si in &set.items {
                 let is_disk = si.item.kind == Kind::Disk;
@@ -797,8 +876,19 @@ pub fn plan(
                         if is_disk {
                             plan.totals.disks += 1;
                         }
+                        if super::sheets::is_sheet(&si.name) {
+                            pending.push(si);
+                        }
                         missing.push(si.name.clone());
                     }
+                }
+            }
+            // A track sheet nobody has as the DAT lists it: the person's own,
+            // with the track names of the DAT, when that is the DAT's file.
+            for si in pending {
+                if let Some(it) = sheet_item(si, &items, &sources) {
+                    items.push(it);
+                    missing.retain(|m| m != &si.name);
                 }
             }
             if items.is_empty() && disks.is_empty() {
@@ -950,7 +1040,7 @@ fn stage(
     }
     let headers = games
         .iter()
-        .any(|g| g.items.iter().any(|i| i.from.skip > 0));
+        .any(|g| g.items.iter().any(|i| i.from.skip > 0 || i.from.text.is_some()));
     if wanted.is_empty() && !headers {
         return Ok(true);
     }
@@ -1031,6 +1121,16 @@ fn stage(
                 if let Some(e) = failed {
                     return Err(e);
                 }
+            }
+        }
+    }
+    // Track sheets made with the DAT's names: the text is written out.
+    for g in games.iter_mut() {
+        for i in &mut g.items {
+            if let Some(text) = i.from.text.take() {
+                let to = next(stage_dir);
+                fs::write(&to, text).map_err(|e| e.to_string())?;
+                i.from.path = to;
             }
         }
     }

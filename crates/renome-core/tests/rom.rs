@@ -1130,3 +1130,62 @@ fn zstd_zip_output_is_read_back_and_found_again() {
     assert_eq!(r2.made, 0, "{:?}", p2.totals);
     assert_eq!(p2.totals.same, 1);
 }
+
+#[test]
+fn rebuild_makes_the_track_sheet_of_the_dat_from_the_persons_own() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let (t1, t2) = (bytes(1, 3000), bytes(2, 2000));
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("t1.bin"), &t1).unwrap();
+    std::fs::write(src.join("t2.bin"), &t2).unwrap();
+    // The person's own sheet, with the names the tracks have here.
+    std::fs::write(
+        src.join("my.cue"),
+        "FILE \"t1.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\nFILE \"t2.bin\" BINARY\r\n  TRACK 02 AUDIO\r\n    INDEX 01 00:00:00\r\n",
+    )
+    .unwrap();
+    // Another sheet that is not this disc's: it must not be used.
+    std::fs::write(src.join("other.cue"), "FILE \"zzz.bin\" BINARY\r\n").unwrap();
+    // What the DAT lists: the same sheet with its names.
+    let wanted = "FILE \"Disc (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\nFILE \"Disc (Track 2).bin\" BINARY\r\n  TRACK 02 AUDIO\r\n    INDEX 01 00:00:00\r\n";
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Disc"><rom name="Disc (Track 1).bin" size="3000" crc="{:08x}"/><rom name="Disc (Track 2).bin" size="2000" crc="{:08x}"/><rom name="Disc.cue" size="{}" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&t1),
+        crc32fast::hash(&t2),
+        wanted.len(),
+        crc32fast::hash(wanted.as_bytes())
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let out = d.path().join("out");
+    let o = Rb {
+        dest: out.clone(),
+        output: Output::Folders,
+        ..Rb::default()
+    };
+    let history = History::new(d.path().join("hist"));
+    let plan = rebuild::plan(
+        &dats,
+        std::slice::from_ref(&src),
+        &o,
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(plan.totals.complete, 1, "{:?}", plan.totals);
+    let r = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(
+        std::fs::read_to_string(out.join("Disc/Disc.cue")).unwrap(),
+        wanted
+    );
+    // The person's sheet was not touched.
+    assert!(std::fs::read_to_string(src.join("my.cue"))
+        .unwrap()
+        .contains("t1.bin"));
+}
