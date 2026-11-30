@@ -6,6 +6,18 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 ### Changes
+- ROMs, phase 2 of `docs/ROM-PLAN.md`: the Game rule now reads **more DAT
+  forms** (the text with parentheses that emulator libraries and the DOS
+  collections publish, and the handheld scene lists, besides Logiqx XML);
+  a **filter** narrows the games looked at (text, `/regex/`,
+  `region:Europe`, `-` to leave out; `--filter`); **Save a DAT of what is
+  missing** (`rom fixdat`) writes one DAT per DAT with only the files not
+  found; **Make a DAT from a folder** (`rom mkdat`: archives, folders or
+  whole files as games, MD5/SHA-1, lowercase, clones by folder, header
+  fields, inherit description/year/maker) writes a DAT ready to use; and
+  **Compare two DATs** (`rom diff`) lists new, removed, renamed and
+  changed games. Window: the card's *DAT tools*. Rebuilding sets,
+  recompressing, headers and CHD stay for later phases.
 - ROMs and disc images (new, phase 1 of `docs/ROM-PLAN.md`): the **Game**
   rule gives ROMs and disc images the name a DAT file you bring gives them
   (XML, Logiqx form), identifying each file by size and hash (CRC-32,

@@ -1264,6 +1264,13 @@ pub const RULES: &[RuleSpec] = &[
                 None,
             ),
             o("ignore", Kind::Lines, EMPTY, "romIgnore", None),
+            o(
+                "filter",
+                Kind::Lines,
+                EMPTY,
+                "romFilter",
+                Some("romFilterHint"),
+            ),
             o("extensions", Kind::Text, EMPTY, "romExts", None),
             o("byDat", Kind::Bool, NO, "romByDat", Some("romByDatHint")),
             o("fresh", Kind::Bool, NO, "romFresh", None),

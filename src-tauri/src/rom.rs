@@ -220,3 +220,78 @@ pub(crate) async fn rom_export(
     })
     .await?
 }
+
+/// Writes the DATs of what the last scan did not find, one per DAT with
+/// something missing, into `dir`. Returns what was written (path, games).
+#[tauri::command]
+pub(crate) async fn rom_fixdat(
+    app: AppHandle,
+    rule: renome_core::rules::Rule,
+    dir: PathBuf,
+) -> Result<Vec<(PathBuf, usize)>, String> {
+    in_background(app, move |state| {
+        let guard = state.rom_report.locked();
+        let report = guard.as_ref().ok_or("romNothing")?;
+        let fixes = rom::fixdats_for(&rule, report)?;
+        let mut done = Vec::new();
+        for f in &fixes {
+            let path = dir.join(format!("{}.dat", rom::folder_name(&f.name)));
+            rom::datmake::write(f, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+            done.push((path, f.entries.len()));
+        }
+        Ok(done)
+    })
+    .await?
+}
+
+/// Writes a DAT from the files under `folder` (`rom-progress` as it
+/// reads); returns (games, files), `None` when stopped.
+#[tauri::command]
+pub(crate) async fn rom_make_dat(
+    app: AppHandle,
+    folder: PathBuf,
+    output: PathBuf,
+    options: rom::FolderOptions,
+) -> Result<Option<(usize, usize)>, String> {
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let store = renome_services::rom_hashes();
+        let last = std::cell::Cell::new(Instant::now());
+        let mut progress = |done: u64, total: u64| {
+            if last.get().elapsed() > Duration::from_millis(150) || done == total {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        let Some(dat) = rom::from_folder(&folder, &options, &store, &mut progress, &stop)? else {
+            return Ok(None);
+        };
+        rom::datmake::write(&dat, &output)?;
+        let files = dat.entries.iter().map(|e| e.items.len()).sum();
+        Ok(Some((dat.entries.len(), files)))
+    })
+    .await?
+}
+
+/// What changed from the DAT `old` to the DAT `new`, as the text a person
+/// reads (the words from `labels`).
+#[tauri::command]
+pub(crate) async fn rom_diff(
+    app: AppHandle,
+    old: PathBuf,
+    new: PathBuf,
+    labels: std::collections::HashMap<String, String>,
+) -> Result<String, String> {
+    in_background(app, move |_| {
+        let read = |p: &PathBuf| rom::dat::read(p);
+        let d = rom::diff(&read(&old)?, &read(&new)?);
+        let label = |k: &str| labels.get(k).cloned().unwrap_or_else(|| k.to_string());
+        Ok(d.to_text(&label))
+    })
+    .await?
+}

@@ -2280,6 +2280,10 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
 
 ### 2.7 ROMs and disc images (`rom`)
 
+*Phase 2 additions (see the end of this section): other DAT forms, a game
+filter, the DAT of what is missing, a DAT from a folder, and the
+comparison of two DATs.*
+
 Identifies files by **content** against DAT files the user brings, names
 them as the DAT does and reports what is complete, partial, absent or
 unknown. The program ships no DAT and no game data: every name comes from
@@ -2477,6 +2481,51 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   id turned into the API's number). A link from another catalogue gives
   "not from the catalogue used here"; a number alone stays a title
   (except in the TV show field, where it is a TMDB or AniList id).
+
+
+#### Phase 2 (`rom`)
+
+- **Other DAT forms** (`rom::dattext`): besides Logiqx XML, the text with
+  parentheses (`name ( key value … )`, with `game` / `machine` /
+  `resource` / `set` holding `rom`, `file`, `disk` or `sample`; a `date`
+  followed by a time is one value; the DOS-collection header is plain
+  `Key: value` lines and its game names lose a trailing `.zip`), and the
+  XML of the handheld scene lists (`<dat>` with `<games>`: `title`,
+  `romSize`, `publisher`, and `romCRC` with its `extension` attribute; two
+  releases with one title are told apart by `(releaseNumber)`). The
+  same `Dat` comes out of all of them.
+- **Filter** (`rom::Filter`, rule field `filter`, `--filter`): one term
+  per line: text in the name; `/regex/` (case-insensitive); `region:X`
+  (one of the comma-separated words inside a parenthesised tag of the name);
+  a leading `-` leaves out. A game stays when it matches an including term
+  (or there is none) and no excluding one. The games left out are removed
+  from the DATs before the scan, so they are not missing and name no files.
+  `romBadFilter` for an invalid expression.
+- **DAT of what is missing** (`rom::fixdats`, `rom fixdat`): one DAT per
+  scanned DAT with something missing, named `fix_<name>`; games complete
+  or *nothing to find* are left out, a partial game keeps only its missing
+  files, an absent one all its files; items without dump are never asked
+  for. Written as Logiqx XML (`rom::datmake::to_xml`, through a partial
+  file).
+- **DAT from a folder** (`rom::from_folder`, `rom mkdat`): the files under
+  a folder (hidden ones skipped, `ignore` globs) become games: `auto` (a
+  zip, 7z or RAR is a game holding its files; any other file a game),
+  `folders` (each folder just below the root a game, its files at any
+  depth the items; archives plain files) or `whole` (every file, archives
+  hashed whole, a game). CRC-32 always; MD5 and SHA-1 unless turned off.
+  Names made lowercase on request; repeated game names get ` (2)`…;
+  `clones` makes a game inside a folder named for another game its clone;
+  `inherit` takes description, year and maker from a DAT for games of the
+  same name; header fields from options (the date is the day it is made).
+  The result is ready to use as a DAT. `romFolderEmpty` when there is
+  nothing to list. Stop works; the hashes are the same cache as the scan's.
+- **Comparing DATs** (`rom::diff`, `rom diff OLD NEW`): games only in the
+  new DAT (*added*), only in the old one (*removed*), under another name
+  with the same files (*renamed*: matched by the sizes and hashes of all
+  files, when every file has a hash), and in both but different
+  (*changed*: files added, removed, corrected (same name, other size or
+  hash) or renamed (same content, other name)). A repeated game name
+  counts once (the first). `--json` gives the structure.
 
 ### Identical copies
 
@@ -3209,7 +3258,13 @@ English in every language; messages, help and descriptions follow
   not a terminal), then renames, recorded in the History; `--to DIR
   [--copy] [--by-dat]` sends the identified files. Shared options:
   `--system`, `--ignore GLOB`, `--ext EXT`,
-  `--name`, `--archive-name`, `--fresh`, `--threads N`, `--no-nodump`.
+  `--name`, `--archive-name`, `--fresh`, `--threads N`, `--no-nodump`,
+  `--filter TERM` (2.7, repeatable). `rom fixdat PATHS… --dat DAT… [-o
+  DIR]` writes the DATs of what is missing; `rom mkdat FOLDER -o FILE
+  [--mode auto|folders|whole] [--name… --description… --version… --author…
+  --url…] [--no-md5] [--no-sha1] [--lowercase] [--clones] [--inherit DAT]
+  [--ignore GLOB]` writes a DAT from a folder; `rom diff OLD NEW` tells
+  what changed between two DATs (`--json` too).
   Exit 3 on a usage error (no DAT, a file that is not a DAT, a bad
   option), 130 when stopped (what was renamed stays and can be undone).
 - `cache [size|clear]`.

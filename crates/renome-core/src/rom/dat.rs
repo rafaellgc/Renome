@@ -106,7 +106,7 @@ pub fn from_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
 }
 
 /// A CRC-32 as hex, short forms (leading zeros dropped) included.
-fn crc_of(s: &str) -> Option<u32> {
+pub(crate) fn crc_of(s: &str) -> Option<u32> {
     let s = s.trim();
     let s = s.strip_prefix("0x").or(s.strip_prefix("0X")).unwrap_or(s);
     if s.is_empty() || s.len() > 8 {
@@ -302,7 +302,17 @@ fn dat_files_in(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A DAT in any of the forms read: Logiqx XML (also what MAME writes),
+/// the text with parentheses, or a handheld scene list.
 pub fn parse(text: &str) -> Result<Dat, String> {
+    let t = text.trim_start();
+    if !t.starts_with('<') && super::dattext::looks_like(t) {
+        return super::dattext::parse(t);
+    }
+    parse_xml(text)
+}
+
+fn parse_xml(text: &str) -> Result<Dat, String> {
     let opts = roxmltree::ParsingOptions {
         allow_dtd: true,
         ..Default::default()
@@ -310,6 +320,9 @@ pub fn parse(text: &str) -> Result<Dat, String> {
     let doc =
         roxmltree::Document::parse_with_options(text, opts).map_err(|_| "datBroken".to_string())?;
     let root = doc.root_element();
+    if root.has_tag_name("dat") {
+        return super::dattext::parse_scene(&doc);
+    }
     if !root.has_tag_name("datafile") {
         return Err("datNotDat".into());
     }

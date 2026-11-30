@@ -451,3 +451,99 @@ fn an_undo_that_cannot_give_the_files_back_leaves_the_zip_in_the_entry() {
     assert_eq!(std::fs::read(&a).unwrap(), b"some bytes of a game");
     assert!(!zip.exists());
 }
+
+#[test]
+fn a_dat_made_from_a_folder_identifies_it_and_the_fixdat_asks_only_for_what_is_gone() {
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("coll");
+    std::fs::create_dir_all(root.join("Parent One")).unwrap();
+    std::fs::write(root.join("alpha.bin"), bytes(1, 300)).unwrap();
+    std::fs::write(root.join("beta.bin"), bytes(2, 200)).unwrap();
+    std::fs::write(root.join("Parent One").join("notes.txt"), b"x").unwrap();
+    // A zip of two files, and a clone zip in a folder named for it.
+    let mk_zip = |path: &Path, files: &[(&str, Vec<u8>)]| {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (n, b) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap();
+    };
+    mk_zip(
+        &root.join("Parent One.zip"),
+        &[("p1.rom", bytes(3, 100)), ("p2.rom", bytes(4, 120))],
+    );
+    mk_zip(
+        &root.join("Parent One").join("Clone One.zip"),
+        &[("c1.rom", bytes(5, 90))],
+    );
+    let opts = rom::FolderOptions {
+        name: "Made Up Set".into(),
+        clones_from_folders: true,
+        ..rom::FolderOptions::default()
+    };
+    let made = rom::from_folder(&root, &opts, &HashStore::memory(), &mut |_, _| {}, &|| {
+        false
+    })
+    .unwrap()
+    .unwrap();
+    let names: Vec<&str> = made.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["alpha", "beta", "Clone One", "notes", "Parent One"]);
+    let clone = made.entries.iter().find(|e| e.name == "Clone One").unwrap();
+    assert_eq!(clone.parent.as_deref(), Some("Parent One"));
+    let parent = made
+        .entries
+        .iter()
+        .find(|e| e.name == "Parent One")
+        .unwrap();
+    assert_eq!(parent.items.len(), 2);
+    assert!(parent.items[0].sha1.is_some() && parent.items[0].md5.is_some());
+
+    // The file written reads back and identifies the folder it came from.
+    let path = d.path().join("made.dat");
+    rom::datmake::write(&made, &path).unwrap();
+    let back = dat::read(&path).unwrap();
+    assert_eq!(back.entries, made.entries);
+    let report = |dats: &[rom::Dat]| {
+        rom::scan(
+            dats,
+            std::slice::from_ref(&root),
+            &Options::default(),
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let full = report(std::slice::from_ref(&back));
+    assert_eq!(full.totals.complete, 5);
+    assert!(rom::fixdats(std::slice::from_ref(&back), &full).is_empty());
+
+    // Lose a loose file and a file of the zip: the fixdat asks for those.
+    std::fs::remove_file(root.join("beta.bin")).unwrap();
+    mk_zip(&root.join("Parent One.zip"), &[("p1.rom", bytes(3, 100))]);
+    let after = report(std::slice::from_ref(&back));
+    let fix = rom::fixdats(std::slice::from_ref(&back), &after);
+    assert_eq!(fix.len(), 1);
+    assert_eq!(fix[0].name, "fix_Made Up Set");
+    let asked: Vec<(String, Vec<String>)> = fix[0]
+        .entries
+        .iter()
+        .map(|e| {
+            (
+                e.name.clone(),
+                e.items.iter().map(|i| i.name.clone()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        vec![
+            ("beta".to_string(), vec!["beta.bin".to_string()]),
+            ("Parent One".to_string(), vec!["p2.rom".to_string()]),
+        ]
+    );
+}

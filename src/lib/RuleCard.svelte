@@ -98,6 +98,13 @@
       files: RomDatFile[];
       onscan: () => void;
       onreport: () => void;
+      /** The DAT tools: a DAT from a folder, one of what is missing, two compared. */
+      onmakedat: (o: { mode: string; lowercase: boolean; clonesFromFolders: boolean }) => void;
+      onfixdat: () => void;
+      ondiff: () => void;
+      toolMessage: string;
+      toolFailed: boolean;
+      diffText: string;
     };
     /** Movie and series rules: the subtitles' search state and actions. */
     subs?: {
@@ -256,6 +263,9 @@
   /** The DATs of the list as read, narrowed by what is typed in the search. */
   let datFilter = $state("");
   let datNotice = $state("");
+  let makeMode = $state("auto");
+  let makeLower = $state(false);
+  let makeClones = $state(false);
   const datFiles = $derived(rom?.files ?? []);
   const datShown = $derived.by(() => {
     const q = datFilter.trim().toLowerCase();
@@ -630,6 +640,8 @@
         <label>{label("system")} <input bind:value={r.system} spellcheck="false" /></label>
         <label>{label("extensions")} <input class="mono" bind:value={r.extensions} placeholder="nes, sfc, zip" spellcheck="false" /></label>
         <label>{label("ignore")} <textarea rows="3" bind:value={r.ignore} spellcheck="false"></textarea></label>
+        <label>{label("filter")} <textarea rows="2" class="mono" bind:value={r.filter} placeholder="region:Europe&#10;-beta" spellcheck="false"></textarea></label>
+        <p class="hint">{optHint("filter")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}</span></label>
         <h4 class="sect">{t("sectSearch")}</h4>
         {#if rom}
@@ -637,6 +649,23 @@
             <button class="primary-soft" disabled={!!rom.progress || !datPaths.length} onclick={rom.onscan}>{t("romScan")}</button>
             {#if rom.scanned}<button onclick={rom.onreport}>{t("romReportButton")}</button>{/if}
           </div>
+          <h4 class="sect">{t("romDatTools")}</h4>
+          <label>{t("romMakeMode")}
+            <select bind:value={makeMode}>
+              <option value="auto">{t("romModeAuto")}</option>
+              <option value="folders">{t("romModeFolders")}</option>
+              <option value="whole">{t("romModeWhole")}</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" bind:checked={makeLower} /> <span>{t("romMakeLower")}</span></label>
+          <label class="check"><input type="checkbox" bind:checked={makeClones} /> <span>{t("romMakeClones")}</span></label>
+          <div class="movie-actions">
+            <button disabled={!!rom.progress} onclick={() => rom.onmakedat({ mode: makeMode, lowercase: makeLower, clonesFromFolders: makeClones })}>{t("romMakeDat")}</button>
+            <button disabled={!rom.scanned || !!rom.progress} onclick={rom.onfixdat}>{t("romFixdat")}</button>
+            <button onclick={rom.ondiff}>{t("romDiffDats")}</button>
+          </div>
+          {#if rom.toolMessage}<p class="hint" class:err={rom.toolFailed} role="status">{rom.toolMessage}</p>{/if}
+          {#if rom.diffText}<pre class="mono diff">{rom.diffText}</pre>{/if}
           {#if rom.progress}
             <p class="hint">{rom.progress}</p>
           {:else if rom.scanned || rom.pending}
@@ -1164,6 +1193,7 @@
   label.shift { flex-direction: row; align-items: center; gap: 8px; }
   label.shift input { width: 70px; }
   .movie-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  pre.diff { max-height: 18rem; overflow: auto; font-size: 0.8rem; white-space: pre-wrap; margin: 4px 0 0; }
   .rom-paths { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .rom-paths li { display: flex; align-items: center; gap: 6px; }
   .rom-paths .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

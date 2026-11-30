@@ -1577,6 +1577,169 @@ const CLI: &[(&str, [&str; 3])] = &[
             "Valor no válido en --show: {name} (usa complete, partial, absent o all)",
         ],
     ),
+    (
+        "cmdRomFixdat",
+        [
+            "Escreve um DAT só com o que não foi encontrado (um por DAT), para procurar em outras fontes",
+            "Writes a DAT with only what was not found (one per DAT), to look for elsewhere",
+            "Escribe un DAT solo con lo que no se encontró (uno por DAT), para buscarlo en otras fuentes",
+        ],
+    ),
+    (
+        "cmdRomMkdat",
+        [
+            "Escreve um DAT a partir de uma pasta (nomes, tamanhos e hashes)",
+            "Writes a DAT from a folder (names, sizes and hashes)",
+            "Escribe un DAT a partir de una carpeta (nombres, tamaños y hashes)",
+        ],
+    ),
+    (
+        "cmdRomDiff",
+        [
+            "Mostra o que mudou entre duas versões de um DAT",
+            "Shows what changed between two versions of a DAT",
+            "Muestra qué cambió entre dos versiones de un DAT",
+        ],
+    ),
+    (
+        "argRomFilter",
+        [
+            "Só olha os jogos que casam (texto, /regex/, region:Europa; começando com - tira); repita para vários",
+            "Only looks at the games that match (text, /regex/, region:Europe; a leading - leaves out); repeat for several",
+            "Solo mira los juegos que coinciden (texto, /regex/, region:Europa; con - al principio se excluye); repite para varios",
+        ],
+    ),
+    (
+        "argRomFixOut",
+        [
+            "Pasta onde gravar os DATs (padrão: a pasta atual)",
+            "Folder to write the DATs to (default: the current folder)",
+            "Carpeta donde guardar los DAT (por defecto: la actual)",
+        ],
+    ),
+    (
+        "argRomMkFolder",
+        ["Pasta a listar", "Folder to list", "Carpeta a listar"],
+    ),
+    (
+        "argRomMkOut",
+        [
+            "Arquivo DAT a gravar",
+            "DAT file to write",
+            "Archivo DAT a escribir",
+        ],
+    ),
+    (
+        "argRomMkMode",
+        [
+            "Como os arquivos viram jogos: auto (compactado = jogo), folders (pasta = jogo) ou whole (cada arquivo inteiro = um jogo)",
+            "How files become games: auto (an archive = a game), folders (a folder = a game) or whole (each whole file = a game)",
+            "Cómo los archivos se vuelven juegos: auto (un comprimido = un juego), folders (una carpeta = un juego) o whole (cada archivo entero = un juego)",
+        ],
+    ),
+    (
+        "argRomMkField",
+        [
+            "Campo do cabeçalho do DAT",
+            "DAT header field",
+            "Campo del encabezado del DAT",
+        ],
+    ),
+    (
+        "argRomMkNoMd5",
+        ["Não grava o MD5", "Leave the MD5 out", "No guarda el MD5"],
+    ),
+    (
+        "argRomMkNoSha1",
+        [
+            "Não grava o SHA1",
+            "Leave the SHA1 out",
+            "No guarda el SHA1",
+        ],
+    ),
+    (
+        "argRomMkLower",
+        [
+            "Nomes em minúsculas",
+            "Lowercase names",
+            "Nombres en minúsculas",
+        ],
+    ),
+    (
+        "argRomMkClones",
+        [
+            "Jogos numa subpasta com o nome de outro jogo são seus clones",
+            "Games in a subfolder named for another game are its clones",
+            "Los juegos en una subcarpeta con el nombre de otro son sus clones",
+        ],
+    ),
+    (
+        "argRomMkInherit",
+        [
+            "DAT de onde herdar descrição, ano e fabricante dos jogos de mesmo nome",
+            "DAT to take description, year and maker from, for games of the same name",
+            "DAT del que heredar descripción, año y fabricante de los juegos del mismo nombre",
+        ],
+    ),
+    (
+        "argRomDiffOld",
+        ["DAT antigo", "The old DAT", "DAT antiguo"],
+    ),
+    ("argRomDiffNew", ["DAT novo", "The new DAT", "DAT nuevo"]),
+    (
+        "romFolderEmpty",
+        [
+            "Não há arquivos para listar nessa pasta",
+            "There are no files to list in that folder",
+            "No hay archivos que listar en esa carpeta",
+        ],
+    ),
+    (
+        "romBadFilter",
+        [
+            "Filtro inválido: uma linha com /expressão/ não é uma expressão regular",
+            "Invalid filter: a /expression/ line is not a regular expression",
+            "Filtro no válido: una línea /expresión/ no es una expresión regular",
+        ],
+    ),
+    (
+        "romFixdatNone",
+        [
+            "Nada a pedir: não falta nenhum arquivo",
+            "Nothing to ask for: no file is missing",
+            "Nada que pedir: no falta ningún archivo",
+        ],
+    ),
+    (
+        "romFixdatWritten",
+        [
+            "DAT de faltantes gravado: {path} ({games} jogo(s))",
+            "Missing-files DAT written: {path} ({games} game(s))",
+            "DAT de faltantes guardado: {path} ({games} juego(s))",
+        ],
+    ),
+    (
+        "romDatWritten",
+        [
+            "DAT gravado: {path} ({games} jogo(s), {files} arquivo(s))",
+            "DAT written: {path} ({games} game(s), {files} file(s))",
+            "DAT guardado: {path} ({games} juego(s), {files} archivo(s))",
+        ],
+    ),
+    (
+        "romBadMode",
+        [
+            "Valor inválido em --mode: {name} (use auto, folders ou whole)",
+            "Invalid value in --mode: {name} (use auto, folders or whole)",
+            "Valor no válido en --mode: {name} (usa auto, folders o whole)",
+        ],
+    ),
+    ("romDiffVersions", ["Versões", "Versions", "Versiones"]),
+    ("romDiffAdded", ["Novos", "Added", "Nuevos"]),
+    ("romDiffRemoved", ["Removidos", "Removed", "Eliminados"]),
+    ("romDiffRenamed", ["Renomeados", "Renamed", "Renombrados"]),
+    ("romDiffChanged", ["Alterados", "Changed", "Modificados"]),
+    ("romDiffSame", ["Iguais", "Unchanged", "Iguales"]),
 ];
 
 /// A text by its key: the command line's own, else the page's, in the

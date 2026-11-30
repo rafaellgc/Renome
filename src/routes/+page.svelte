@@ -1311,6 +1311,12 @@
                   files: roms.datFiles,
                   onscan: () => roms.scan(),
                   onreport: () => roms.openReport(),
+                  onmakedat: (o) => roms.makeDat(o),
+                  onfixdat: () => roms.fixdat(),
+                  ondiff: () => roms.diff(),
+                  toolMessage: roms.toolMessage,
+                  toolFailed: roms.toolFailed,
+                  diffText: roms.diffText,
                 }
               : undefined}
             subs={step.rule.type === "movie" || step.rule.type === "series"

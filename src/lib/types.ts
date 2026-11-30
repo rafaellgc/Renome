@@ -90,7 +90,7 @@ export type Rule =
   | {
       /** ROMs and disc images named by the DATs (one path per line in `dats`). */
       type: "rom"; dats: string; system: string; looseName: string; archiveName: string;
-      ignore: string; extensions: string; byDat: boolean; fresh: boolean; pack: boolean;
+      ignore: string; extensions: string; byDat: boolean; fresh: boolean; pack: boolean; filter: string;
     }
   | {
       type: "subtitle"; toSrt: boolean; utf8: boolean; ads: boolean; hearing: boolean;

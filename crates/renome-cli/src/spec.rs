@@ -472,6 +472,14 @@ fn rom_options(c: Command) -> Command {
                 .action(ArgAction::SetTrue),
         )
         .arg(
+            Arg::new("filter")
+                .long("filter")
+                .help(t("argRomFilter", &[]))
+                .action(ArgAction::Append)
+                .allow_hyphen_values(true)
+                .value_name("TERM"),
+        )
+        .arg(
             Arg::new("name")
                 .long("name")
                 .help(t("argRomName", &[]))
@@ -523,6 +531,139 @@ fn rom() -> Command {
                         .long("output")
                         .help(t("argRomOutput", &[]))
                         .value_name("FILE")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::FilePath),
+                ),
+        )
+        .subcommand(
+            rom_options(Command::new("fixdat").about(t("cmdRomFixdat", &[]))).arg(
+                Arg::new("output")
+                    .short('o')
+                    .long("output")
+                    .help(t("argRomFixOut", &[]))
+                    .value_name("DIR")
+                    .value_parser(clap::value_parser!(std::path::PathBuf))
+                    .value_hint(clap::ValueHint::DirPath),
+            ),
+        )
+        .subcommand(
+            Command::new("mkdat")
+                .about(t("cmdRomMkdat", &[]))
+                .arg(
+                    Arg::new("folder")
+                        .help(t("argRomMkFolder", &[]))
+                        .required(true)
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
+                    Arg::new("output")
+                        .short('o')
+                        .long("output")
+                        .help(t("argRomMkOut", &[]))
+                        .required(true)
+                        .value_name("FILE")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::FilePath),
+                )
+                .arg(
+                    Arg::new("mode")
+                        .long("mode")
+                        .help(t("argRomMkMode", &[]))
+                        .value_parser(["auto", "folders", "whole"])
+                        .default_value("auto"),
+                )
+                .arg(
+                    Arg::new("name")
+                        .long("name")
+                        .help(t("argRomMkField", &[]))
+                        .value_name("TEXT"),
+                )
+                .arg(
+                    Arg::new("description")
+                        .long("description")
+                        .help(t("argRomMkField", &[]))
+                        .value_name("TEXT"),
+                )
+                .arg(
+                    Arg::new("version")
+                        .long("version")
+                        .help(t("argRomMkField", &[]))
+                        .value_name("TEXT"),
+                )
+                .arg(
+                    Arg::new("author")
+                        .long("author")
+                        .help(t("argRomMkField", &[]))
+                        .value_name("TEXT"),
+                )
+                .arg(
+                    Arg::new("url")
+                        .long("url")
+                        .help(t("argRomMkField", &[]))
+                        .value_name("TEXT"),
+                )
+                .arg(
+                    Arg::new("no-md5")
+                        .long("no-md5")
+                        .help(t("argRomMkNoMd5", &[]))
+                        .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("no-sha1")
+                        .long("no-sha1")
+                        .help(t("argRomMkNoSha1", &[]))
+                        .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("lowercase")
+                        .long("lowercase")
+                        .help(t("argRomMkLower", &[]))
+                        .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("clones")
+                        .long("clones")
+                        .help(t("argRomMkClones", &[]))
+                        .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("inherit")
+                        .long("inherit")
+                        .help(t("argRomMkInherit", &[]))
+                        .value_name("DAT")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::FilePath),
+                )
+                .arg(
+                    Arg::new("ignore")
+                        .long("ignore")
+                        .help(t("argRomIgnore", &[]))
+                        .action(ArgAction::Append)
+                        .value_name("GLOB"),
+                )
+                .arg(
+                    Arg::new("threads")
+                        .long("threads")
+                        .help(t("argRomThreads", &[]))
+                        .value_name("N")
+                        .value_parser(clap::value_parser!(usize)),
+                ),
+        )
+        .subcommand(
+            Command::new("diff")
+                .about(t("cmdRomDiff", &[]))
+                .arg(
+                    Arg::new("old")
+                        .help(t("argRomDiffOld", &[]))
+                        .required(true)
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_hint(clap::ValueHint::FilePath),
+                )
+                .arg(
+                    Arg::new("new")
+                        .help(t("argRomDiffNew", &[]))
+                        .required(true)
                         .value_parser(clap::value_parser!(std::path::PathBuf))
                         .value_hint(clap::ValueHint::FilePath),
                 ),

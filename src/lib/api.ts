@@ -117,6 +117,12 @@ export const api = {
   romExportReport: (show: RomShow, format: "txt" | "csv" | "json", labels: Record<string, string>, path: string) =>
     invoke<number>("rom_export_report", { show, format, labels, path }),
   /** Writes the list of the games present or missing; returns how many. */
+  romFixdat: (rule: Rule, dir: string) => invoke<[string, number][]>("rom_fixdat", { rule, dir }),
+  /** A DAT written from a folder (`rom-progress` as it reads): [games, files], null when stopped. */
+  romMakeDat: (folder: string, output: string, options: Record<string, unknown>) =>
+    invoke<[number, number] | null>("rom_make_dat", { folder, output, options }),
+  /** What changed from one DAT to another, as text (the words in `labels`). */
+  romDiff: (old: string, next: string, labels: Record<string, string>) => invoke<string>("rom_diff", { old, new: next, labels }),
   romExport: (which: "present" | "missing", description: boolean, path: string) =>
     invoke<number>("rom_export", { which, description, path }),
   /** Stops the searches under way; they keep what they found. */

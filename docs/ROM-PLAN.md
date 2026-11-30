@@ -626,3 +626,24 @@ rom_perf -- --ignored --nocapture`):
 | exportar o relatório (TXT / CSV / JSON), 450.000 jogos | uma única string na memória | 70 ms / 77 ms / ~1 s, escrita aos poucos |
 | janela real (Xvfb), 27 cliques seguidos nos filtros | travava | sem travar; processo `renome` 176 → 192 MB |
 
+
+## 14. Fase 2: o que foi feito (2026-11-30)
+
+Feito em `renome_core::rom` (`dattext.rs`, `filter.rs`, `datmake.rs`), no
+CLI (`rom fixdat`, `rom mkdat`, `rom diff`, `--filter`) e na janela (campo
+*Jogos a olhar* e as *Ferramentas de DAT* no card). Especificação em
+SPEC §2.7 (Phase 2) e §8.5.
+
+| Item do plano | Decisão |
+|---|---|
+| Q6 DAT em texto | **Lido** (texto com parênteses, também o das coleções de DOS, e o XML das listas de portáteis), a partir dos DATs reais da pasta `DATS` do usuário (libretro, TDC, ADVANsCEne). Escrever nesses formatos fica de fora: o DAT gerado é Logiqx XML. |
+| DAT de faltantes | Um por DAT com falta, `fix_<nome>`; só os arquivos não achados; sem dump nunca entra. |
+| DAT de pasta | Três modos (`auto`, `folders`, `whole`), MD5/SHA-1 opcionais, minúsculas, clones pela pasta, cabeçalho e herança de descrição/ano/fabricante. "Ignorar o tamanho de itens que não são ROM" e "arquivo único" ficam de fora (o modo `whole` cobre o segundo). |
+| Atualizar DAT | `rom diff`: novos, removidos, renomeados (mesmo conteúdo), alterados. Trocar o DAT da regra e examinar já renomeia os arquivos pelo conteúdo; o perfil herdado fica para a fase 5. |
+| Filtros | Texto, expressão, região e exclusão num campo de linhas. Por idioma, por status e por lista em arquivo ficam de fora. |
+| Varredura incremental | Já coberta pelo cache de hash (fase 1). |
+
+**Medido com os DATs reais**: todos os DATs da pasta `DATS` abrem (os
+libretro, os do TDC de 300 a 400 MB e os do ADVANsCEne, que antes davam
+erro). **Conhecido**: nomes de jogo com `\` (TDC) viram nome de arquivo com
+essa barra; a regra de nome limpa o caractere, mas não vira subpasta.

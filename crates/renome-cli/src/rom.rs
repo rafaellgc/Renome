@@ -16,6 +16,9 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
     match m.subcommand() {
         Some(("scan", m)) => scan(m),
         Some(("rename", m)) => rename(m),
+        Some(("fixdat", m)) => fixdat(m),
+        Some(("mkdat", m)) => mkdat(m),
+        Some(("diff", m)) => diff(m),
         _ => Ok(Exit::Usage),
     }
 }
@@ -60,7 +63,16 @@ fn load(m: &ArgMatches) -> Result<Vec<Dat>, String> {
     if paths.is_empty() {
         return Err(t("romNeedDat", &[]));
     }
-    let loaded = rom::load(&paths);
+    let mut loaded = rom::load(&paths);
+    let terms = many(m, "filter")
+        .into_iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let filter = rom::Filter::parse(&terms).map_err(|e| t(&e, &[]))?;
+    for d in &mut loaded.dats {
+        filter.apply(d);
+    }
     for (path, why) in &loaded.errors {
         out::error(&format!("{}: {}", out::path(path), t(why, &[])));
     }
@@ -310,4 +322,147 @@ fn rename(m: &ArgMatches) -> Result<Exit, String> {
     } else {
         Exit::Failed
     })
+}
+
+/// `rom fixdat`: scans, then writes a DAT of what was not found for each
+/// DAT that has something missing.
+fn fixdat(m: &ArgMatches) -> Result<Exit, String> {
+    let opts = options(m)?;
+    let dats = load(m)?;
+    let roots: Vec<PathBuf> = m
+        .get_many::<PathBuf>("paths")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    let store = renome_services::rom_hashes();
+    let Some(report) = rom::scan(
+        &dats,
+        &roots,
+        &opts,
+        &store,
+        &mut |_, _| {},
+        &crate::stop::requested,
+    )
+    .map_err(|e| t(&e, &[]))?
+    else {
+        out::note(&t("romStopped", &[]));
+        return Ok(Exit::Stopped);
+    };
+    let fixes = rom::fixdats(&dats, &report);
+    if fixes.is_empty() {
+        if out::json() {
+            println!("{}", json!({ "written": [] }));
+        } else {
+            out::note(&t("romFixdatNone", &[]));
+        }
+        return Ok(Exit::Done);
+    }
+    let dir = m
+        .get_one::<PathBuf>("output")
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", out::path(&dir)))?;
+    let mut written = Vec::new();
+    for f in &fixes {
+        let path = dir.join(format!("{}.dat", rom::folder_name(&f.name)));
+        rom::datmake::write(f, &path).map_err(|e| format!("{}: {e}", out::path(&path)))?;
+        if !out::json() {
+            out::note(&t(
+                "romFixdatWritten",
+                &[("path", &out::path(&path)), ("games", &f.entries.len())],
+            ));
+        }
+        written.push(json!({ "path": path, "games": f.entries.len() }));
+    }
+    if out::json() {
+        println!("{}", json!({ "written": written }));
+    }
+    Ok(Exit::Done)
+}
+
+/// `rom mkdat`: a DAT from a folder.
+fn mkdat(m: &ArgMatches) -> Result<Exit, String> {
+    let folder = m
+        .get_one::<PathBuf>("folder")
+        .ok_or_else(|| t("romNeedDat", &[]))?;
+    let output = m
+        .get_one::<PathBuf>("output")
+        .ok_or_else(|| t("romNeedDat", &[]))?;
+    let mode = match m.get_one::<String>("mode").map(String::as_str) {
+        Some("folders") => rom::Mode::Folders,
+        Some("whole") => rom::Mode::Whole,
+        Some("auto") | None => rom::Mode::Auto,
+        Some(other) => return Err(t("romBadMode", &[("name", &other)])),
+    };
+    let text = |k: &str| m.get_one::<String>(k).cloned().unwrap_or_default();
+    let inherit = match m.get_one::<PathBuf>("inherit") {
+        Some(p) => {
+            Some(rom::dat::read(p).map_err(|e| format!("{}: {}", out::path(p), t(&e, &[])))?)
+        }
+        None => None,
+    };
+    let o = rom::FolderOptions {
+        name: text("name"),
+        description: text("description"),
+        version: text("version"),
+        author: text("author"),
+        url: text("url"),
+        mode,
+        md5: !m.get_flag("no-md5"),
+        sha1: !m.get_flag("no-sha1"),
+        lowercase: m.get_flag("lowercase"),
+        clones_from_folders: m.get_flag("clones"),
+        ignore: many(m, "ignore").into_iter().cloned().collect(),
+        threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
+        inherit,
+    };
+    let store = renome_services::rom_hashes();
+    let mut progress = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}   ", t("romScanning", &[("p", &(done * 100 / total))]));
+            if done == total {
+                eprintln!();
+            }
+        }
+    };
+    let Some(dat) = rom::from_folder(folder, &o, &store, &mut progress, &crate::stop::requested)
+        .map_err(|e| t(&e, &[]))?
+    else {
+        out::note(&t("romStopped", &[]));
+        return Ok(Exit::Stopped);
+    };
+    rom::datmake::write(&dat, output).map_err(|e| format!("{}: {e}", out::path(output)))?;
+    let files: usize = dat.entries.iter().map(|e| e.items.len()).sum();
+    if out::json() {
+        println!(
+            "{}",
+            json!({ "path": output, "games": dat.entries.len(), "files": files })
+        );
+    } else {
+        out::note(&t(
+            "romDatWritten",
+            &[
+                ("path", &out::path(output)),
+                ("games", &dat.entries.len()),
+                ("files", &files),
+            ],
+        ));
+    }
+    Ok(Exit::Done)
+}
+
+/// `rom diff`: what changed between two versions of a DAT.
+fn diff(m: &ArgMatches) -> Result<Exit, String> {
+    let read = |k: &str| -> Result<Dat, String> {
+        let p = m
+            .get_one::<PathBuf>(k)
+            .ok_or_else(|| t("romNeedDat", &[]))?;
+        rom::dat::read(p).map_err(|e| format!("{}: {}", out::path(p), t(&e, &[])))
+    };
+    let d = rom::diff(&read("old")?, &read("new")?);
+    if out::json() {
+        println!("{}", serde_json::to_string(&d).map_err(|e| e.to_string())?);
+    } else {
+        print!("{}", d.to_text(&|k| t(k, &[])));
+    }
+    Ok(Exit::Done)
 }

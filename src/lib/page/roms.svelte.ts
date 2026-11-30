@@ -8,9 +8,9 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "$lib/api";
 import { notify } from "$lib/dialogs.svelte";
 import { t, tError } from "$lib/i18n";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type { RomDatFile, RomFile, RomOverview, RomShow, RomTotals } from "$lib/types";
-import { moved, ruleOf, without, type PageCtx } from "./common";
+import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
 
 /** Games (or files) one page of the report holds, and the most one list shows at once. */
 export const PAGE = 100;
@@ -35,6 +35,12 @@ export class Roms {
   show = $state<RomShow>({ complete: true, partial: true, absent: false });
   /** How far an export is (the report writes a DAT at a time). */
   exporting = $state<{ done: number; total: number } | null>(null);
+
+  /** What the DAT tools said last, and whether it went wrong. */
+  toolMessage = $state("");
+  toolFailed = $state(false);
+  /** The last comparison of two DATs, as text. */
+  diffText = $state("");
 
   constructor(ctx: PageCtx) {
     this.#ctx = ctx;
@@ -132,6 +138,66 @@ export class Roms {
       this.exporting = null;
     }
     return path;
+  }
+
+  #told(ok: boolean, text: string) {
+    this.toolMessage = text;
+    this.toolFailed = !ok;
+  }
+
+  /** Writes the DATs of what the last scan did not find, into a folder the person picks. */
+  async fixdat() {
+    const step = this.rule;
+    if (!step || step.rule.type !== "rom") return;
+    const dir = await open({ directory: true, title: t("romFixdat") });
+    if (!dir || Array.isArray(dir)) return;
+    try {
+      const done = await api.romFixdat($state.snapshot(step.rule), dir);
+      this.#told(true, done.length ? t("romFixdatDone", { n: done.length, dir }) : t("romFixdatNone"));
+    } catch (e) {
+      this.#told(false, tError(e));
+    }
+  }
+
+  /** Writes a DAT from a folder the person picks, to a file they name. */
+  async makeDat(options: { mode: string; lowercase: boolean; clonesFromFolders: boolean }) {
+    if (this.progress) return;
+    const folder = await open({ directory: true, title: t("romMakeDat") });
+    if (!folder || Array.isArray(folder)) return;
+    const output = await save({ title: t("romMakeDat"), defaultPath: `${baseName(folder)}.dat`, filters: [{ name: "DAT", extensions: ["dat"] }] });
+    if (!output) return;
+    this.progress = { done: 0, total: 0 };
+    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    try {
+      const r = await api.romMakeDat(folder, output, options);
+      if (r) this.#told(true, t("romMakeDatDone", { games: r[0], files: r[1] }));
+    } catch (e) {
+      this.#told(false, tError(e));
+    } finally {
+      off();
+      this.progress = null;
+    }
+  }
+
+  /** Compares two DATs the person picks and shows what changed. */
+  async diff() {
+    const pick = async (title: string) => {
+      const p = await open({ title, filters: [{ name: "DAT", extensions: ["dat", "xml"] }] });
+      return p && !Array.isArray(p) ? p : null;
+    };
+    const old = await pick(t("romDiffOld"));
+    if (!old) return;
+    const next = await pick(t("romDiffNew"));
+    if (!next) return;
+    const labels: Record<string, string> = {};
+    for (const k of ["romDiffVersions", "romDiffAdded", "romDiffRemoved", "romDiffRenamed", "romDiffChanged", "romDiffSame"] as const) labels[k] = t(k);
+    try {
+      this.diffText = await api.romDiff(old, next, labels);
+      this.toolMessage = "";
+    } catch (e) {
+      this.diffText = "";
+      this.#told(false, tError(e));
+    }
   }
 
   /** Forgets the files taken out of the list (all, with null). */

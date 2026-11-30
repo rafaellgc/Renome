@@ -68,7 +68,14 @@ pub fn scan_files(
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Report>, String> {
     let (paths, opts) = options_of(rule).ok_or("romNoRule")?;
-    let loaded = load(&paths);
+    let filter = match rule {
+        Rule::Rom { filter, .. } => super::filter::Filter::parse(filter)?,
+        _ => unreachable!("options_of said it is a ROM rule"),
+    };
+    let mut loaded = load(&paths);
+    for d in &mut loaded.dats {
+        filter.apply(d);
+    }
     if loaded.dats.is_empty() {
         return Err(loaded
             .errors
@@ -81,6 +88,26 @@ pub fn scan_files(
     drop(loaded);
     trim_memory();
     report
+}
+
+/// The DATs of what the last scan of this rule did not find (see
+/// [`super::fixdats`]): the rule's DATs are read again, with its filter.
+pub fn fixdats_for(rule: &Rule, report: &Report) -> Result<Vec<super::Dat>, String> {
+    let (paths, _) = options_of(rule).ok_or("romNoRule")?;
+    let Rule::Rom { filter, system, .. } = rule else {
+        return Err("romNoRule".into());
+    };
+    let filter = super::filter::Filter::parse(filter)?;
+    let system = system.trim().to_lowercase();
+    let mut loaded = load(&paths);
+    for d in &mut loaded.dats {
+        filter.apply(d);
+    }
+    // The scan used only the DATs of the system asked for.
+    loaded
+        .dats
+        .retain(|d| system.is_empty() || d.name.to_lowercase().contains(&system));
+    Ok(super::fixdats(&loaded.dats, report))
 }
 
 /// Gives the system the memory the program freed but still holds (the

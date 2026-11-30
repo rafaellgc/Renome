@@ -643,3 +643,102 @@ fn an_archive_that_falls_short_stays_where_it_is_unless_told() {
     assert!(code == 0 || code == 2, "{code} {err}\n{out}");
     assert!(library.join("half.zip").is_file() && library.join("extra.zip").is_file());
 }
+
+#[test]
+fn a_fixdat_asks_for_what_is_missing_and_a_made_dat_reads_back() {
+    let p = Place::new("fixdat");
+    let files = p.files();
+    let out_dir = p.root.join("fix");
+    let (code, out, err) = p.run(&[
+        "rom",
+        "fixdat",
+        files.to_str().unwrap(),
+        "--dat",
+        &p.dat(),
+        "-o",
+        out_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{err}\n{out}");
+    let v = json(&out);
+    assert_eq!(v["written"][0]["games"], 1, "{out}");
+    let fix = out_dir.join("fix_Made Up.dat");
+    let text = std::fs::read_to_string(&fix).unwrap();
+    assert!(
+        text.contains("Gamma Dash") && !text.contains("Alpha Tale"),
+        "{text}"
+    );
+
+    // A DAT from the folder identifies the folder: nothing is missing.
+    let made = p.root.join("made.dat");
+    let (code, _, err) = p.run(&[
+        "rom",
+        "mkdat",
+        files.to_str().unwrap(),
+        "-o",
+        made.to_str().unwrap(),
+        "--mode",
+        "whole",
+        "--name",
+        "From Folder",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = p.run(&[
+        "rom",
+        "scan",
+        files.to_str().unwrap(),
+        "--dat",
+        made.to_str().unwrap(),
+        "--list",
+        "missing",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.trim().is_empty(), "{out}");
+
+    // The two DATs differ: the diff says so.
+    let (code, out, err) = p.run(&["rom", "diff", &p.dat(), made.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let d = json(&out);
+    assert_eq!(d["removed"].as_array().unwrap().len(), 3, "{out}");
+    assert_eq!(d["added"].as_array().unwrap().len(), 3, "{out}");
+    let (code, _, err) = p.run(&[
+        "rom",
+        "mkdat",
+        p.root.join("profile").to_str().unwrap(),
+        "-o",
+        made.to_str().unwrap(),
+        "--mode",
+        "sideways",
+    ]);
+    assert_ne!(code, 0, "{err}");
+}
+
+#[test]
+fn a_filter_leaves_games_out_of_the_check() {
+    let p = Place::new("filter");
+    let files = p.files();
+    let (code, out, err) = p.run(&[
+        "rom",
+        "scan",
+        files.to_str().unwrap(),
+        "--dat",
+        &p.dat(),
+        "--filter",
+        "-gamma",
+        "--list",
+        "missing",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.trim().is_empty(), "{out}");
+    let (code, _, err) = p.run(&[
+        "rom",
+        "scan",
+        files.to_str().unwrap(),
+        "--dat",
+        &p.dat(),
+        "--filter",
+        "/(/",
+    ]);
+    assert_ne!(code, 0);
+    assert!(err.contains("Invalid filter"), "{err}");
+}
