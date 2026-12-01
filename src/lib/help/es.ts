@@ -1193,7 +1193,7 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 a
   <tr><td><code>servers</code></td><td>servidores de medios: <code>list</code>, <code>add</code>, <code>remove</code>, <code>libraries</code>, <code>pair</code>, <code>on</code>, <code>off</code>, <code>test</code></td></tr>
   <tr><td><code>duplicates CARPETAS</code></td><td>copias idénticas, la misma canción u obra repetida, fotos parecidas</td></tr>
   <tr><td><code>rom scan|rename CARPETAS</code></td><td>ROMs e imágenes de disco: identifica por contenido con sus DAT y renombra</td></tr>
-  <tr><td><code>rom rebuild CARPETAS --to DESTINO | verify CARPETAS | fixdat CARPETAS | mkdat CARPETA | diff ANTIGUO NUEVO</code></td><td>DAT de lo que falta, DAT de una carpeta, qué cambió entre dos DAT (las herramientas de la tarjeta).</td></tr>
+  <tr><td><code>rom rebuild CARPETAS --to DESTINO | fixdat CARPETAS | mkdat CARPETA | diff ANTIGUO NUEVO</code></td><td>reconstruir conjuntos, guardar el DAT de lo que falta, crear un DAT de una carpeta y ver qué cambió entre dos DAT (las mismas herramientas de la tarjeta); también <code>convert</code>, <code>chd</code>, <code>patch</code>, <code>playlist</code>, <code>rename-inside</code>, <code>empty-quarantine</code> y <code>batch</code></td></tr>
   <tr><td><code>update</code></td><td>busca la versión nueva (<code>check</code>) o la instala (<code>install</code>)</td></tr>
   <tr><td><code>manual [CAPÍTULO]</code></td><td>este manual, en la terminal</td></tr>
   <tr><td><code>cache</code></td><td>tamaño (<code>size</code>) y limpieza (<code>clear</code>) de las respuestas guardadas</td></tr>
@@ -1206,14 +1206,14 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 a
     title: "Línea de comandos: renombrar",
     sub: true,
     html: `
-<p>Es lo que hace la ventana con la lista de archivos y las reglas: <code>renome-cli preview RUTAS… -r REGLA</code> muestra, <code>renome-cli apply RUTAS… -r REGLA</code> renombra. Las <b>rutas</b> son archivos y carpetas (una carpeta entra con sus subcarpetas). <code>apply</code> muestra la lista y pregunta antes; <code>--yes</code> no pregunta, pero avisa, como la ventana, de las carpetas viejas que quedan con restos y de los anuncios que van a la Papelera (y también cuando el lector elegido no abre el formato del libro electrónico).</p>
+<p>Estos comandos hacen lo que hace la ventana con la lista de archivos y las reglas: <code>renome-cli preview RUTAS… -r REGLA</code> muestra el resultado, y <code>renome-cli apply RUTAS… -r REGLA</code> renombra. Las <b>rutas</b> son archivos y carpetas (una carpeta entra con sus subcarpetas). <code>apply</code> muestra la lista y pregunta antes de renombrar; con <code>--yes</code>, no pregunta, pero avisa, como la ventana, de las carpetas antiguas que quedan con sobrantes, de la publicidad que va a la Papelera y de un lector elegido que no abre el formato del libro digital.</p>
 <h4>Escribir una regla</h4>
 <p>Cada <code>-r</code> es una regla: <code>-r TIPO:opción=valor,opción=valor</code>. El <b>tipo</b> va primero, luego dos puntos, luego las opciones separadas por comas. Vea los tipos con <code>renome-cli rules</code>:</p>
 ${cmd("renome-cli rules", "Reglas (renome-cli rules TIPO muestra las opciones):\n  replace      Reemplazar texto\n  regex        Expresión regular\n  rearrange    Reorganizar partes\n  list         Nombres de una lista\n  case         Mayúsculas / minúsculas\n  insert       Insertar\n  number       Numerar\n  remove       Quitar caracteres\n  convert      Convertir caracteres\n  removeRange  Quitar fragmento\n  charAt       Carácter en posición\n  extension    Extensión\n  movie        Película\n  series       Serie\n  music        Música\n  book         Libro\n  comic        Cómic\n  photo        Foto\n  subtitle     Subtítulo")}
 <p>Y las opciones de un tipo con <code>renome-cli rules TIPO</code>; cada opción trae el nombre (en inglés, igual en cualquier idioma), lo que hace, los valores aceptados y el <b>valor por defecto</b>, que vale cuando no la escribe:</p>
 ${cmd("renome-cli rules number", "Numerar (number)\n\nOpciones:\n  template\n      Plantilla\n      {n} número · {nombre} nombre actual · {carpeta} nombre de la carpeta\n      plantilla con {claves} · por defecto: {nombre} {n}\n  start\n      Inicio\n      número entero · por defecto: 1\n  step\n      Paso\n      número entero · por defecto: 1\n  digits\n      Dígitos\n      número entero 0…12 · por defecto: 2\n  perFolder\n      Reiniciar la numeración en cada carpeta\n      sí/no · por defecto: no\n  pairs\n      Mismo nombre con otra extensión cuenta como uno\n      Un video y sus subtítulos (pelicula.mkv, pelicula.es.srt) o una foto y su RAW reciben el mismo número o la misma línea.\n      sí/no · por defecto: yes\n\nToda regla acepta también only=FILTRO (solo en archivos) y off (desactivada).")}
 <ul>
-  <li><b>Solo el tipo</b> usa todo por defecto: <code>-r case</code> es "mayúsculas / minúsculas" en el modo por defecto (Título inteligente).</li>
+  <li><b>Solo el tipo</b>, sin opciones, usa todo con los valores predeterminados: <code>-r case</code> es la regla de mayúsculas y minúsculas en el modo predeterminado (cada palabra, excepto las de enlace).</li>
   <li><b>Sí/no</b>: escriba <code>yes</code> o <code>no</code> (también valen <code>sí</code>, <code>true</code>, <code>false</code>, <code>1</code> y <code>0</code>).</li>
   <li><b>Texto con coma, o con espacio al principio o al final</b>: póngalo entre comillas dobles <i>dentro</i> de la regla, como <code>find="a,b"</code>. Un espacio en medio del texto no necesita comillas.</li>
 </ul>
@@ -1236,7 +1236,7 @@ ${cmd("renome-cli preview . -r 'replace:find=Clase,replace=Lección,off'", "3 ar
   <tr><td><code>--saved</code></td><td>las reglas que la ventana recordó al cerrarse</td></tr>
 </table>
 <h4>Cuando el comando da error</h4>
-<p>Un error de escritura nunca renombra nada: el programa dice qué no entendió y sale con el código <code>3</code>.</p>
+<p>Un error de escritura nunca renombra nada: el programa dice qué no entendió y termina con el código <code>3</code>.</p>
 ${cmd("renome-cli preview . -r replace_text:find=a", "Error: Regla desconocida: replace_text (vea renome-cli rules)")}
 ${cmd("renome-cli preview . -r replace:search=a", "Error: La regla replace no tiene la opción search (vea renome-cli rules replace)")}
 ${cmd("renome-cli preview . -r number:digits=many", "Error: Valor inválido para number.digits: many (se esperaba: número entero 0…12)")}

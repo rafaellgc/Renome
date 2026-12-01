@@ -1143,7 +1143,7 @@ ${ex("Serie.S01E02.720p.WEB.mkv", "Serie S01E02.mkv")}
     title: "Linha de comando",
     html: `
 <p>Tudo o que a janela faz também pode ser feito pelo terminal, com o <code>renome-cli</code>: as mesmas regras, as mesmas buscas, as mesmas Opções, chaves, conjuntos salvos e o mesmo Histórico. Um renomeado pelo terminal pode ser desfeito na janela, e vice-versa.</p>
-<p>Este capítulo é para quem nunca usou o terminal também. Ele tem quatro partes: esta (como abrir o programa e dar os primeiros passos), <b>Linha de comando: renomear</b> (as regras e todas as opções de <code>preview</code> e <code>apply</code>, cada uma com exemplo), <b>Linha de comando: os outros comandos</b> (Histórico, conjuntos, Opções, chaves e o resto, com todos os subcomandos) e <b>Linha de comando: scripts e limitações</b>.</p>
+<p>Este capítulo também serve para quem nunca usou o terminal. Ele tem quatro partes: esta (como abrir o programa e dar os primeiros passos), <b>Linha de comando: renomear</b> (as regras e todas as opções de <code>preview</code> e <code>apply</code>, cada uma com exemplo), <b>Linha de comando: os outros comandos</b> (Histórico, conjuntos, Opções, chaves e o resto, com todos os subcomandos) e <b>Linha de comando: scripts e limitações</b>.</p>
 <h4>Onde ele está</h4>
 <ul>
   <li><b>Linux, pacote .deb ou .rpm</b>: <code>renome-cli</code>, já no caminho do sistema.</li>
@@ -1157,7 +1157,7 @@ ${ex("Serie.S01E02.720p.WEB.mkv", "Serie S01E02.mkv")}
   <li>A linha que começa com <code>$</code> é o que você digita (sem o <code>$</code>) e termina com <kbd>Enter</kbd>. As linhas de baixo, mais recuadas, são a resposta do programa, copiada de uma execução de verdade.</li>
   <li>Nos exemplos o programa se chama <code>renome-cli</code>. Se o seu é o AppImage, o Flatpak ou o do macOS, troque esse nome pela forma da lista acima.</li>
   <li><code>.</code> quer dizer "a pasta onde o terminal está". Para ir a uma pasta, use <code>cd</code>: <code>cd ~/Fotos</code> (no Windows PowerShell: <code>cd $HOME\\Fotos</code>). Um nome com espaço vai entre aspas: <code>cd "Minhas Fotos"</code>. Dica: digite o começo de um nome e aperte <kbd>Tab</kbd> para o terminal completar; <kbd>↑</kbd> traz de volta o comando anterior.</li>
-  <li>As regras vão entre aspas simples (<code>-r 'replace:find=_,replace= '</code>) para o terminal não mexer em <code>$</code>, <code>*</code> e <code>\\</code>. No Windows, use o <b>PowerShell</b>, onde as aspas simples também valem (no Prompt de Comando antigo, não).</li>
+  <li>As regras vão entre aspas simples (<code>-r 'replace:find=_,replace= '</code>) para que o terminal não mexa em <code>$</code>, <code>*</code> e <code>\\</code>. No Windows, use o <b>PowerShell</b>, onde as aspas simples também valem (no Prompt de Comando antigo, não).</li>
   <li>Para encurtar, os exemplos usam poucos arquivos de teste e mostram a lista inteira que o programa escreveu. A sua terá os seus arquivos.</li>
 </ul>
 <h4>Primeiro passeio: ver, renomear, desfazer</h4>
@@ -1193,7 +1193,7 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 a
   <tr><td><code>servers</code></td><td>servidores de mídia: <code>list</code>, <code>add</code>, <code>remove</code>, <code>libraries</code>, <code>pair</code>, <code>on</code>, <code>off</code>, <code>test</code></td></tr>
   <tr><td><code>duplicates PASTAS</code></td><td>cópias idênticas, a mesma música ou obra repetida, fotos parecidas</td></tr>
   <tr><td><code>rom scan|rename PASTAS</code></td><td>ROMs e imagens de disco: identifica por conteúdo com os seus DATs e renomeia</td></tr>
-  <tr><td><code>rom rebuild PASTAS --to DESTINO | verify PASTAS | fixdat PASTAS | mkdat PASTA | diff ANTIGO NOVO</code></td><td>DAT do que falta, DAT de uma pasta, o que mudou entre dois DATs (mesmas ferramentas do card).</td></tr>
+  <tr><td><code>rom rebuild PASTAS --to DESTINO | fixdat PASTAS | mkdat PASTA | diff ANTIGO NOVO</code></td><td>reconstruir conjuntos, gravar o DAT do que falta, criar um DAT de uma pasta e ver o que mudou entre dois DATs (as mesmas ferramentas do card); também <code>convert</code>, <code>chd</code>, <code>patch</code>, <code>playlist</code>, <code>rename-inside</code>, <code>empty-quarantine</code> e <code>batch</code></td></tr>
   <tr><td><code>update</code></td><td>procura a versão nova (<code>check</code>) ou instala (<code>install</code>)</td></tr>
   <tr><td><code>manual [CAPÍTULO]</code></td><td>este manual, no terminal</td></tr>
   <tr><td><code>cache</code></td><td>tamanho (<code>size</code>) e limpeza (<code>clear</code>) das respostas guardadas</td></tr>
@@ -1206,29 +1206,29 @@ ${cmd("renome-cli history", "20261127-093015-482-31207  2026-11-27 09:30:15  3 a
     title: "Linha de comando: renomear",
     sub: true,
     html: `
-<p>É o que a janela faz com a lista de arquivos e as regras: <code>renome-cli preview CAMINHOS… -r REGRA</code> mostra, <code>renome-cli apply CAMINHOS… -r REGRA</code> renomeia. Os <b>caminhos</b> são arquivos e pastas (uma pasta entra com as subpastas). <code>apply</code> mostra a lista e pergunta antes; <code>--yes</code> não pergunta, mas avisa, como a janela, das pastas antigas que ficam com sobras e das propagandas que vão para a Lixeira (e também quando o leitor escolhido não abre o formato do e-book).</p>
+<p>Estes comandos fazem o que a janela faz com a lista de arquivos e as regras: <code>renome-cli preview CAMINHOS… -r REGRA</code> mostra o resultado, e <code>renome-cli apply CAMINHOS… -r REGRA</code> renomeia. Os <b>caminhos</b> são arquivos e pastas (uma pasta entra com as subpastas). <code>apply</code> mostra a lista e pergunta antes de renomear; com <code>--yes</code>, não pergunta, mas avisa, como a janela, sobre as pastas antigas que ficam com sobras, sobre as propagandas que vão para a Lixeira e sobre um leitor escolhido que não abre o formato do livro digital.</p>
 <h4>Escrevendo uma regra</h4>
 <p>Cada <code>-r</code> é uma regra: <code>-r TIPO:opção=valor,opção=valor</code>. O <b>tipo</b> vem primeiro, depois dois-pontos, depois as opções separadas por vírgula. Veja os tipos com <code>renome-cli rules</code>:</p>
 ${cmd("renome-cli rules", "Regras (renome-cli rules TIPO mostra as opções):\n  replace      Substituir texto\n  regex        Expressão regular\n  rearrange    Reorganizar partes\n  list         Nomes de uma lista\n  case         Maiúsculas / minúsculas\n  insert       Inserir\n  number       Numerar\n  remove       Remover caracteres\n  convert      Converter caracteres\n  removeRange  Remover trecho\n  charAt       Caractere em posição\n  extension    Extensão\n  movie        Filme\n  series       Série\n  music        Música\n  book         Livro\n  comic        Quadrinho\n  photo        Foto\n  subtitle     Legenda")}
-<p>E as opções de um tipo com <code>renome-cli rules TIPO</code>; cada opção traz o nome (em inglês, igual em qualquer idioma), o que faz, os valores aceitos e o <b>padrão</b>, que vale quando você não a escreve:</p>
+<p>As opções de um tipo aparecem com <code>renome-cli rules TIPO</code>. Cada opção mostra o nome (em inglês, igual em qualquer idioma), o que ela faz, os valores aceitos e o <b>padrão</b>, que vale quando você não a escreve:</p>
 ${cmd("renome-cli rules number", "Numerar (number)\n\nOpções:\n  template\n      Modelo\n      {n} número · {nome} nome atual · {pasta} nome da pasta\n      modelo com {chaves} · padrão: {nome} {n}\n  start\n      Início\n      número inteiro · padrão: 1\n  step\n      Passo\n      número inteiro · padrão: 1\n  digits\n      Dígitos\n      número inteiro 0…12 · padrão: 2\n  perFolder\n      Recomeçar a numeração em cada pasta\n      sim/não · padrão: no\n  pairs\n      Mesmo nome com outra extensão conta como um só\n      Um vídeo e suas legendas (filme.mkv, filme.pt-BR.srt) ou uma foto e seu RAW recebem o mesmo número ou a mesma linha.\n      sim/não · padrão: yes\n\nToda regra aceita também only=FILTRO (só nos arquivos) e off (desligada).")}
 <ul>
-  <li><b>Só o tipo</b> usa tudo no padrão: <code>-r case</code> é "maiúsculas/minúsculas" no modo padrão (Título inteligente).</li>
+  <li><b>Só o tipo</b>, sem opções, usa tudo no padrão: <code>-r case</code> é a regra de maiúsculas e minúsculas no modo padrão (cada palavra, exceto as de ligação).</li>
   <li><b>Sim/não</b>: escreva <code>yes</code> ou <code>no</code> (também valem <code>sim</code>, <code>não</code>, <code>true</code>, <code>false</code>, <code>1</code>, <code>0</code>).</li>
-  <li><b>Texto com vírgula, ou com espaço no começo ou no fim</b>: ponha entre aspas duplas <i>dentro</i> da regra, como <code>find="a,b"</code>. Espaço no meio do texto não precisa de aspas.</li>
+  <li><b>Texto com vírgula, ou com espaço no começo ou no fim</b>: escreva-o entre aspas duplas <i>dentro</i> da regra, como em <code>find="a,b"</code>. Um espaço no meio do texto não precisa de aspas.</li>
 </ul>
 ${cmd("renome-cli preview . -r 'replace:find=\"a,b\",replace=x'", "~/Fotos\n  a,b.txt → x.txt\n1 arquivo · 1 alterado")}
 ${cmd("renome-cli preview . -r 'replace:find=\" \",replace=_'", "~/Fotos\n  um dois tres.txt → um_dois_tres.txt\n1 arquivo · 1 alterado")}
-<p>Várias regras: repita o <code>-r</code>. Elas rodam <b>na ordem em que você escreve</b>, e cada uma enxerga o resultado da anterior. Aqui a primeira troca <code>_</code> por espaço e a segunda arruma as maiúsculas:</p>
+<p>Para usar várias regras, repita o <code>-r</code>. Elas são aplicadas <b>na ordem em que você as escreve</b>, e cada uma age sobre o resultado da anterior. Aqui a primeira troca <code>_</code> por espaço e a segunda arruma as maiúsculas:</p>
 ${cmd("renome-cli preview . -r 'replace:find=_,replace= ' -r case", "~/Fotos\n  IMG_0001.jpg → Img 0001.jpg\n  IMG_0002.jpg → Img 0002.jpg\n  ficha.pdf → Ficha.pdf\n  relatorio_final_v2.txt → Relatorio Final V2.txt\n4 arquivos · 4 alterados")}
-<p>Todo tipo de regra aceita ainda duas opções extras:</p>
+<p>Todos os tipos de regra aceitam ainda duas opções extras:</p>
 <ul>
   <li><code>only=FILTRO</code>: a regra só age nos arquivos que combinam com o filtro (o mesmo da lista da janela: <code>*.mp4</code>, <code>&gt;40MB</code>, <code>-trailer</code>…). Os outros passam por ela sem mudar.</li>
   <li><code>off</code>: deixa a regra desligada, como o botão da janela. Útil para guardar uma regra num conjunto sem usá-la.</li>
 </ul>
 ${cmd("renome-cli preview . -r 'replace:find=Aula,replace=Lição,only=*.mp4'", "~/Aulas\n  Aula 01 - Intro.mp4 → Lição 01 - Intro.mp4\n  Aula 02 - Basico.mp4 → Lição 02 - Basico.mp4\n  Aula 03 - Final.mp4 → Lição 03 - Final.mp4\n4 arquivos · 3 alterados · 1 sem mudança")}
 ${cmd("renome-cli preview . -r 'replace:find=Aula,replace=Lição,off'", "3 arquivos · 0 alterados")}
-<p>De onde vêm as regras (use uma forma ou combine; valem na ordem em que aparecem):</p>
+<p>As regras podem vir de vários lugares (use uma forma ou combine várias; elas valem na ordem em que aparecem):</p>
 <table>
   <tr><td><code>-r 'replace:find=_,replace= '</code></td><td>uma regra escrita na hora (repetível)</td></tr>
   <tr><td><code>--set "Minhas séries"</code></td><td>um conjunto salvo (veja <code>sets</code>, na próxima parte)</td></tr>
@@ -1236,7 +1236,7 @@ ${cmd("renome-cli preview . -r 'replace:find=Aula,replace=Lição,off'", "3 arqu
   <tr><td><code>--saved</code></td><td>as regras que a janela lembrou ao fechar</td></tr>
 </table>
 <h4>Quando o comando dá erro</h4>
-<p>Um engano de digitação nunca renomeia nada: o programa diz o que não entendeu e sai com o código <code>3</code>.</p>
+<p>Um erro de digitação nunca renomeia nada: o programa diz o que não entendeu e termina com o código <code>3</code>.</p>
 ${cmd("renome-cli preview . -r replace_text:find=a", "Erro: Regra desconhecida: replace_text (veja renome-cli rules)")}
 ${cmd("renome-cli preview . -r replace:search=a", "Erro: A regra replace não tem a opção search (veja renome-cli rules replace)")}
 ${cmd("renome-cli preview . -r number:digits=many", "Erro: Valor inválido para number.digits: many (esperado: número inteiro 0…12)")}
@@ -1250,7 +1250,7 @@ ${cmd("renome-cli preview . -r replace:find=A,replace=x,caseSensitive=yes,firstO
 <p><b>Expressão regular</b> (<code>regex</code>): como a anterior, mas <code>pattern</code> é um padrão. No texto novo, <code>$1</code>, <code>$2</code>… são os trechos entre parênteses (e não <code>\\1</code>). Entre aspas simples, o terminal não mexe no <code>$</code>.</p>
 ${cmd("renome-cli preview . -r 'regex:pattern=^Aula (\\d+) - (.*)$,replace=$2 ($1)'", "~/Aulas\n  Aula 01 - Intro.mp4 → Intro (01).mp4\n  Aula 02 - Basico.mp4 → Basico (02).mp4\n  Aula 03 - Final.mp4 → Final (03).mp4\n3 arquivos · 3 alterados")}
 ${cmd("renome-cli preview . -r 'regex:pattern=\\d+,replace=#'", "~/Aulas\n  Aula 01 - Intro.mp4 → Aula # - Intro.mp4\n  Aula 02 - Basico.mp4 → Aula # - Basico.mp4\n  Aula 03 - Final.mp4 → Aula # - Final.mp4\n3 arquivos · 3 alterados")}
-<p><b>Reorganizar partes</b> (<code>rearrange</code>): corta o nome nas partes separadas por <code>separator</code> e as monta na ordem de <code>order</code> (números das partes).</p>
+<p><b>Reorganizar partes</b> (<code>rearrange</code>): divide o nome nas partes separadas por <code>separator</code> e as monta de novo na ordem de <code>order</code> (os números das partes).</p>
 ${cmd("renome-cli preview . -r 'rearrange:separator= - ,order=2 1'", "~/Aulas\n  Aula 01 - Intro.mp4 → Intro Aula 01.mp4\n  Aula 02 - Basico.mp4 → Basico Aula 02.mp4\n  Aula 03 - Final.mp4 → Final Aula 03.mp4\n3 arquivos · 3 alterados")}
 <p><b>Nomes de uma lista</b> (<code>list</code>): o 1º arquivo recebe a 1ª linha de <code>names</code>, o 2º a 2ª, e assim por diante. Separe as linhas com <code>\\n</code>. Vale a ordem da lista (veja <code>--sort</code>).</p>
 ${cmd("renome-cli preview . -r 'list:names=Introdução\\nPrimeiros passos\\nFechamento'", "~/Aulas\n  Aula 01 - Intro.mp4 → Introdução.mp4\n  Aula 02 - Basico.mp4 → Primeiros passos.mp4\n  Aula 03 - Final.mp4 → Fechamento.mp4\n3 arquivos · 3 alterados\n3 nomes para 3 arquivos")}
@@ -1279,10 +1279,10 @@ ${cmd("renome-cli preview . -r remove:maxLength=12", "~/Fotos\n  um nome muito c
 ${cmd("renome-cli preview . -r convert:mojibake=yes", "~/Fotos\n  SÃ£o Paulo.txt → São Paulo.txt\n1 arquivo · 1 alterado")}
 ${cmd("renome-cli preview . -r convert:webSafe=dash", "~/Fotos\n  Café Preto.txt → Cafe-Preto.txt\n1 arquivo · 1 alterado")}
 ${cmd("renome-cli preview . -r convert:splitWords=yes", "~/Fotos\n  MinhaViagemDeFerias.txt → Minha Viagem De Ferias.txt\n1 arquivo · 1 alterado")}
-<p><b>Remover trecho</b> (<code>removeRange</code>): do ponto <code>from</code> (<code>start</code>, <code>position</code> com <code>fromPosition</code>, ou <code>text</code> com <code>fromText</code>) até o ponto <code>to</code> (<code>end</code>, <code>position</code> com <code>toPosition</code>, ou <code>text</code> com <code>toText</code>); <code>inclusive=yes</code> leva junto os textos que delimitam.</p>
+<p><b>Remover trecho</b> (<code>removeRange</code>): do ponto <code>from</code> (<code>start</code>, <code>position</code> com <code>fromPosition</code>, ou <code>text</code> com <code>fromText</code>) até o ponto <code>to</code> (<code>end</code>, <code>position</code> com <code>toPosition</code>, ou <code>text</code> com <code>toText</code>); <code>inclusive=yes</code> apaga também os textos delimitadores.</p>
 ${cmd("renome-cli preview . -r 'removeRange:from=text,fromText=Aula ,to=text,toText= - ,inclusive=yes'", "~/Aulas\n  Aula 01 - Intro.mp4 → Intro.mp4\n  Aula 02 - Basico.mp4 → Basico.mp4\n  Aula 03 - Final.mp4 → Final.mp4\n3 arquivos · 3 alterados")}
 ${cmd("renome-cli preview . -r removeRange:from=start,to=position,toPosition=5", "~/Aulas\n  Aula 01 - Intro.mp4 → 01 - Intro.mp4\n  Aula 02 - Basico.mp4 → 02 - Basico.mp4\n  Aula 03 - Final.mp4 → 03 - Final.mp4\n3 arquivos · 3 alterados")}
-<p><b>Caractere em posição</b> (<code>charAt</code>): troca (<code>replace</code>) ou tira, se <code>replace</code> ficar vazio, o caractere da posição <code>position</code> (<code>fromEnd=yes</code> conta do fim); <code>onlyIf</code> faz isso só se o caractere for aquele.</p>
+<p><b>Caractere em posição</b> (<code>charAt</code>): troca pelo texto de <code>replace</code> (ou apaga, se <code>replace</code> ficar vazio) o caractere da posição <code>position</code> (<code>fromEnd=yes</code> conta do fim); com <code>onlyIf</code>, isso só acontece se o caractere for o indicado.</p>
 ${cmd("renome-cli preview . -r 'charAt:position=1,replace=#'", "~/Fotos\n  a1.txt → #1.txt\n1 arquivo · 1 alterado")}
 ${cmd("renome-cli preview . -r charAt:position=1,fromEnd=yes", "~/Fotos\n  um dois tres.txt → um dois tre.txt\n1 arquivo · 1 alterado")}
 <p><b>Extensão</b> (<code>extension</code>), com <code>mode</code>: <code>lower</code>, <code>upper</code>, <code>set</code> (a extensão de <code>value</code>), <code>remove</code> ou <code>content</code> (a que o arquivo realmente é: um <code>.jpg</code> que é PNG vira <code>.png</code>).</p>
@@ -1302,19 +1302,19 @@ ${cmd("renome-cli preview . -r extension:mode=content", "~/Fotos\n  figura.jpg �
 <p>A regra de foto dá nome pela data em que a foto foi tirada (a do arquivo, senão a do nome) e funciona sem internet:</p>
 ${cmd("renome-cli preview . -r photo", "~/Fotos\n  IMG_20240315_101530.jpg → 2024-03-15 10.15.30.jpg\n  Screenshot_2023-12-01-08-05-00.png → 2023-12-01 08.05.00.png\n2 arquivos · 2 alterados")}
 <h4>Todas as opções de preview e apply</h4>
-<p>As opções valem para os dois comandos. Em cada uma, o exemplo mostra o efeito.</p>
-<p><b><code>--filter EXPRESSÃO</code></b>: o filtro da lista da janela; só o que ele mostra é renomeado. Aceita nomes (<code>*.mp4</code>), tamanho (<code>&gt;40MB</code>), data (<code>=2024</code>, <code>&gt;=2024-06</code>), tempo (<code>&lt;7d</code>), pasta (<code>pasta:Temporada</code> ou <code>folder:…</code>) e <code>-</code> na frente para esconder (<code>-trailer</code>). Veja o capítulo "Lista de arquivos". O rodapé diz quantos arquivos entraram no filtro.</p>
+<p>As opções valem para os dois comandos, e o exemplo de cada uma mostra o efeito dela.</p>
+<p><b><code>--filter EXPRESSÃO</code></b>: é o filtro da lista da janela; só o que ele mostra é renomeado. Aceita nomes (<code>*.mp4</code>), tamanho (<code>&gt;40MB</code>), data (<code>=2024</code>, <code>&gt;=2024-06</code>), tempo (<code>&lt;7d</code>), pasta (<code>pasta:Temporada</code> ou <code>folder:…</code>) e <code>-</code> na frente para esconder (<code>-trailer</code>). Veja o capítulo "Lista de arquivos". O rodapé diz quantos arquivos entraram no filtro.</p>
 ${cmd("renome-cli preview . -r case:mode=upper --filter '>1MB'", "~/Fotos\n  grande.bin → GRANDE.bin\n1 de 2 arquivos (filtro) · 1 alterado")}
 ${cmd("renome-cli preview . -r case:mode=upper --filter '*.mp4 -notas'", "~/Fotos\n  Aula 01.mp4 → AULA 01.mp4\n1 de 3 arquivos (filtro) · 1 alterado")}
 <p><b><code>--sort ORDEM</code></b> e <b><code>--desc</code></b>: a ordem dos arquivos (<code>name</code>, <code>new</code>, <code>ext</code>, <code>dir</code>, <code>size</code>, <code>modified</code>), que a numeração e a regra de lista seguem; <code>--desc</code> inverte.</p>
 ${cmd("renome-cli preview . -r 'number:template={n} {nome}' --sort name --desc", "~/Aulas\n  Aula 03 - Final.mp4 → 01 Aula 03 - Final.mp4\n  Aula 02 - Basico.mp4 → 02 Aula 02 - Basico.mp4\n  Aula 01 - Intro.mp4 → 03 Aula 01 - Intro.mp4\n3 arquivos · 3 alterados")}
-<p><b><code>--hidden</code></b> inclui os arquivos ocultos (nomes que começam com ponto). <b><code>--no-recursive</code></b> não entra nas subpastas. Sem ele, as subpastas das pastas dadas entram:</p>
+<p><b><code>--hidden</code></b> inclui os arquivos ocultos (os nomes que começam com ponto). <b><code>--no-recursive</code></b> não entra nas subpastas; sem essa opção, as subpastas das pastas indicadas também entram:</p>
 ${cmd("renome-cli preview . -r case:mode=upper", "~/Fotos\n  a.txt → A.txt\n~/Fotos/sub\n  b.txt → B.txt\n2 arquivos · 2 alterados")}
 ${cmd("renome-cli preview . -r case:mode=upper --no-recursive", "~/Fotos\n  a.txt → A.txt\n1 arquivo · 1 alterado")}
 ${cmd("renome-cli preview . -r case:mode=upper --hidden", "~/Fotos\n  .segredo.txt → .SEGREDO.txt\n  a.txt → A.txt\n2 arquivos · 2 alterados")}
-<p><b><code>--folders</code></b>: as pastas dadas entram elas mesmas, para serem renomeadas (em vez do que há dentro delas).</p>
+<p><b><code>--folders</code></b>: as próprias pastas indicadas entram na lista, para serem renomeadas (em vez do que há dentro delas).</p>
 ${cmd("renome-cli preview ferias --folders -r case:mode=upper", "~/Fotos\n  ferias → FERIAS\n1 arquivo · 1 alterado")}
-<p><b><code>--name CAMINHO=NOME</code></b>: dá um nome à mão a um arquivo, como digitar na coluna Novo nome. Repetível. Precisa de pelo menos uma regra (use <code>off</code> se só quer o nome à mão).</p>
+<p><b><code>--name CAMINHO=NOME</code></b>: dá a um arquivo um nome escrito à mão, como digitar na coluna Novo nome. Pode ser repetida. É preciso pelo menos uma regra (use uma com <code>off</code> se só quiser o nome à mão).</p>
 ${cmd("renome-cli preview . -r case:mode=upper --name a1.txt=primeiro.txt", "~/Fotos\n  a1.txt → primeiro.txt  (à mão)\n  a2.txt → A2.txt\n2 arquivos · 2 alterados")}
 <p><b><code>--to PASTA</code></b> move os arquivos (já com o nome novo) para a pasta; <b><code>--copy</code></b>, junto, copia em vez de mover. A pasta é criada se não existir. Com a regra de filmes ou a de séries, os vídeos que o TMDB não identificou ficam onde estão (e a saída avisa quantos); <b><code>--move-unidentified</code></b>, junto, envia também esses.</p>
 ${cmd("renome-cli preview . -r case:mode=upper --to ~/Organizado", "~/Fotos\n  a.txt → ~/Organizado/A.txt\n  b.txt → ~/Organizado/B.txt\n2 arquivos · 2 alterados")}
@@ -1331,14 +1331,14 @@ ${cmd("renome-cli apply . -r replace:find=a1,replace=arq -r 'insert:text=_,at=en
 <p><b>Buscas em dúvida</b>: <code>--choose ask</code> (o padrão no terminal) mostra os candidatos numerados e espera o número; <code>auto</code> fica só com o que é certo; <code>skip</code> nem busca os duvidosos. Em vez do número, dá para digitar outra busca, como nas janelas de escolha: um link ou ID do catálogo, ou o nome, com <code>Título 1999</code> num filme, <code>título / autor</code> num livro, <code>artista / álbum</code> num álbum e <code>nome 1999 / editora</code> numa série de quadrinhos. <code>--pick CAMINHO=ID</code> força uma escolha (<code>tmdb:603</code>, um link do catálogo ou um título).</p>
 <p><b><code>--edit CAMINHO:CAMPO=VALOR,…</code></b> faz o que a janela <b>Editar os dados</b> faz: corrige à mão os dados que a regra lê de um arquivo. Os campos mudam com a regra (<code>renome-cli preview --help</code> lista todos): música <code>title</code>, <code>artist</code>, <code>album</code>, <code>year</code>, <code>track</code>…; livro <code>title</code>, <code>authors</code>, <code>year</code>, <code>isbn</code>…; quadrinho <code>series</code>, <code>volume</code>, <code>number</code>…; foto <code>date</code>, <code>day</code>, <code>month</code>, <code>year</code>, <code>hour</code>, <code>minute</code>. Exemplo para um livro: <code>--edit "livro.epub:title=O Título,authors=Fulano; Beltrano"</code>. Uma foto com a data errada:</p>
 ${cmd("renome-cli preview . -r photo --edit 'IMG_20240315_101530.jpg:date=2018-03-27 14:30'", "~/Fotos\n  IMG_20240315_101530.jpg → 2018-03-27 14.30.00.jpg\n1 arquivo · 1 alterado")}
-<p><b>Parar com <kbd>Ctrl</kbd>+<kbd>C</kbd></b>: durante as buscas faz o papel do botão Parar: o que já foi achado fica escolhido, e o programa pergunta se continua com isso. Durante a renomeação, para no ponto em que está: o que já foi renomeado fica no Histórico (e pode ser desfeito), e as etapas seguintes não são feitas. Um segundo <kbd>Ctrl</kbd>+<kbd>C</kbd>, ou um enquanto uma pergunta espera resposta, encerra na hora.</p>
+<p><b>Parar com <kbd>Ctrl</kbd>+<kbd>C</kbd></b>: durante as buscas, faz o papel do botão Parar: o que já foi encontrado fica escolhido, e o programa pergunta se deve continuar com isso. Durante a renomeação, para no ponto em que está: o que já foi renomeado fica no Histórico (e pode ser desfeito), e as etapas seguintes não são feitas. Um segundo <kbd>Ctrl</kbd>+<kbd>C</kbd>, ou um enquanto uma pergunta espera resposta, encerra na hora.</p>
 <p>Depois de renomear, o resto acontece como na janela: tags e capas gravadas, <code>.nfo</code>, listas de reprodução, legendas baixadas, livros convertidos e os servidores de mídia avisados (<code>--no-server</code> não avisa).</p>
 <h4>Opções que valem para todos os comandos</h4>
 <table>
   <tr><td><code>--lang pt|en|es</code></td><td>idioma das mensagens, só nesta vez (o padrão é o das Opções)</td></tr>
   <tr><td><code>--json</code></td><td>escreve o resultado em JSON, para scripts (parte "scripts e limitações")</td></tr>
   <tr><td><code>--color auto|always|never</code></td><td>cores; <code>never</code> (ou a variável <code>NO_COLOR</code>) tira todas</td></tr>
-  <tr><td><code>-q</code>, <code>--quiet</code></td><td>menos mensagens: só o que importa</td></tr>
+  <tr><td><code>-q</code>, <code>--quiet</code></td><td>menos mensagens: só o essencial</td></tr>
   <tr><td><code>--no-server</code></td><td>não avisa os servidores de mídia depois de renomear</td></tr>
   <tr><td><code>-h</code>, <code>--help</code></td><td>a ajuda do comando</td></tr>
   <tr><td><code>-V</code>, <code>--version</code></td><td>a versão do programa</td></tr>
@@ -1351,10 +1351,10 @@ ${cmd("renome-cli preview . -r photo --edit 'IMG_20240315_101530.jpg:date=2018-0
     html: `
 <p>Os exemplos desta parte foram rodados de verdade, numa pasta de teste. Os IDs e as horas do Histórico são só de exemplo: os seus serão outros.</p>
 <h4>undo e history: o Histórico</h4>
-<p>Toda renomeação feita por <code>apply</code> (ou pela janela) vira uma <b>entrada</b> do Histórico, com um <b>ID</b> como <code>20261127-093015-482-31207</code> (data, hora e um sufixo). Com ela dá para ver o que foi feito e desfazer. Para os exemplos, duas renomeações seguidas na mesma pasta:</p>
+<p>Toda renomeação feita por <code>apply</code> (ou pela janela) vira uma <b>entrada</b> do Histórico, com um <b>ID</b> como <code>20261127-093015-482-31207</code> (data, hora e um sufixo). Com ela, é possível ver o que foi feito e desfazê-lo. Para os exemplos, duas renomeações seguidas na mesma pasta:</p>
 ${cmd("renome-cli apply . -r 'replace:find=_,replace= ' --yes", "~/Fotos\n  IMG_0001.jpg → IMG 0001.jpg\n  IMG_0002.jpg → IMG 0002.jpg\n  relatorio_final_v2.txt → relatorio final v2.txt\n4 arquivos · 3 alterados · 1 sem mudança\n3 arquivos renomeados")}
 ${cmd("renome-cli apply . -r case:mode=upper,target=ext --yes", "~/Fotos\n  IMG 0001.jpg → IMG 0001.JPG\n  IMG 0002.jpg → IMG 0002.JPG\n  ficha.pdf → ficha.PDF\n  relatorio final v2.txt → relatorio final v2.TXT\n4 arquivos · 4 alterados\n4 arquivos renomeados")}
-<p><b><code>renome-cli history</code></b> (ou <code>history list</code>, que é a mesma coisa): lista as entradas, da mais nova para a mais velha. Cada linha tem o ID, a data, quantos arquivos e, se for o caso, <code>desfeito</code>. É de onde você copia o ID para os outros comandos.</p>
+<p><b><code>renome-cli history</code></b> (ou <code>history list</code>, que é a mesma coisa): lista as entradas, da mais nova para a mais antiga. Cada linha tem o ID, a data, quantos arquivos e, se for o caso, <code>desfeito</code>. É de onde você copia o ID para os outros comandos.</p>
 ${cmd("renome-cli history", "20261127-101244-097-31544  2026-11-27 10:12:44  4 arquivos  \n20261127-093015-482-31207  2026-11-27 09:30:15  3 arquivos  ")}
 ${cmd("renome-cli history list", "20261127-101244-097-31544  2026-11-27 10:12:44  4 arquivos  \n20261127-093015-482-31207  2026-11-27 09:30:15  3 arquivos  ")}
 <p><b><code>renome-cli history show ID</code></b>: mostra o que aquela entrada renomeou, nome antigo → novo. <b>O ID tem que ser inteiro</b>, como aparece na lista: selecione-o com o mouse, copie e cole no comando. Um número como <code>1</code> não vale:</p>
@@ -1363,12 +1363,12 @@ ${cmd("renome-cli history show 1", "Erro: Não há entrada 1 no Histórico.")}
 <p><b><code>renome-cli undo</code></b>: desfaz a <b>última</b> renomeação que ainda não foi desfeita, devolvendo os nomes antigos (e movendo de volta o que foi movido).</p>
 ${cmd("renome-cli undo", "4 arquivos restaurados")}
 ${cmd("renome-cli history", "20261127-101244-097-31544  2026-11-27 10:12:44  4 arquivos  desfeito\n20261127-093015-482-31207  2026-11-27 09:30:15  3 arquivos  ")}
-<p><b><code>renome-cli undo ID</code></b>: desfaz uma entrada específica (copie o ID da lista). Aqui, a mais velha, depois de a mais nova já ter sido desfeita:</p>
+<p><b><code>renome-cli undo ID</code></b>: desfaz uma entrada específica (copie o ID da lista). Aqui, a mais antiga, depois que a mais nova já foi desfeita:</p>
 ${cmd("renome-cli undo 20261127-093015-482-31207", "3 arquivos restaurados")}
 ${cmd("renome-cli history", "20261127-101244-097-31544  2026-11-27 10:12:44  4 arquivos  desfeito\n20261127-093015-482-31207  2026-11-27 09:30:15  3 arquivos  desfeito")}
 <p>Sem nada a desfazer, o <code>undo</code> só avisa:</p>
 ${cmd("renome-cli undo", "Nada para desfazer")}
-<p><b>Cuidado com a ordem.</b> Desfaça primeiro a mais nova e depois as mais velhas. Se uma entrada mais nova mexeu nos mesmos arquivos e ainda não foi desfeita, desfazer a mais velha falha, porque os arquivos já não têm o nome que ela espera. Aqui, de novo duas renomeações seguidas (como no começo desta seção), sem nenhuma desfeita:</p>
+<p><b>Cuidado com a ordem.</b> Desfaça primeiro a mais nova e depois as mais antigas. Se uma entrada mais nova mexeu nos mesmos arquivos e ainda não foi desfeita, desfazer a mais antiga falha, porque os arquivos já não têm o nome que ela espera. Aqui, de novo duas renomeações seguidas (como no começo desta seção), sem nenhuma desfeita:</p>
 ${cmd("renome-cli history", "20261127-101244-097-31544  2026-11-27 10:12:44  4 arquivos  \n20261127-093015-482-31207  2026-11-27 09:30:15  3 arquivos  ")}
 ${cmd("renome-cli undo 20261127-093015-482-31207", "0 arquivos restaurados\nErro: IMG 0001.jpg — arquivo não encontrado (foi movido ou apagado?)\nErro: IMG 0002.jpg — arquivo não encontrado (foi movido ou apagado?)\nErro: relatorio final v2.txt — arquivo não encontrado (foi movido ou apagado?)")}
 ${cmd("renome-cli history", "20261127-101244-097-31544  2026-11-27 10:12:44  4 arquivos  \n20261127-093015-482-31207  2026-11-27 09:30:15  3 arquivos  Não foi possível desfazer")}
@@ -1376,7 +1376,7 @@ ${cmd("renome-cli history", "20261127-101244-097-31544  2026-11-27 10:12:44  4 a
 <p><b><code>renome-cli history delete ID</code></b>: apaga <b>só a entrada</b> do Histórico. <b>Os arquivos ficam como estão</b> (com o nome novo) e, sem a entrada, aquela renomeação não pode mais ser desfeita pelo programa. Serve para limpar entradas que você não vai mais desfazer.</p>
 ${cmd("renome-cli history delete 20261127-093015-482-31207", "Entrada 20261127-093015-482-31207 apagada.")}
 ${cmd("renome-cli history", "20261127-101244-097-31544  2026-11-27 10:12:44  4 arquivos  desfeito")}
-<p><b><code>renome-cli history clear</code></b>: apaga <b>todas</b> as entradas. Também não mexe nos arquivos. Não pergunta nada, então use com cuidado.</p>
+<p><b><code>renome-cli history clear</code></b>: apaga <b>todas</b> as entradas. Também não mexe nos arquivos. Como não pede confirmação, use com cuidado.</p>
 ${cmd("renome-cli history clear", "1 entrada apagada.")}
 ${cmd("renome-cli history", "O Histórico está vazio.")}
 <h4>sets: conjuntos de regras salvos</h4>
@@ -1398,22 +1398,22 @@ ${cmd("renome-cli sets list", "aulas  2 regras\nLimpar aulas  2 regras")}
 ${cmd("renome-cli sets delete 'Limpar aulas'", "Conjunto Limpar aulas apagado.")}
 ${cmd("renome-cli sets list", "aulas  2 regras")}
 <h4>options: as Opções do programa</h4>
-<p>As mesmas Opções da engrenagem da janela. <code>options list</code> mostra todas, com o valor atual e o que cada uma faz. As marcadas "só da janela" não afetam o terminal (tema, tamanho do texto…), mas podem ser lidas e mudadas.</p>
+<p>São as mesmas Opções da engrenagem da janela. <code>options list</code> mostra todas, com o valor atual e o que cada uma faz. As marcadas "só da janela" não afetam o terminal (tema, tamanho do texto…), mas podem ser lidas e mudadas.</p>
 ${cmd("renome-cli options list", "lang = pt\n    Idioma · um de pt, en, es\nincludeHidden = false\n    Incluir arquivos ocultos ao adicionar pastas · sim/não\nwarnWindows = true\n    Avisar sobre nomes que o Windows não aceita · sim/não\nnumberClashes = false\n    Se dois arquivos ficarem com o mesmo nome, acrescentar (2), (3)… · sim/não\ntmdbLang = \n    Idioma dos títulos · um de auto, pt-BR, pt-PT, en-US, en-GB, es-ES, es-MX, fr-FR, it-IT, de-DE, ja-JP\ncacheDays = 7\n    Guardar as respostas por · um de 0, 1, 7, 30, 180\ncheckUpdates = true\n    Procurar versões novas ao abrir · sim/não\ntheme = system (só da janela)\n    Tema · um de light, dark, system\ntextSize = normal (só da janela)\n    Tamanho do texto · um de normal, large, larger\nconfirmApply = true (só da janela)\n    Pedir confirmação antes de renomear · sim/não\ndisableRulesAfterApply = true (só da janela)\n    Desligar as regras depois de renomear · sim/não\nrememberRules = true (só da janela)\n    Lembrar as regras ao fechar o programa · sim/não\nshowMissing = true (só da janela)\n    Mostrar na lista as linhas apagadas do que falta. Desmarcada, elas somem, mas continuam contadas aqui e na exportação. · sim/não")}
-<p><code>options get NOME</code> mostra o valor de uma; <code>options set NOME VALOR</code> muda; <code>options reset NOME</code> volta ao padrão. Os valores aceitos aparecem na lista (<code>um de …</code>, <code>sim/não</code>, número); um valor fora da lista dá erro e nada muda:</p>
+<p><code>options get NOME</code> mostra o valor de uma opção, <code>options set NOME VALOR</code> o altera e <code>options reset NOME</code> volta ao padrão. Os valores aceitos aparecem na lista (<code>um de …</code>, <code>sim/não</code>, número); um valor fora da lista dá erro e nada muda:</p>
 ${cmd("renome-cli options get lang", "pt")}
 ${cmd("renome-cli options set cacheDays 30", "cacheDays = 30. Com a janela aberta, ela pode gravar por cima ao fechar.")}
 ${cmd("renome-cli options set warnWindows no", "warnWindows = false. Com a janela aberta, ela pode gravar por cima ao fechar.")}
 ${cmd("renome-cli options set cacheDays 5", "Erro: Valor inválido para options.cacheDays: 5 (esperado: um de 0, 1, 7, 30, 180)")}
 ${cmd("renome-cli options get language", "Erro: Opção desconhecida: language (veja renome-cli options list)")}
 ${cmd("renome-cli options reset cacheDays", "cacheDays = —. Com a janela aberta, ela pode gravar por cima ao fechar.")}
-<p>Em sim/não, escreva <code>yes</code> ou <code>no</code> (valem também <code>sim</code>, <code>não</code>, <code>true</code>, <code>false</code>). Depois de <code>reset</code> o programa mostra <code>—</code>: a opção não tem mais valor guardado e vale o padrão. <b>Atenção</b>: mude as Opções com a janela fechada. Se ela estiver aberta, grava as Opções que tem ao fechar e pode desfazer a sua mudança (é o aviso que o programa repete).</p>
+<p>Em sim/não, escreva <code>yes</code> ou <code>no</code> (valem também <code>sim</code>, <code>não</code>, <code>true</code>, <code>false</code>). Depois de <code>reset</code> o programa mostra <code>—</code>: a opção não tem mais valor guardado e vale o padrão. <b>Atenção</b>: mude as Opções com a janela fechada. Se ela estiver aberta, grava as Opções que tem quando é fechada e pode desfazer a sua mudança (é o aviso que o programa repete).</p>
 <h4>cache: as respostas guardadas das buscas</h4>
 <p>As respostas dos catálogos ficam guardadas no disco (as Opções dizem por quanto tempo). <code>cache size</code> diz quanto ocupam; <code>cache clear</code> apaga tudo (chaves e senhas não estão ali), para uma busca nova mostrar o que mudou no catálogo:</p>
 ${cmd("renome-cli cache size", "As respostas guardadas ocupam 0 B.")}
 ${cmd("renome-cli cache clear", "Respostas guardadas apagadas.")}
 <h4>keys: chaves e contas dos serviços</h4>
-<p>As buscas online precisam de chaves de API ou contas gratuitas. O <code>keys</code> guarda no <b>cofre de senhas do sistema</b>, como a janela, e nunca mostra os valores.</p>
+<p>As buscas online precisam de chaves de API ou contas gratuitas. O comando <code>keys</code> as guarda no <b>cofre de senhas do sistema</b>, como a janela, e nunca mostra os valores.</p>
 <ul>
   <li><code>renome-cli keys list</code>: lista as chaves e se estão definidas (nunca os valores). Os nomes são: <code>tmdb</code>, <code>google-books</code>, <code>comicvine</code>, <code>metron</code>, <code>discogs</code>, <code>opensubtitles-key</code>, <code>opensubtitles-user</code>, <code>opensubtitles-password</code>, <code>subdl</code>, <code>subsource</code>, <code>gcd-email</code>, <code>gcd-password</code>.</li>
   <li><code>renome-cli keys set tmdb</code>: pede o valor e você o digita <b>sem ele aparecer</b> na tela. Em um script, <code>--stdin</code> lê o valor da entrada, para a chave não ir parar no histórico do terminal: <code>printf '%s' "$CHAVE" | renome-cli keys set tmdb --stdin</code>. <b>Cuidado</b>: um valor vazio apaga a chave.</li>
@@ -1432,25 +1432,25 @@ ${cmd("renome-cli cache clear", "Respostas guardadas apagadas.")}
   <li><code>renome-cli servers test ID</code>: testa o endereço e a chave.</li>
   <li><code>renome-cli servers remove ID</code>: tira o servidor.</li>
 </ol>
-<p>Um renomeado sem aviso: <code>--no-server</code> em qualquer comando que renomeia.</p>
+<p>Para renomear sem avisar os servidores, use <code>--no-server</code> em qualquer comando que renomeia.</p>
 <h4>duplicates: arquivos repetidos</h4>
 <p><code>renome-cli duplicates PASTAS</code> procura repetições (as pastas entram com as subpastas) e <b>não apaga nada</b>. Escolha o que procurar:</p>
 <ul>
   <li><code>--identical</code>: cópias idênticas, byte a byte, mesmo com nomes diferentes.</li>
   <li><code>--repeated</code>: a mesma música, filme, episódio, quadrinho ou livro em vários arquivos (formatos ou qualidades diferentes); a melhor de cada grupo vem marcada com ★.</li>
-  <li><code>--similar</code>: fotos parecidas (mais lento, pois compara as imagens).</li>
-  <li>Sem nenhuma das três, procura as cópias idênticas e as repetidas.</li>
+  <li><code>--similar</code>: fotos parecidas (é mais lento, porque compara as imagens).</li>
+  <li>Sem nenhuma das três, o comando procura as cópias idênticas e as repetidas.</li>
 </ul>
 ${cmd("renome-cli duplicates . --identical", "2 arquivos com cópia idêntica\n  1\n    ~/Fotos/copia de foto2.jpg (14 B)\n    ~/Fotos/photo2.jpg (14 B)")}
 <p>Os grupos vêm numerados, e o programa não escolhe por você (só o <code>--repeated</code> marca a melhor com ★). Para ficar só com um de cada, mande os outros para a <b>Lixeira</b> com <code>--trash ARQUIVO…</code>, que recebe os arquivos a mandar e <b>não procura nada</b>. O programa lista os arquivos e pergunta antes (<code>--yes</code> não pergunta). Isso <b>não</b> pode ser desfeito pelo Histórico, mas a Lixeira do sistema guarda os arquivos e dá para restaurá-los de lá:</p>
 <p><code>renome-cli duplicates --trash "copia de foto2.jpg"</code></p>
-<p>Também aceitam <code>--hidden</code> (inclui arquivos ocultos) e <code>--no-recursive</code> (sem subpastas).</p>
+<p>O comando também aceita <code>--hidden</code> (inclui arquivos ocultos) e <code>--no-recursive</code> (sem subpastas).</p>
 <h4>rom: ROMs e imagens de disco</h4>
 <p><code>renome-cli rom scan PASTAS --dat DAT</code> examina as pastas e conta o que está completo, parcial, ausente ou desconhecido, <b>sem alterar nada</b>; <code>renome-cli rom rename PASTAS --dat DAT</code> dá aos arquivos identificados os nomes do DAT: mostra o plano e pergunta antes (<code>--yes</code> não pergunta). É o mesmo módulo da janela (veja a regra <b>Jogo</b>). Em <code>preview</code> e <code>apply</code> a mesma identificação é a regra <code>rom</code>: <code>renome-cli apply PASTA -r rom:dats=sistema.dat</code> dá o nome do DAT aos arquivos identificados (com <code>--to</code>, os que nenhum DAT conhece ficam onde estão, e <code>--move-unidentified</code> os envia mesmo assim).</p>
 <ul>
   <li><code>--dat DAT</code> (obrigatório; pode repetir): um arquivo DAT ou uma pasta de DATs.</li>
   <li><code>--ignore GLOB</code>, <code>--ext EXT</code>: ignora nomes (<code>*</code> e <code>?</code> valem) ou fica só com estas extensões; podem repetir.</li>
-  <li><code>--check NOME=off|verify|fix</code>: cada verificação (<code>missing</code>, <code>name</code>, <code>case</code>, <code>size</code>, <code>hash</code>, <code>unneeded</code>). No <code>rename</code>, nomes e maiúsculas já corrigem.</li>
+  <li><code>--check NOME=off|verify|fix</code>: cada verificação (<code>missing</code>, <code>name</code>, <code>case</code>, <code>size</code>, <code>hash</code>, <code>unneeded</code>). No <code>rename</code>, os nomes e as maiúsculas já são corrigidos.</li>
   <li><code>--name MODELO</code> e <code>--archive-name MODELO</code>: o nome de um arquivo solto (padrão <code>{file}</code>) e o de um compactado com um jogo inteiro (padrão <code>{game}</code>); campos <code>{file} {item} {ext} {game} {description} {year} {maker} {parent} {system}</code>.</li>
   <li><code>--fresh</code> lê tudo de novo; <code>--threads N</code>; <code>--no-nodump</code>.</li>
   <li><code>scan --list present|missing [--description]</code>: só a lista dos jogos, um por linha; <code>scan --show complete,partial,absent</code>: quais jogos detalhar (padrão: parciais).</li>
@@ -1460,7 +1460,7 @@ ${cmd("renome-cli rom scan ~/roms --dat sistema.dat --show partial", "24 arquivo
 <p>Só o <code>rom rename</code> mexe nos arquivos, e vai para o Histórico (<code>renome-cli undo</code> desfaz). Parar com <kbd>Ctrl</kbd>+<kbd>C</kbd> deixa tudo consistente.</p>
 <h4>update: a versão nova</h4>
 <ul>
-  <li><code>renome-cli update check</code>: só procura, e diz se há versão nova e o endereço da página dela. (<code>renome-cli update</code> sozinho só mostra a ajuda.)</li>
+  <li><code>renome-cli update check</code>: só procura e diz se há uma versão nova e qual é o endereço da página dela. (<code>renome-cli update</code> sozinho só mostra a ajuda.)</li>
   <li><code>renome-cli update install</code>: baixa a versão nova, confere a assinatura do projeto (um arquivo alterado no caminho é descartado) e instala, no AppImage, no Windows e no macOS. Com <code>.deb</code> ou <code>.rpm</code>, baixe o pacote da página da versão; no Flatpak, o próprio Flatpak atualiza.</li>
 </ul>
 <h4>manual: este manual</h4>
@@ -1490,7 +1490,7 @@ ${cmd("renome-cli undo --json", "{\"failed\":[],\"restored\":4}")}
 ${cmd("renome-cli duplicates . --identical --json", "{\n  \"identical\": [\n    [\n      \"/home/ana/Fotos/copia de foto2.jpg\",\n      \"/home/ana/Fotos/photo2.jpg\"\n    ]\n  ],\n  \"similar\": [],\n  \"songs\": [],\n  \"works\": []\n}")}
 <p>Com o <code>jq</code> (um programa de terminal para ler JSON): <code>renome-cli history --json | jq -r '.[0].id'</code> escreve o ID da entrada mais nova.</p>
 <h4>Códigos de saída</h4>
-<p>O código de saída diz como terminou; no bash, <code>echo $?</code> mostra o do último comando (no PowerShell, <code>$LASTEXITCODE</code>).</p>
+<p>O código de saída diz como o comando terminou; no bash, <code>echo $?</code> mostra o do último comando (no PowerShell, <code>$LASTEXITCODE</code>).</p>
 <table>
   <tr><td><code>0</code></td><td>deu certo</td></tr>
   <tr><td><code>1</code></td><td>algum arquivo falhou (não pôde ser renomeado, ou não pôde voltar)</td></tr>
@@ -1498,7 +1498,7 @@ ${cmd("renome-cli duplicates . --identical --json", "{\n  \"identical\": [\n    
   <tr><td><code>3</code></td><td>comando, regra, opção ou valor errados (nada foi feito)</td></tr>
   <tr><td><code>130</code></td><td>parado com <kbd>Ctrl</kbd>+<kbd>C</kbd></td></tr>
 </table>
-<p>Um exemplo de script em bash: renomeia e só mostra a mensagem final se não houve problema.</p>
+<p>Um exemplo de script em bash, que renomeia e diz se tudo deu certo ou com que código parou:</p>
 <p><code>if renome-cli apply ~/Fotos -r 'case:mode=lower' --yes --strict; then echo "tudo certo"; else echo "parou, código $?"; fi</code></p>
 <h4>Em scripts e tarefas agendadas</h4>
 <ul>
