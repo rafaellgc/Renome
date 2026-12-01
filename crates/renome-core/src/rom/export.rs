@@ -50,6 +50,9 @@ pub struct Groups {
     pub left: Vec<Group>,
     /// Each set of files with the same content, by folder.
     pub repeated: Vec<Vec<Group>>,
+    /// Files whose content changed with no change of size or date.
+    #[serde(default)]
+    pub changed: Vec<Group>,
 }
 
 fn file_of(place: &Place) -> (String, GroupFile) {
@@ -106,6 +109,32 @@ fn of_paths(paths: &[std::path::PathBuf]) -> Vec<Group> {
 }
 
 impl Report {
+    /// The games of which nothing was found, by name (the list shows them
+    /// as faded rows): (the DAT, the game).
+    pub fn missing_games(&self) -> Vec<(String, String)> {
+        self.dats
+            .iter()
+            .flat_map(|d| {
+                d.entries
+                    .iter()
+                    .filter(|e| matches!(e.verdict, Verdict::Absent | Verdict::Empty))
+                    .map(|e| (d.name.clone(), e.name.clone()))
+            })
+            .collect()
+    }
+
+    /// The renames left out, but for the copies of a file already in the
+    /// list (those are in [`Report::repeated`]: said once, there).
+    fn left_own(&self) -> impl Iterator<Item = &super::scan::Left> {
+        self.left.iter().filter(|l| {
+            !(l.why == "repeated"
+                && self
+                    .files
+                    .get(&l.from)
+                    .is_some_and(|f| f.fate == super::scan::Fate::Repeated))
+        })
+    }
+
     /// Fills [`Report::groups`] from the lists: the files of each by
     /// folder.
     pub fn grouped(&mut self) {
@@ -123,8 +152,7 @@ impl Report {
             })
             .collect();
         let left = self
-            .left
-            .iter()
+            .left_own()
             .map(|l| {
                 let (dir, mut f) = file_of(&Place {
                     path: l.from.clone(),
@@ -138,6 +166,7 @@ impl Report {
         self.groups = Groups {
             unknown: group(unknown),
             ambiguous: of_places(&self.ambiguous),
+            changed: of_places(&self.changed),
             unreadable: of_paths(&self.unreadable),
             ignored: of_paths(&self.ignored),
             left: group(left),
@@ -211,8 +240,10 @@ pub const LABELS: &[&str] = &[
     "romExpUnknownSection",
     "romExpRepeatedSection",
     "romExpAmbiguousSection",
+    "romExpChangedSection",
     "romExpUnreadableSection",
     "romExpIgnoredSection",
+    "romExpMissingSection",
     "romExpLeftSection",
     "romExpNoGames",
     "romExpIdleDats",
@@ -481,6 +512,7 @@ fn text(
         &g.ambiguous,
         label,
     );
+    groups_text(&mut o, &label("romExpChangedSection"), &g.changed, label);
     groups_text(
         &mut o,
         &label("romExpUnreadableSection"),
@@ -489,6 +521,35 @@ fn text(
     );
     groups_text(&mut o, &label("romExpLeftSection"), &g.left, label);
     groups_text(&mut o, &label("romExpIgnoredSection"), &g.ignored, label);
+    // At the end, what is missing: the games of which nothing was found,
+    // a name per line (whatever else the report shows), in a whole report
+    // (one cut short for the screen says its games and no more).
+    let missing: usize = r
+        .dats
+        .iter()
+        .map(|d| {
+            d.entries
+                .iter()
+                .filter(|e| matches!(e.verdict, Verdict::Absent | Verdict::Empty))
+                .count()
+        })
+        .sum();
+    if missing > 0 && cap.left.is_none() {
+        o.push_str(&format!(
+            "\n{} ({missing})\n",
+            label("romExpMissingSection")
+        ));
+        for d in &r.dats {
+            for e in d
+                .entries
+                .iter()
+                .filter(|e| matches!(e.verdict, Verdict::Absent | Verdict::Empty))
+            {
+                o.push_str(&format!("  {}\n", e.name));
+                sink.maybe(&mut o)?;
+            }
+        }
+    }
     sink.put(&mut o)
 }
 
@@ -670,6 +731,7 @@ fn csv_text(
         files(&mut o, "repeated", set);
     }
     files(&mut o, "ambiguous", &g.ambiguous);
+    files(&mut o, "changed", &g.changed);
     files(&mut o, "unreadable", &g.unreadable);
     files(&mut o, "left", &g.left);
     files(&mut o, "ignored", &g.ignored);
@@ -817,6 +879,7 @@ fn json(
         repeated: r.repeated.clone(),
         misplaced: r.misplaced.clone(),
         ambiguous: r.ambiguous.clone(),
+        changed: r.changed.clone(),
         ignored: r.ignored.clone(),
         unreadable: r.unreadable.clone(),
         groups: r.groups.clone(),
@@ -945,6 +1008,8 @@ pub struct Overview {
     pub unreadable: usize,
     pub ignored: usize,
     pub left: usize,
+    /// Files whose content changed with no change of size or date.
+    pub changed: usize,
 }
 
 /// A page of the games of one DAT.
@@ -967,6 +1032,7 @@ pub enum ListKind {
     Unreadable,
     Ignored,
     Left,
+    Changed,
 }
 
 /// A page of a list of files, by folder (a folder cut by the page comes
@@ -1012,7 +1078,16 @@ impl Report {
                 .enumerate()
                 .filter(|(_, d)| !d.idle)
                 .map(|(index, d)| {
-                    let by = |v: Verdict| d.entries.iter().filter(|e| e.verdict == v).count();
+                    // With one game per family, the versions outside the
+                    // choice are not counted (the family is, once).
+                    let by = |v: Verdict| {
+                        d.entries
+                            .iter()
+                            .filter(|e| {
+                                e.verdict == v && e.pick != Some(super::select::Pick::Outside)
+                            })
+                            .count()
+                    };
                     DatSummary {
                         index,
                         name: d.name.clone(),
@@ -1028,9 +1103,10 @@ impl Report {
             unknown: self.unknown.len(),
             repeated: self.repeated.len(),
             ambiguous: self.ambiguous.len(),
+            changed: self.changed.len(),
             unreadable: self.unreadable.len(),
             ignored: self.ignored.len(),
-            left: self.left.len(),
+            left: self.left_own().count(),
         }
     }
 
@@ -1094,6 +1170,7 @@ impl Report {
             ListKind::Ambiguous => &self.groups.ambiguous,
             ListKind::Unreadable => &self.groups.unreadable,
             ListKind::Ignored => &self.groups.ignored,
+            ListKind::Changed => &self.groups.changed,
             _ => &self.groups.left,
         };
         let total: usize = source.iter().map(|g| g.files.len()).sum();

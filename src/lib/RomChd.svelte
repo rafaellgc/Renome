@@ -1,129 +1,107 @@
 <script lang="ts">
-  // The CHD dialog: make, check, take apart or recompress disk images with
-  // the chdman the program carries. All the work is Rust's
+  // The CHD window: make, check, look at, take apart or recompress disk
+  // images with the chdman the program carries. All the work is Rust's
   // (`renome_services::chd`, the command line's `rom chd` too).
-  import { open } from "@tauri-apps/plugin-dialog";
-  import Icon from "./Icon.svelte";
-  import { t } from "./i18n";
-  import { tError } from "./i18n";
-  import { api } from "./api";
-  import { dialog } from "./modal";
+  import RomDialog from "./RomDialog.svelte";
+  import RomPath from "./RomPath.svelte";
+  import RomPicks from "./RomPicks.svelte";
+  import { t, tError, type Key } from "./i18n";
+  import { baseName } from "./page/common";
   import type { Roms } from "./page/roms.svelte";
 
   let { roms, onclose }: { roms: Roms; onclose: () => void } = $props();
 
-  let action = $state("create");
+  type Action = "create" | "verify" | "info" | "extract" | "recompress";
+  /** Each action: its name, what it does, its button. */
+  const ACTIONS: [Action, Key, Key, Key][] = [
+    ["create", "romChdCreate", "romChdCreateHint", "romChdRunCreate"],
+    ["verify", "romChdVerify", "romChdVerifyHint", "romChdRunVerify"],
+    ["info", "romChdInfo", "romChdInfoHint", "romChdRunInfo"],
+    ["extract", "romChdExtract", "romChdExtractHint", "romChdRunExtract"],
+    ["recompress", "romChdRecompress", "romChdRecompressHint", "romChdRunRecompress"],
+  ];
+
+  let action = $state<Action>("create");
   let inputs = $state<string[]>([]);
   let outDir = $state("");
   let codecs = $state("");
   let kind = $state("");
+  let putAway = $state(false);
 
-  const needsOut = $derived(action === "extract" || action === "recompress");
+  const spec = $derived(ACTIONS.find((a) => a[0] === action)!);
+  const needsOut = $derived(action === "recompress");
+  /** Making or taking apart: what it came from can go out of the way. */
+  const converts = $derived(action === "create" || action === "extract");
   const writes = $derived(action !== "verify" && action !== "info");
-  const pct = $derived(roms.progress && roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0);
-  const ready = $derived(inputs.length > 0 && (!needsOut || !!outDir));
-
+  const ready = $derived(inputs.length > 0 && (!needsOut || !!outDir.trim()));
+  const pct = $derived(roms.progress ? (roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0) : null);
   const filters = $derived(
     action === "create"
       ? [{ name: t("romChdInputs"), extensions: ["cue", "gdi", "toc", "ccd", "iso", "img", "hdd", "raw"] }]
       : [{ name: "CHD", extensions: ["chd"] }],
   );
 
-  async function pickFiles() {
-    const p = await open({ multiple: true, filters: filters });
-    if (p) inputs = Array.isArray(p) ? p : [p];
-  }
-  async function pickFolder() {
-    const p = await open({ directory: true });
-    if (p && !Array.isArray(p)) inputs = [p];
-  }
-  async function pickOut() {
-    const p = await open({ directory: true, title: t("romChdOut") });
-    if (p && !Array.isArray(p)) outDir = p;
+  /** Another action takes other files: the ones picked and the last result go. */
+  function setAction(a: Action) {
+    action = a;
+    inputs = [];
+    roms.chdOutcome = null;
+    roms.toolError = "";
   }
 
-  const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
   const text = (x: { ok: boolean; text: string; damaged: boolean }) =>
     x.damaged ? t("romChdDamaged") : x.ok ? (action === "extract" ? t("romChdExtracted", { n: x.text }) : x.text) : tError(x.text);
 </script>
 
-<div class="overlay">
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="modal lg" use:dialog onclick={(e) => e.stopPropagation()}>
-    <header class="modal-head">
-      <h2>{t("romChd")}</h2>
-      <button class="icon close" title={t("close")} aria-label={t("close")} onclick={onclose}><Icon name="x" size={18} /></button>
-    </header>
-    <div class="body">
-      <p class="hint">{t("romChdHint")}</p>
-      <label>{t("romChdAction")}
-        <select bind:value={action} onchange={() => (inputs = [])}>
-          <option value="create">{t("romChdCreate")}</option>
-          <option value="verify">{t("romChdVerify")}</option>
-          <option value="info">{t("romChdInfo")}</option>
-          <option value="extract">{t("romChdExtract")}</option>
-          <option value="recompress">{t("romChdRecompress")}</option>
-        </select>
-      </label>
-      <div class="row">
-        <button onclick={pickFiles}>{t("romChdFiles")}</button>
-        {#if action !== "create"}<button onclick={pickFolder}>{t("romChdFolder")}</button>{/if}
-        <span class="muted">{inputs.length ? t("romChdPicked", { n: inputs.length }) : ""}</span>
-      </div>
-      {#if inputs.length}
-        <ul class="games">
-          {#each inputs.slice(0, 50) as p (p)}<li title={p}>{base(p)}</li>{/each}
-          {#if inputs.length > 50}<li class="muted">…</li>{/if}
-        </ul>
-      {/if}
-      {#if writes}
-        <div class="row">
-          <label class="grow">{needsOut ? t("romChdOut") : t("romChdOutOptional")} <input bind:value={outDir} spellcheck="false" /></label>
-          <button onclick={pickOut}>{t("romRebuildChoose")}</button>
-        </div>
-      {/if}
-      {#if action === "create" || action === "recompress"}
-        <label>{t("romChdCodecs")} <input bind:value={codecs} spellcheck="false" placeholder="lzma,zlib,huff,flac" /></label>
-      {/if}
+<RomDialog title={t("romChdTitle")} hint={t("romChdHint")} busy={pct} {onclose}>
+  <label>{t("romChdAction")}
+    <select value={action} onchange={(e) => setAction((e.currentTarget as HTMLSelectElement).value as Action)}>
+      {#each ACTIONS as [id, name] (id)}<option value={id}>{t(name)}</option>{/each}
+    </select>
+  </label>
+  <p class="hint">{t(spec[2])}</p>
+
+  {#key action}
+    <RomPicks label={t(action === "create" ? "romChdInputsCreate" : "romChdInputsChd")} bind:items={inputs} {filters} />
+  {/key}
+  {#if writes}
+    <RomPath label={needsOut ? t("romChdOut") : t("romChdOutOptional")} bind:value={outDir} />
+  {/if}
+  {#if converts}
+    <label class="check"><input type="checkbox" bind:checked={putAway} /> <span>{t("romChdPutAway")}<small>{t("romChdPutAwayHint")}</small></span></label>
+  {/if}
+  {#if action === "create" || action === "recompress"}
+    <div class="row">
       {#if action === "create"}
-        <label>{t("romChdKind")}
+        <label class="grow">{t("romChdKind")}
           <select bind:value={kind}>
             <option value="">{t("romChdKindAuto")}</option>
             <option value="cd">CD</option>
-            <option value="hd">{t("romChdKindHd")}</option>
             <option value="dvd">DVD</option>
+            <option value="hd">{t("romChdKindHd")}</option>
           </select>
         </label>
       {/if}
-      <div class="row">
-        <button class="primary" disabled={!ready || !!roms.progress} onclick={() => roms.runChd(action, inputs, outDir || null, codecs, kind || null)}>{t("romChdRun")}</button>
-        {#if roms.progress}
-          <span class="muted" role="status">{t("romScanning", { p: pct })}</span>
-          <button onclick={() => api.stopSearch()}>{t("stop")}</button>
-        {/if}
-      </div>
-      {#if roms.chdError}<p class="error" role="alert">{roms.chdError}</p>{/if}
-      {#if roms.chdOutcome}
-        <ul class="games">
-          {#each roms.chdOutcome.items as x (x.path)}
-            <li class:bad={!x.ok}><span class="name" title={x.path}>{base(x.path)}</span> <small class="muted">{text(x)}</small></li>
-          {/each}
-        </ul>
-        {#if roms.chdOutcome.stopped}<p class="muted">{t("romStopped")}</p>{/if}
-        {#if roms.chdOutcome.made}<p role="status">{t("romChdMade", { n: roms.chdOutcome.made })}</p>{/if}
-      {/if}
+      <label class="grow">{t("romChdCodecs")} <input class="mono" bind:value={codecs} spellcheck="false" placeholder="lzma,zlib,huff,flac" /></label>
     </div>
-  </div>
-</div>
+  {/if}
+
+  {#if roms.toolError}<p class="error" role="alert">{roms.toolError}</p>{/if}
+  {#if roms.chdOutcome}
+    <ul class="list">
+      {#each roms.chdOutcome.items as x (x.path)}
+        <li class:bad={!x.ok}><span class="name" title={x.path}>{baseName(x.path)}</span> <small class="muted out">{text(x)}</small></li>
+      {/each}
+    </ul>
+    {#if roms.chdOutcome.stopped}<p class="muted">{t("romStopped")}</p>{/if}
+    {#if roms.chdOutcome.made}<p class="done" role="status">{t("romChdMade", { n: roms.chdOutcome.made })}{roms.chdOutcome.putAway ? ` ${t("romChdPutAwayDone", { n: roms.chdOutcome.putAway })}` : ""}</p>{/if}
+  {/if}
+
+  {#snippet actions()}
+    <button class="primary" disabled={!ready || !!roms.progress} onclick={() => roms.runChd(action, inputs, outDir.trim() || null, codecs, kind || null, converts && putAway)}>{t(spec[3])}</button>
+  {/snippet}
+</RomDialog>
 
 <style>
-  .body { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; padding-right: 6px; }
-  h2 { margin: 0; font-size: var(--fs-lg); }
-  .row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
-  .grow { flex: 1; min-width: 12rem; }
-  .muted { color: var(--muted); }
-  .error { color: var(--danger); }
-  .games { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-  .games li { display: flex; gap: 8px; align-items: baseline; word-break: break-all; }
-  li.bad .name { color: var(--danger); }
+  .out { white-space: pre-wrap; }
 </style>

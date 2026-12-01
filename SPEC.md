@@ -2505,9 +2505,28 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   and the CLI alike): `lang:X` (a word of a tag made only of language
   codes, `(En,Pt)`); `category:K` with K one of `demo beta proto sample
   unlicensed homebrew aftermarket pirate debug program bios device
-  baddump` (from the name's tags; `bios` and `device` also from the DAT's
-  `romof`/device references; `baddump` also from the items' status);
-  `only:retail` leaves out all of them. **One game per family**: the line
+  baddump promo hack translation rerelease` (from the name's tags;
+  `bios` and `device` also from the DAT's `romof`/device references;
+  `baddump` also from the items' status); `only:retail` leaves out all of
+  them but `rerelease`. Names are read by `rom::naming`, the one reader of
+  names for the filter, the one-game choice and the name fields: it knows
+  the three public conventions (full names `Title (USA, Europe) (En,Fr)
+  (Rev 1) (Beta 2)`; dated names `Title v1.1 (demo-kiosk) (1994)(Pub)
+  (EU-US)(en-ja)(beta)[h Hacker][a2]`; short codes `Title (JUE) (V1.1)
+  [!] [b1] [T+Bra]`), reads every tag and, inside a tag, each part between
+  commas and each word (split at spaces and `-`), so a status in any
+  spelling counts (`Demo`, `Demo 12`, `Demo1`, `Trade Demo`, `Kiosk`,
+  `Taikenban`, `Trial 3`, `demo-playable`, `[Demo]`) and a word inside
+  another does not (`Demolition`). Regions come out under the full-name
+  spelling whatever the convention (`(U)`, `(US)`, `(USA)` are `usa`;
+  `UK` is `united kingdom`); short codes only in the first tag after the
+  title. Languages: `En,Pt-BR`, `en-ja`, three-letter words, and a fan
+  translation's language (`[T+Bra]` is `pt`). Versions: `Rev 2`, `Rev B`,
+  `REV01`, `v1.10`, `V1.1`, `PRG1`, and the dated names' version after
+  the title. Dump flags `[!]` (verified), `[a]`/`(Alt)` (alternative),
+  `[b] [o] [u] [x]` (bad), `[h] [t] [f] [cr] [m]` (hack), `[p]`
+  (pirate), `[T±…] [tr …]` (translation). Arcade sets with tagless names
+  are read by their description (regions not taken from it). **One game per family**: the line
   `single` (or `1g1r`) keeps, after the terms, the best game of each
   parent and its clones; a DAT with no parent at all has the families told
   by the title (name before its first `(` or `[`). The best is the one
@@ -2584,9 +2603,9 @@ are preferred to archived ones.
   [--partial] [--quarantine DIR] [--replaced DIR] [-y]` plus the input
   options of 8.5; it prints the plan and asks (`--yes` required without a
   terminal; `--json` prints the plan, or the outcome with `--yes`).
-- **Window**: *Rebuild sets…* in the rule card's DAT tools (the sources are
-  the files of the list): destination, arrangement, output, options, *Show
-  the plan*, then *Build*.
+- **Window**: *Rebuild sets…* in the rule card's tools (the sources are
+  the files of the list): destination, format, arrangement, options, *Show
+  the plan*, then *Build*; changing an option drops the plan shown.
 
 
 #### Phase 4 (headers and CHD)
@@ -2647,7 +2666,7 @@ are preferred to archived ones.
     originals moved by `History::apply_with`). Same-place conversions
     are `Action::Replace`; a changed extension moves the old file
     through the quarantine slot of the options. CLI `rom convert`, window
-    dialog `RomConvert.svelte` (`rom_convert_plan`, then
+    `RomConvert.svelte` (*Convert archives…*; `rom_convert_plan`, then
     `rom_rebuild_run`).
   - **Names inside archives**: `FileResult.inside` lists, for an archive
     that holds a whole game, (name now, name in the DAT) of each file
@@ -2655,8 +2674,9 @@ are preferred to archived ones.
     `convert::plan_inside` makes the plan (`GamePlan.output` keeps the
     archive's own format: zip, zip with Zstandard, 7z) and
     `rebuild::run` rewrites each in place. CLI `rom rename-inside`; the
-    window button counts the archives and opens the conversion dialog in
-    "inside" mode (`rom_inside_plan`).
+    card's button, shown after a scan only when there is something to fix,
+    counts the archives and opens `RomInside.svelte`, which asks for the
+    plan as it opens (`rom_inside_plan`).
   - **CHD tool** (`chdman` carried inside the program): the MAME 0.289
     `chdman` (BSD-3-Clause and permissive libraries; `crates/renome-core/
     assets/chdman/THIRD-PARTY-NOTICES.md`) is put into the executable by
@@ -2704,7 +2724,7 @@ are preferred to archived ones.
   lists the same folders, and `knulli`, made from Batocera), the ES-DE user
   guide (alias `retrodeck`), MinUI's skeleton `Roms` folders and Arch R's
   "System folders" table (a part of its systems); no others are included.
-- **Patches** (`rom::patch`, `renome_services::patch`, window "Patches…",
+- **Patches** (`rom::patch`, `renome_services::patch`, window "Apply patches…",
   `rom patch ROMS --patch FILES [--out-dir DIR]`): IPS, IPS32, UPS and
   BPS, told by their first bytes. A new file `Name (patch).ext` is written
   (temp file, then rename; never over an existing one, `patchExists`);
@@ -2770,6 +2790,29 @@ are preferred to archived ones.
   configuration for new profiles, a "gentle" low-priority mode, the
   CLI configuration file, and limits and assisted cleaning for the
   replaced and quarantine folders (they are plain folders to inspect).
+
+#### The card and its windows
+
+The Game card follows the order of the other cards: *Name* (the two
+templates, packing into zips), *Folders* (by DAT, the folders pattern, the
+front-end model: what applies when sending to another folder), *DATs*,
+*Filters* (games to look at, system, extensions, names to ignore; under
+them, folded unless one is set, the reading options: read again, gentle,
+header rules), *Identification* (*Scan*; after it *View report* and, when
+the scan found archives with other inner names, *Fix names inside the
+archives (n)*) and *Tools*, in three groups: with the files of the list
+(*Rebuild sets*, *Verify integrity*), with the files of a folder
+(*Convert archives*, *CHD images*, *Multi-disc playlists*, *Apply
+patches*) and with DATs (*Make a DAT from a folder*, *Compare two DATs*).
+The tools hold nothing of the card: each opens its own window
+(`Roms.tool`, one at a time; opening one clears what another showed),
+built on `RomDialog.svelte`: the title, one paragraph on what it does, the
+fields (`RomPath` for one path, `RomPicks` for files and folders added in
+several picks), and at the foot the progress with *Stop* (the same stop as
+the page's), *Close* and the tool's action. Plans (`RomPlan.svelte`) show
+counts as chips, the list and what was left out and why. The DAT of what
+is missing is written from the report, beside the other exports. Esc
+closes a ROM window, and the list's shortcuts do not act behind one.
 
 ### Identical copies
 

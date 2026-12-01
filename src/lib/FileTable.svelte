@@ -8,7 +8,7 @@
   import { interleave, type Ghost, type Row } from "./missing";
   import { saveSettings, settings } from "./settings.svelte";
   import { TABLE } from "./rules";
-  import type { Copies, DetailColumn, MovieStatus, PreviewItem, RowTag, ViewSort } from "./types";
+  import type { Copies, DetailColumn, MovieStatus, PreviewItem, RomFile, RowTag, ViewSort } from "./types";
 
   let {
     items,
@@ -82,8 +82,35 @@
     track: "missingTrackTip",
     movie: "missingMovieTip",
     book: "missingBookTip",
+    game: "missingGameTip",
   } as const;
   const keyOf = (r: Row) => (isGhost(r) ? r.key : r.path);
+
+  /** The Game rule's mark of a file: its state at a glance, as an icon of
+   *  its own shape (the colour only adds to it) with the words in its tip. */
+  function romMark(r: RomFile): { icon: string; cls: string; tip: string } | null {
+    switch (r.fate) {
+      case "identified":
+        if (r.pick === "outside") return { icon: "○", cls: "faint", tip: t("romMarkOutside") };
+        if (r.pick && typeof r.pick === "object") return { icon: "↑", cls: "info", tip: t("romMarkBetter", { ideal: r.pick.better }) };
+        if (r.missing) return { icon: "◐", cls: "warn", tip: t("romMarkPartial", { n: r.missing }) };
+        return { icon: "✓", cls: "ok", tip: t("romMarkOk") };
+      case "partial":
+        return { icon: "◐", cls: "warn", tip: t("romMarkPartial", { n: r.missing ?? 0 }) };
+      case "extras":
+        return { icon: "+", cls: "warn", tip: t("romMarkExtras", { n: r.extra ?? 0 }) };
+      case "repeated":
+        return { icon: "=", cls: "faint", tip: t("romMarkRepeated") };
+      case "unknown":
+        return { icon: "?", cls: "faint", tip: t("romMarkUnknown") };
+      case "ambiguous":
+        return { icon: "≈", cls: "warn", tip: t("romMarkAmbiguous") };
+      case "unreadable":
+        return { icon: "✕", cls: "bad", tip: t("romMarkUnreadable") };
+      default:
+        return null;
+    }
+  }
 
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN));
   const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + height) / ROW) + OVERSCAN));
@@ -463,8 +490,13 @@
           {@const tip = `${t(TIPS[item.kind], { show: item.group })}${item.date ? ` · ${day(item.date)}` : ""}`}
           <div class="row ghost" style:top="{index * ROW}px" role="row" aria-disabled="true" title={tip}>
             <span class="c-status"><span class="dot hole" aria-hidden="true">○</span></span>
-            <span class="c-orig"><span class="missing">{t("missingRow")}</span>{item.group}</span>
-            <span class="c-new"><span class="name">{item.code}{item.title ? ` · ${item.title}` : ""}</span></span>
+            {#if item.kind === "game"}
+              <span class="c-orig"><span class="missing">{t("missingRow")}</span>{item.title}</span>
+              <span class="c-new"></span>
+            {:else}
+              <span class="c-orig"><span class="missing">{t("missingRow")}</span>{item.group}</span>
+              <span class="c-new"><span class="name">{item.code}{item.title ? ` · ${item.title}` : ""}</span></span>
+            {/if}
             <span class="c-dir"></span>
             {#each extra as c (c)}<span class="c-x"></span>{/each}
             <span class="c-size"></span>
@@ -502,6 +534,7 @@
                 onblur={() => commit(item)}
               />
             {:else}
+              {#if item.rom}{@const m = romMark(item.rom)}{#if m}<span class="rommark {m.cls}" title={m.tip} role="img" aria-label={m.tip}>{m.icon}</span>{/if}{/if}
               {#if matches[item.path]}
                 {@const m = matches[item.path]}
                 <button
@@ -666,6 +699,12 @@
     font-size: var(--fs-xs);
   }
   /* Not identified: a click sends it anyway (or leaves it where it is). */
+  .rommark { display: inline-block; flex: none; width: 1.3em; text-align: center; font-weight: 700; margin-right: 4px; }
+  .rommark.ok { color: var(--success); }
+  .rommark.warn { color: var(--warn-text, var(--accent)); }
+  .rommark.info { color: var(--accent); }
+  .rommark.bad { color: var(--danger); }
+  .rommark.faint { color: var(--muted); }
   button.outside.unidentified { height: auto; line-height: inherit; cursor: pointer; background: none; border-color: var(--warn, var(--border)); color: var(--warn, var(--muted)); }
   button.outside.unidentified.sent { border-color: var(--accent); color: var(--accent); }
   .dot.hole { color: var(--muted); }

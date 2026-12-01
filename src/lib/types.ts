@@ -89,8 +89,10 @@ export type Rule =
     }
   | {
       /** ROMs and disc images named by the DATs (one path per line in `dats`). */
-      type: "rom"; dats: string; system: string; looseName: string; archiveName: string;
-      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; headerRules: string; gentle: boolean; frontend: string;
+      type: "rom"; dats: string; looseName: string; archiveName: string;
+      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; headerRules: string; gentle: boolean; packAs: string;
+      /** One game per family, and how it is chosen (see Rust's `rom::select`). */
+      oneGame: boolean; regions: string; outsideRegions: boolean; languages: string; kinds: string; criteria: string;
     }
   | {
       type: "subtitle"; toSrt: boolean; utf8: boolean; ads: boolean; hearing: boolean;
@@ -904,6 +906,8 @@ export interface RomFile {
   extra?: number;
   /** For an archive that holds a whole game: the files inside with other names than the DAT's, (now, in the DAT). */
   inside?: [string, string][];
+  /** With one ROM per game: what became of its game in the choice. */
+  pick?: RomPick;
 }
 /** A DAT file of the rule's list (Rust's `rom::DatFile`). */
 export interface RomDatFile {
@@ -916,6 +920,26 @@ export interface RomDatFile {
   games: number;
   /** Why it is not a DAT: a text key. */
   error: string | null;
+  /** The system it is for (its name without the project's suffixes). */
+  system: string;
+  /** Who made it, short. */
+  project: string;
+  date: string;
+  /** Some game is a clone of another: one game per family can be chosen. */
+  parentClone: boolean;
+  /** Sets share files: how they are stored matters. */
+  sharing: boolean;
+  /** Some game has more than one file: putting sets together means something. */
+  multi: boolean;
+}
+/** What the DAT library makes of the files of the list (Rust's
+ *  `rom::library::Recognition`). */
+export interface RomRecognition {
+  files: number;
+  known: number;
+  hits: { path: string; files: number }[];
+  verdict: { one: string } | "choose" | "mixed" | "none";
+  candidates: string[];
 }
 export interface RomExpected {
   size: number | null;
@@ -958,7 +982,10 @@ export interface RomEntry {
   items: RomItem[];
   /** Files in archives of this game that the DAT does not know. */
   extras?: RomPlace[];
+  /** With one game per family: what became of it (Rust's `select::Pick`). */
+  pick?: RomPick;
 }
+export type RomPick = "keep" | "wanted" | "outside" | { better: string };
 export interface RomTotals {
   files: number;
   bytes: number;
@@ -980,6 +1007,12 @@ export interface RomTotals {
   /** DATs no file of the list is a game of, and their games (not in the counts above). */
   idleDats: number;
   idleGames: number;
+  /** One game per family was chosen: the counts of games are of the chosen ones. */
+  oneGame: boolean;
+  /** Kept versions with a better one in the DAT. */
+  upgrades: number;
+  /** Versions owned outside the choice. */
+  outside: number;
 }
 /** One DAT a file of the list is a game of, with how its games came out. */
 export interface RomDatSummary {
@@ -999,6 +1032,8 @@ export interface RomOverview {
   unknown: number;
   repeated: number;
   ambiguous: number;
+  /** Read from scratch: files whose content changed with no change of size or date. */
+  changed: number;
   unreadable: number;
   ignored: number;
   left: number;
@@ -1009,7 +1044,7 @@ export interface RomGamesPage {
   offset: number;
   entries: RomEntry[];
 }
-export type RomListKind = "unknown" | "repeated" | "ambiguous" | "unreadable" | "ignored" | "left";
+export type RomListKind = "unknown" | "repeated" | "ambiguous" | "unreadable" | "ignored" | "left" | "changed";
 /** A page of a list of files, by folder (the repeated come in sets). */
 export interface RomListPage {
   total: number;
@@ -1035,6 +1070,8 @@ export interface RomChdOutcome {
   made: number;
   stopped: boolean;
   historyId: string | null;
+  /** Files put away in `_replaced` after the conversion. */
+  putAway: number;
 }
 
 export interface RomPatchOutcome {
@@ -1047,12 +1084,6 @@ export interface RomPlaylistOutcome {
   items: { path: string; state: "made" | "same" | "differs" | "error"; text: string }[];
   made: number;
   historyId: string | null;
-}
-
-export interface RomCheck {
-  compared: number; recorded: number; bytes: number;
-  changed: { path: string; inner: string | null }[];
-  unreadable: string[];
 }
 
 export interface RomPlanView {

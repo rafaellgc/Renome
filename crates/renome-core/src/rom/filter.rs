@@ -9,8 +9,9 @@
 //! for the language codes of a tag (`(En,Pt)`). `category:demo`: the
 //! game is of a kind (`demo`, `beta`, `proto`, `sample`, `unlicensed`,
 //! `homebrew`, `aftermarket`, `pirate`, `debug`, `program`, `bios`,
-//! `device`, `baddump`). `only:retail` leaves out every kind that is not a
-//! regular release. A leading `-` leaves out what the term matches. A game
+//! `device`, `baddump`, `promo`, `hack`, `translation`, `rerelease`), as
+//! [`super::naming`] reads the name. `only:retail` leaves out every kind
+//! that is not a regular release. A leading `-` leaves out what the term matches. A game
 //! stays when it matches any term that includes (or there is none) and
 //! no term that leaves out.
 //!
@@ -27,10 +28,11 @@ use std::collections::{HashMap, HashSet};
 use regex::{Regex, RegexBuilder};
 
 use super::dat::{Dat, Entry, Status};
+use super::naming::{self, Flag};
 
 /// A kind of game that is not a regular release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Category {
+pub(super) enum Category {
     Demo,
     Beta,
     Proto,
@@ -44,9 +46,13 @@ enum Category {
     Bios,
     Device,
     BadDump,
+    Promo,
+    Hack,
+    Translation,
+    Rerelease,
 }
 
-const NON_RETAIL: [Category; 13] = [
+const NON_RETAIL: [Category; 16] = [
     Category::Demo,
     Category::Beta,
     Category::Proto,
@@ -60,6 +66,9 @@ const NON_RETAIL: [Category; 13] = [
     Category::Bios,
     Category::Device,
     Category::BadDump,
+    Category::Promo,
+    Category::Hack,
+    Category::Translation,
 ];
 
 impl Category {
@@ -78,6 +87,10 @@ impl Category {
             "bios" => Category::Bios,
             "device" => Category::Device,
             "baddump" | "bad" => Category::BadDump,
+            "promo" => Category::Promo,
+            "hack" => Category::Hack,
+            "translation" | "translated" => Category::Translation,
+            "rerelease" => Category::Rerelease,
             _ => return None,
         })
     }
@@ -85,13 +98,13 @@ impl Category {
 
 /// What a DAT says about its games as a whole: the BIOS sets and the
 /// devices other games name.
-struct Context {
+pub(super) struct Context {
     bios: HashSet<String>,
     devices: HashSet<String>,
 }
 
 impl Context {
-    fn of(dat: &Dat) -> Context {
+    pub(super) fn of(dat: &Dat) -> Context {
         let mut bios = HashSet::new();
         let mut devices = HashSet::new();
         for e in &dat.entries {
@@ -103,32 +116,38 @@ impl Context {
         Context { bios, devices }
     }
 
-    fn is(&self, c: Category, e: &Entry) -> bool {
-        let starts = |w: &str| tags(&e.name).any(|t| t.starts_with(w));
-        match c {
-            Category::Demo => starts("demo"),
-            Category::Beta => starts("beta"),
-            Category::Proto => starts("proto"),
-            Category::Sample => starts("sample"),
-            Category::Unlicensed => tags(&e.name).any(|t| t == "unl" || t == "unlicensed"),
-            Category::Homebrew => starts("homebrew"),
-            Category::Aftermarket => starts("aftermarket"),
-            Category::Pirate => starts("pirate"),
-            Category::Debug => starts("debug"),
-            Category::Program => tags(&e.name).any(|t| t == "program"),
+    /// Whether a game is of a kind, by what its name says (see
+    /// [`naming`]) and what the DAT says of it.
+    pub(super) fn is(&self, c: Category, e: &Entry) -> bool {
+        self.is_parsed(c, e, &naming::of_entry(&e.name, &e.description))
+    }
+
+    /// [`Context::is`] with the name already read.
+    pub(super) fn is_parsed(&self, c: Category, e: &Entry, p: &naming::Parsed) -> bool {
+        let flag = match c {
+            Category::Demo => Flag::Demo,
+            Category::Beta => Flag::Beta,
+            Category::Proto => Flag::Proto,
+            Category::Sample => Flag::Sample,
+            Category::Unlicensed => Flag::Unlicensed,
+            Category::Homebrew => Flag::Homebrew,
+            Category::Aftermarket => Flag::Aftermarket,
+            Category::Pirate => Flag::Pirate,
+            Category::Debug => Flag::Debug,
+            Category::Program => Flag::Program,
+            Category::Promo => Flag::Promo,
+            Category::Hack => Flag::Hack,
+            Category::Translation => Flag::Translation,
+            Category::Rerelease => Flag::Rerelease,
             Category::Bios => {
-                e.is_bios
-                    || self.bios.contains(&e.name)
-                    || e.name.to_lowercase().starts_with("[bios]")
-                    || tags(&e.name).any(|t| t == "bios")
+                return e.is_bios || self.bios.contains(&e.name) || p.has(Flag::Bios);
             }
-            Category::Device => e.is_device || self.devices.contains(&e.name),
+            Category::Device => return e.is_device || self.devices.contains(&e.name),
             Category::BadDump => {
-                e.items.iter().any(|i| i.status == Status::BadDump)
-                    || e.name.contains("[b]")
-                    || tags(&e.name).any(|t| t == "bad dump")
+                return e.items.iter().any(|i| i.status == Status::BadDump) || p.has(Flag::BadDump);
             }
-        }
+        };
+        p.has(flag)
     }
 }
 
@@ -200,7 +219,12 @@ impl Filter {
                     "good" => Prefer::Good,
                     "retail" => Prefer::Retail,
                     "parent" => Prefer::Parent,
-                    _ if p.starts_with("region:") => Prefer::Regions(list(&p[7..])),
+                    _ if p.starts_with("region:") => Prefer::Regions(
+                        list(&p[7..])
+                            .iter()
+                            .map(|w| naming::region_word(w))
+                            .collect(),
+                    ),
                     _ if p.starts_with("lang:") => Prefer::Langs(list(&p[5..])),
                     _ if is_regex(line["prefer:".len()..].trim()) => {
                         let l = line["prefer:".len()..].trim();
@@ -230,7 +254,7 @@ impl Filter {
             let test = if is_regex(line) {
                 Test::Pattern(regex(&line[1..line.len() - 1])?)
             } else if let Some(r) = lower.strip_prefix("region:") {
-                Test::Region(r.trim().to_string())
+                Test::Region(naming::region_word(r.trim()))
             } else if let Some(l) = lower.strip_prefix("lang:") {
                 Test::Lang(l.trim().to_string())
             } else if let Some(c) = lower.strip_prefix("category:") {
@@ -251,8 +275,12 @@ impl Filter {
         match test {
             Test::Text(t) => e.name.to_lowercase().contains(t),
             Test::Pattern(re) => re.is_match(&e.name),
-            Test::Region(r) => tags(&e.name).any(|t| t == *r),
-            Test::Lang(l) => languages(&e.name).any(|x| x == *l),
+            Test::Region(r) => naming::of_entry(&e.name, &e.description)
+                .regions
+                .contains(r),
+            Test::Lang(l) => naming::of_entry(&e.name, &e.description)
+                .languages
+                .contains(l),
             Test::Category(c) => ctx.is(*c, e),
         }
     }
@@ -294,13 +322,13 @@ impl Filter {
     fn score(p: &Prefer, e: &Entry, ctx: &Context) -> i64 {
         match p {
             Prefer::Regions(want) => {
-                let have: Vec<String> = tags(&e.name).collect();
+                let have = naming::of_entry(&e.name, &e.description).regions;
                 want.iter()
                     .position(|w| have.contains(w))
                     .map_or(0, |i| (want.len() - i) as i64)
             }
             Prefer::Langs(want) => {
-                let have: Vec<String> = languages(&e.name).collect();
+                let have = naming::of_entry(&e.name, &e.description).languages;
                 want.iter()
                     .position(|w| have.contains(w))
                     .map_or(0, |i| (want.len() - i) as i64)
@@ -379,101 +407,19 @@ pub(super) fn letter(name: &str) -> String {
     }
 }
 
-/// The first tag in parentheses that is not a list of language codes (a
-/// region as the DATs write it), as written; empty when none.
+/// The region tag of a name, as written (`USA, Europe`); empty when none.
 pub(super) fn region(name: &str) -> String {
-    let langs: Vec<String> = languages(name).collect();
-    let mut rest = name;
-    while let Some(i) = rest.find('(') {
-        let Some(j) = rest[i..].find(')').map(|j| i + j) else {
-            break;
-        };
-        let inside = rest[i + 1..j].trim();
-        let all_langs = !langs.is_empty()
-            && inside
-                .split(',')
-                .all(|w| langs.contains(&w.trim().to_lowercase()));
-        if !inside.is_empty() && !all_langs {
-            return inside.to_string();
-        }
-        rest = &rest[j + 1..];
-    }
-    String::new()
+    naming::parse(name).region_text
 }
 
-/// The comma-separated words inside the parentheses of a name, lowercase.
-pub(super) fn tags(name: &str) -> impl Iterator<Item = String> + '_ {
-    let mut rest = name;
-    std::iter::from_fn(move || {
-        let i = rest.find('(')?;
-        let j = rest[i..].find(')').map(|j| i + j)?;
-        let inside = &rest[i + 1..j];
-        rest = &rest[j + 1..];
-        Some(inside.to_string())
-    })
-    .flat_map(|g| {
-        g.split(',')
-            .map(|w| w.trim().to_lowercase())
-            .collect::<Vec<_>>()
-    })
+/// The language codes of a name (see [`naming`]), lowercase.
+pub(super) fn languages(name: &str) -> impl Iterator<Item = String> {
+    naming::parse(name).languages.into_iter()
 }
 
-const LANGS: &[&str] = &[
-    "ar", "bg", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "eo", "es", "et", "fa", "fi", "fr",
-    "ga", "gu", "he", "hi", "hr", "hu", "is", "it", "ja", "ko", "lt", "lv", "ms", "nl", "no", "pl",
-    "pt", "ro", "ru", "sk", "sl", "sq", "sr", "sv", "th", "tr", "uk", "vi", "zh",
-];
-
-/// The language codes of the name: the words of a tag whose words are all
-/// codes (`(En,Fr,Pt)`), lowercase. `zh-Hant` and the like count as `zh`.
-pub(super) fn languages(name: &str) -> impl Iterator<Item = String> + '_ {
-    let mut rest = name;
-    std::iter::from_fn(move || {
-        let i = rest.find('(')?;
-        let j = rest[i..].find(')').map(|j| i + j)?;
-        let inside = &rest[i + 1..j];
-        rest = &rest[j + 1..];
-        Some(inside.to_string())
-    })
-    .flat_map(|g| {
-        let words: Vec<String> = g
-            .split(',')
-            .map(|w| {
-                let w = w.trim().to_lowercase();
-                w.split('-').next().unwrap_or("").to_string()
-            })
-            .collect();
-        if !words.is_empty() && words.iter().all(|w| LANGS.contains(&w.as_str())) {
-            words
-        } else {
-            Vec::new()
-        }
-    })
-}
-
-/// The revision a name says (`(Rev 2)`, `(Rev B)`, `(v1.10)`): a number to
-/// compare; no mention is 0.
-fn revision(name: &str) -> i64 {
-    let mut best = 0;
-    for t in tags(name) {
-        if let Some(r) = t.strip_prefix("rev ") {
-            let r = r.trim();
-            let n = if let Ok(n) = r.parse::<i64>() {
-                n
-            } else if r.len() == 1 && r.as_bytes()[0].is_ascii_lowercase() {
-                (r.as_bytes()[0] - b'a') as i64 + 1
-            } else {
-                0
-            };
-            best = best.max(n * 1000);
-        } else if let Some(v) = t.strip_prefix('v') {
-            let mut parts = v.split('.').map(|x| x.trim().parse::<i64>().unwrap_or(0));
-            let major = parts.next().unwrap_or(0);
-            let minor = parts.next().unwrap_or(0);
-            best = best.max(major * 1000 + minor);
-        }
-    }
-    best
+/// The version a name says, as a number to compare; none is 0.
+pub(super) fn revision(name: &str) -> i64 {
+    naming::parse(name).revision
 }
 
 #[cfg(test)]

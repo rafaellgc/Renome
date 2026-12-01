@@ -186,6 +186,70 @@ pub struct Jobs {
     pub subtitles: Vec<subs::Write>,
     /// Games made into zips (ROM rule).
     pub rom_packs: Vec<RomPack>,
+    /// Archives whose files inside take the DAT's names (ROM rule): where
+    /// each is after the renames, and (name now, name in the DAT).
+    pub rom_inside: Vec<(PathBuf, Vec<(String, String)>)>,
+    /// The format the games are packed in, and the archives of the list
+    /// (where each is after the renames) to bring to it (ROM rule).
+    pub rom_format: Option<renome_core::rom::rebuild::Output>,
+    pub rom_convert: Vec<PathBuf>,
+}
+
+/// The format the Game rule packs its games in, when it packs them.
+fn rom_format(rom: &Opts) -> Option<renome_core::rom::rebuild::Output> {
+    if !rom.on() || !rom.bool("pack") {
+        return None;
+    }
+    let word = rom.text("packAs");
+    Some(serde_json::from_value(Value::String(word)).unwrap_or_default())
+}
+
+/// An archive by its extension.
+fn is_archive_name(p: &Path) -> bool {
+    matches!(ext(p).as_str(), "zip" | "7z" | "rar")
+}
+
+/// The identified archives of the list (where they are after the renames):
+/// those the format may change.
+fn rom_convert_jobs(pairs: &[Pair]) -> Vec<PathBuf> {
+    pairs
+        .iter()
+        .filter(|p| {
+            p.item
+                .rom
+                .as_ref()
+                .is_some_and(|r| r.fate == renome_core::rom::Fate::Identified)
+                && is_archive_name(&p.to)
+        })
+        .map(|p| p.to.clone())
+        .collect()
+}
+
+/// Of these archives, how many are not in the format by their extension
+/// (a zip's compression is only known once read).
+fn rom_convert_count(files: &[PathBuf], format: renome_core::rom::rebuild::Output) -> usize {
+    use renome_core::rom::rebuild::Output;
+    files
+        .iter()
+        .filter(|p| match format {
+            Output::Zip | Output::ZipZstd => ext(p) != "zip",
+            Output::SevenZ => ext(p) != "7z",
+            Output::Folders => true,
+        })
+        .count()
+}
+
+/// The archives of the list (where they are after the renames) whose
+/// files inside have other names than the DAT's: renaming a game renames
+/// what it holds too.
+fn rom_inside_jobs(pairs: &[Pair]) -> Vec<(PathBuf, Vec<(String, String)>)> {
+    pairs
+        .iter()
+        .filter_map(|p| {
+            let r = p.item.rom.as_ref()?;
+            (!r.inside.is_empty()).then(|| (p.to.clone(), r.inside.clone()))
+        })
+        .collect()
 }
 
 /// A game whole, made into a zip: where the zip goes and the files that
@@ -254,6 +318,10 @@ pub struct Counts {
     pub subtitles: usize,
     /// Games to make into zips.
     pub rom_packs: usize,
+    /// Archives whose files inside take the DAT's names.
+    pub rom_inside: usize,
+    /// Archives converted to the collection's format.
+    pub rom_convert: usize,
     /// Files with work besides the renames (named right already): what
     /// the Rename button counts beside the renames.
     pub besides: usize,
@@ -352,6 +420,18 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
             .count()
     };
     let (held_partial, held_extras) = (held(Fate::Partial), held(Fate::Extras));
+    // Versions outside the one-game-per-title choice stay too.
+    let held_outside = preview
+        .items
+        .iter()
+        .filter(|i| {
+            i.unidentified
+                && i.rom.as_ref().is_some_and(|r| {
+                    r.fate == Fate::Identified
+                        && r.pick == Some(renome_core::rom::select::Pick::Outside)
+                })
+        })
+        .count();
     // The games of loose files the list holds only part of.
     let incomplete: HashSet<(&str, &str)> = preview
         .items
@@ -360,11 +440,12 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
         .filter(|r| r.fate == Fate::Identified && r.missing > 0)
         .map(|r| (r.dat.as_str(), r.game.as_str()))
         .collect();
-    let unidentified = preview.unidentified - held_partial - held_extras;
+    let unidentified = preview.unidentified - held_partial - held_extras - held_outside;
     let held_lines = lines(&[
         ("confirmUnidentified", unidentified),
         ("confirmRomHeldPartial", held_partial),
         ("confirmRomHeldExtras", held_extras),
+        ("confirmRomHeldOutside", held_outside),
     ]);
     let mut said = counts.lines.clone();
     said.extend(lines(&[
@@ -443,6 +524,8 @@ impl Counts {
             ("confirmSubTools", self.sub_tools),
             ("confirmSubs", self.subtitles),
             ("confirmRomPacks", self.rom_packs),
+            ("confirmRomInside", self.rom_inside),
+            ("confirmRomConvert", self.rom_convert),
         ])
     }
 }
@@ -460,6 +543,10 @@ impl Jobs {
             sub_tools: self.sub_tools.len(),
             subtitles: self.subtitles.iter().map(|w| w.langs.len()).sum(),
             rom_packs: self.rom_packs.len(),
+            rom_inside: self.rom_inside.len(),
+            rom_convert: self
+                .rom_format
+                .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
             besides: self.movie_sidecars.len()
                 + self.tv_sidecars.len()
                 + self.book_sidecars.len()
@@ -471,7 +558,11 @@ impl Jobs {
                 + self.video_tags.len()
                 + self.sub_tools.len()
                 + self.subtitles.len()
-                + self.rom_packs.len(),
+                + self.rom_packs.len()
+                + self.rom_inside.len()
+                + self
+                    .rom_format
+                    .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
             lines: Vec::new(),
         };
         c.lines = c.lines();
@@ -566,6 +657,13 @@ pub fn plan(
     }
     if k.rom.on() && k.rom.bool("pack") {
         jobs.rom_packs = rom_pack_jobs(&pairs);
+    }
+    if k.rom.on() {
+        jobs.rom_inside = rom_inside_jobs(&pairs);
+        jobs.rom_format = rom_format(&k.rom);
+        if jobs.rom_format.is_some() {
+            jobs.rom_convert = rom_convert_jobs(&pairs);
+        }
     }
     jobs
 }
@@ -801,14 +899,23 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
     let mut c = plan(rules, preview, chosen, &HashMap::new()).counts();
     // The games to make into zips count where their files will be after the
     // renames (they are work of their own, not of the files named right).
-    if Opts::of(rules, "rom").bool("pack") {
+    // So do the archives whose files inside take the DAT's names.
+    let rom = Opts::of(rules, "rom");
+    if rom.on() {
         let going: HashMap<PathBuf, PathBuf> = preview
             .items
             .iter()
             .filter(|i| i.status == Status::Ok)
             .map(|i| (i.path.clone(), i.target()))
             .collect();
-        c.rom_packs = rom_pack_jobs(&pairs(preview, &going)).len();
+        let all = pairs(preview, &going);
+        if rom.bool("pack") {
+            c.rom_packs = rom_pack_jobs(&all).len();
+        }
+        c.rom_inside = rom_inside_jobs(&all).len();
+        if let Some(f) = rom_format(&rom) {
+            c.rom_convert = rom_convert_count(&rom_convert_jobs(&all), f);
+        }
         c.lines = c.lines();
     }
     let subtitles =
@@ -1065,6 +1172,12 @@ pub struct Report {
     /// Games made into zips.
     #[serde(skip_serializing_if = "is_zero")]
     pub rom_packs: usize,
+    /// Archives whose files inside took the DAT's names.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rom_inside: usize,
+    /// Archives converted to the collection's format.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rom_converted: usize,
     /// Downloads left today on OpenSubtitles.
     pub remaining: Option<i64>,
     pub troubles: Vec<Trouble>,
@@ -1101,6 +1214,8 @@ impl Report {
             ("audioTagsN", self.audio_tags),
             ("insideN", self.inside),
             ("romPacksN", self.rom_packs),
+            ("romInsideN", self.rom_inside),
+            ("romConvertedN", self.rom_converted),
             ("insideDrawnN", self.drawn),
         ])
     }
@@ -1162,7 +1277,14 @@ pub async fn run(
     w.video_tags(jobs.video_tags).await;
     w.sub_tools(jobs.sub_tools).await;
     w.subtitles(jobs.subtitles).await;
-    w.rom_packs(jobs.rom_packs);
+    let packed = w.rom_packs(jobs.rom_packs);
+    w.rom_inside(jobs.rom_inside);
+    if let Some(format) = jobs.rom_format {
+        // The zips just made too: they are zips, the format may be another.
+        let mut files = jobs.rom_convert;
+        files.extend(packed);
+        w.rom_convert(files, format);
+    }
     host.report("after-stage", json!({ "stage": Value::Null }));
     w.out.lines = w.out.lines();
     w.out
@@ -1341,12 +1463,76 @@ impl Work<'_> {
         }
     }
 
+    /// The archives whose files inside have other names than the DAT's
+    /// are written again with the DAT's names, in their own format, where
+    /// they are; the old ones go to `_replaced` in their folder (one
+    /// History entry of their own: undo puts them back). A RAR cannot be
+    /// written and is left as it is.
+    fn rom_inside(&mut self, jobs: Vec<(PathBuf, Vec<(String, String)>)>) {
+        if jobs.is_empty() {
+            return;
+        }
+        stage(self.host, "romInside", jobs.len());
+        let stop = self.host.stop_signal();
+        let host = self.host;
+        let jobs: Vec<_> = jobs.into_iter().filter(|(p, _)| p.is_file()).collect();
+        let total = jobs.len() as u64;
+        let report = |done: u64| {
+            host.report("inside-progress", json!({ "done": done, "total": total }));
+        };
+        let plan = match renome_core::rom::convert::plan_inside(
+            &jobs,
+            &mut |done, _| report(done / 2),
+            &*stop,
+        ) {
+            Ok(Some(p)) => p,
+            Ok(None) => return,
+            Err(e) => {
+                self.out.trouble("romInside", 0, vec![(String::new(), e)]);
+                return;
+            }
+        };
+        let mut errors: Vec<(String, String)> = plan
+            .conflicts
+            .iter()
+            .map(|c| (c.game.clone(), format!("romInsideSkip_{}", c.why)))
+            .collect();
+        // Written: the second half of the way.
+        let half = total / 2;
+        let games = plan.games.len().max(1) as u64;
+        // The sets written (the moves after them count bytes: not said).
+        let progress = |done: u64, all: u64| {
+            if all == games {
+                host.report(
+                    "inside-progress",
+                    json!({ "done": half + done * (total - half) / games, "total": total }),
+                );
+            }
+        };
+        let options = renome_core::rom::convert::inside_options(&jobs, None);
+        let hooks = renome_core::apply::Hooks {
+            progress: &progress,
+            stop: &*stop,
+        };
+        let out = renome_core::rom::rebuild::run(&plan, &options, self.history, &hooks, &*stop);
+        errors.extend(
+            out.errors
+                .iter()
+                .map(|(p, e)| (p.display().to_string(), e.clone())),
+        );
+        if !out.stopped {
+            self.out.rom_inside = out.replaced + out.made;
+        }
+        self.out.trouble("romInside", self.out.rom_inside, errors);
+    }
+
     /// The games whose files are all there become zips: each is written
     /// and read back, recorded in the History, and only then do its files
     /// go (undo puts them back).
-    fn rom_packs(&mut self, jobs: Vec<RomPack>) {
+    fn rom_packs(&mut self, jobs: Vec<RomPack>) -> Vec<PathBuf> {
+        let mut made = Vec::new();
         if jobs.is_empty() {
-            return;
+            return made;
         }
         stage(self.host, "packing", jobs.len());
         let stop = self.host.stop_signal();
@@ -1400,9 +1586,76 @@ impl Work<'_> {
                     .map(|m| m.path.clone()),
             );
             self.out.rom_packs += 1;
+            made.push(packed.zip.clone());
         }
         let done = self.out.rom_packs;
         self.out.trouble("packing", done, errors);
+        made
+    }
+
+    /// The archives of the list not in the collection's format are
+    /// converted to it, each where it is; the old ones go to `_replaced` in
+    /// their folder (one History entry of their own: undo puts them back).
+    fn rom_convert(&mut self, files: Vec<PathBuf>, format: renome_core::rom::rebuild::Output) {
+        let files: Vec<PathBuf> = files.into_iter().filter(|p| p.is_file()).collect();
+        if files.is_empty() {
+            return;
+        }
+        let stop = self.host.stop_signal();
+        let host = self.host;
+        let options = renome_core::rom::convert::files_options(&files, format, None);
+        let plan =
+            match renome_core::rom::convert::plan_files(&files, &options, &mut |_, _| {}, &*stop) {
+                Ok(Some(p)) => p,
+                Ok(None) => return,
+                Err(e) => {
+                    self.out.trouble("romConvert", 0, vec![(String::new(), e)]);
+                    return;
+                }
+            };
+        if plan.games.is_empty() && plan.conflicts.is_empty() {
+            return;
+        }
+        stage(self.host, "romConvert", plan.games.len());
+        let mut errors: Vec<(String, String)> = plan
+            .conflicts
+            .iter()
+            .map(|c| (c.game.clone(), format!("romConvertSkip_{}", c.why)))
+            .collect();
+        let games = plan.games.len().max(1) as u64;
+        let progress = |done: u64, all: u64| {
+            if all == games {
+                host.report("inside-progress", json!({ "done": done, "total": games }));
+            }
+        };
+        let hooks = renome_core::apply::Hooks {
+            progress: &progress,
+            stop: &*stop,
+        };
+        let out = renome_core::rom::rebuild::run(&plan, &options, self.history, &hooks, &*stop);
+        errors.extend(
+            out.errors
+                .iter()
+                .map(|(p, e)| (p.display().to_string(), e.clone())),
+        );
+        if !out.stopped {
+            // The window follows each archive to its new name.
+            for g in &plan.games {
+                if let Some(from) = g.items.first().map(|i| i.from.path.clone())
+                    && from != g.target
+                {
+                    self.out.moved.push(renome_core::apply::Operation {
+                        from,
+                        to: g.target.clone(),
+                        copy: false,
+                        within: None,
+                    });
+                }
+            }
+            self.out.rom_converted = out.replaced + out.made;
+        }
+        self.out
+            .trouble("romConvert", self.out.rom_converted, errors);
     }
 
     async fn tv_sidecars(&mut self, items: Vec<tmdb::TvSidecarItem>) {

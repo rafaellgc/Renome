@@ -502,14 +502,9 @@ fn with(key: &'static str, n: usize, more: Vec<(&'static str, String)>) -> Line 
 fn rom_tag(r: &renome_core::rom::FileResult) -> Option<(Line, Line)> {
     use renome_core::rom::Fate;
     Some(match r.fate {
-        Fate::Identified => (
-            with("romRowOk", 1, vec![("dat", r.dat.clone())]),
-            with(
-                "romRowOkTip",
-                1,
-                vec![("dat", r.dat.clone()), ("game", r.game.clone())],
-            ),
-        ),
+        // One DAT is in use: the list's ✓ says it, with no words beside
+        // every name.
+        Fate::Identified => return None,
         Fate::Repeated => (line("romRowRepeated", 1), line("romRowRepeatedTip", 1)),
         Fate::Ambiguous => (line("romRowAmbiguous", 1), line("romRowAmbiguousTip", 1)),
         Fate::Unreadable => (line("romRowUnreadable", 1), line("romRowUnreadableTip", 1)),
@@ -587,12 +582,19 @@ pub fn tags(i: &PreviewItem, warn_windows: bool) -> Vec<Tag> {
         let held = i.rom.as_ref().and_then(|r| match r.fate {
             renome_core::rom::Fate::Partial => Some((r, r.missing, "romHeldPartial")),
             renome_core::rom::Fate::Extras => Some((r, r.extra, "romHeldExtras")),
+            renome_core::rom::Fate::Identified
+                if r.pick == Some(renome_core::rom::select::Pick::Outside) =>
+            {
+                Some((r, 1, "romHeldOutside"))
+            }
             _ => None,
         });
         if let Some((r, n, base)) = held {
             let (text, tip) = match (base, i.unidentified_ok) {
                 ("romHeldPartial", false) => ("romHeldPartial", "romHeldPartialTip"),
                 ("romHeldPartial", true) => ("romHeldPartialOk", "romHeldPartialOkTip"),
+                ("romHeldOutside", false) => ("romHeldOutside", "romHeldOutsideTip"),
+                ("romHeldOutside", true) => ("romHeldOutsideOk", "romHeldOutsideOkTip"),
                 (_, false) => ("romHeldExtras", "romHeldExtrasTip"),
                 (_, true) => ("romHeldExtrasOk", "romHeldExtrasOkTip"),
             };
@@ -638,6 +640,29 @@ pub fn tags(i: &PreviewItem, warn_windows: bool) -> Vec<Tag> {
                 vec![("game", r.game.clone())],
             ),
         ));
+    }
+    // One game per family: a version kept with a better one in the DAT,
+    // or a version outside the choice.
+    if let Some(r) = &i.rom
+        && r.fate == renome_core::rom::Fate::Identified
+    {
+        match &r.pick {
+            Some(renome_core::rom::select::Pick::Better(ideal)) => out.push(tag(
+                "name",
+                with("romRowBetter", 1, vec![("ideal", ideal.clone())]),
+                with("romRowBetterTip", 1, vec![("ideal", ideal.clone())]),
+            )),
+            Some(renome_core::rom::select::Pick::Outside)
+                if !(i.unidentified || i.unidentified_ok) =>
+            {
+                out.push(tag(
+                    "name",
+                    with("romRowOutside", 1, vec![("game", r.game.clone())]),
+                    with("romRowOutsideTip", 1, vec![("game", r.game.clone())]),
+                ));
+            }
+            _ => {}
+        }
     }
     if let Some(f) = &i.sub_fix {
         if f.no_fps {
@@ -724,6 +749,8 @@ pub fn troubles(r: &super::after::Report) -> Vec<Trouble> {
                 "audioTags" => ("tagsTitle", count("audioTagsN")),
                 "inside" => ("insideTitle", count("insideN")),
                 "packing" => ("romPackTitle", count("romPacksN")),
+                "romInside" => ("romInsideStage", count("romInsideN")),
+                "romConvert" => ("romConvertStage", count("romConvertedN")),
                 "subTools" => (
                     "subToolsTitle",
                     r.lines

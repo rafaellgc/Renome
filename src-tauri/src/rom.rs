@@ -52,6 +52,47 @@ pub(crate) async fn rom_dat_files(
     in_background(app, move |_| rom::inspect(&paths)).await
 }
 
+/// Which DATs of the library know the files of the list, and what that
+/// says (one, a choice, mixed systems, none). `None` when Stop was
+/// pressed. Emits `rom-recognize-progress` while reading.
+#[tauri::command]
+pub(crate) async fn rom_recognize(
+    app: AppHandle,
+    dats: Vec<PathBuf>,
+    paths: Vec<PathBuf>,
+) -> Result<Option<rom::library::Recognition>, String> {
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let store = renome_services::rom_hashes();
+        let last = std::cell::Cell::new(Instant::now());
+        let mut progress = |done: u64, total: u64| {
+            if last.get().elapsed() > Duration::from_millis(150) || done == total {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-recognize-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        let out = rom::library::recognize(&dats, &paths, &store, &mut progress, &stop);
+        store.save();
+        out
+    })
+    .await
+}
+
+/// The regions and languages a DAT's games have, to choose one game per
+/// family by.
+#[tauri::command]
+pub(crate) async fn rom_choices(
+    app: AppHandle,
+    dat: PathBuf,
+) -> Result<rom::library::Choices, String> {
+    in_background(app, move |_| rom::library::choices(&dat)).await?
+}
+
 /// What a scan of the list hands the page: what became of each file (the
 /// preview names them by it) and the counts.
 #[derive(Serialize)]
@@ -104,6 +145,20 @@ pub(crate) async fn rom_scan(
 pub(crate) async fn rom_overview(app: AppHandle) -> Result<Option<rom::Overview>, String> {
     in_background(app, |state| {
         state.rom_report.locked().as_ref().map(|r| r.overview())
+    })
+    .await
+}
+
+/// The games of the last scan of which nothing was found: (DAT, game).
+#[tauri::command]
+pub(crate) async fn rom_missing(app: AppHandle) -> Result<Vec<(String, String)>, String> {
+    in_background(app, |state| {
+        state
+            .rom_report
+            .locked()
+            .as_ref()
+            .map(|r| r.missing_games())
+            .unwrap_or_default()
     })
     .await
 }
@@ -296,35 +351,6 @@ pub(crate) async fn rom_diff(
     .await?
 }
 
-/// Reads every file of `paths` again and compares it with what was kept
-/// the last time (`rom-progress` as it reads). `None` when stopped.
-#[tauri::command]
-pub(crate) async fn rom_verify(
-    app: AppHandle,
-    paths: Vec<PathBuf>,
-) -> Result<Option<rom::integrity::Check>, String> {
-    let stop = stop_signal(&app);
-    let emitter = app.clone();
-    in_background(app, move |state| {
-        let _disk = state.busy_disk.locked();
-        let store = renome_services::rom_hashes();
-        let last = std::cell::Cell::new(Instant::now());
-        let mut progress = |done: u64, total: u64| {
-            if last.get().elapsed() > Duration::from_millis(150) || done == total {
-                last.set(Instant::now());
-                let _ = emitter.emit(
-                    "rom-progress",
-                    serde_json::json!({ "done": done, "total": total }),
-                );
-            }
-        };
-        let check = rom::integrity::verify(&paths, &store, &mut progress, &stop);
-        store.save();
-        Ok(check)
-    })
-    .await?
-}
-
 /// A rebuild plan at a glance: the counts and the first sets (a plan can
 /// hold hundreds of thousands).
 #[derive(Serialize)]
@@ -416,6 +442,7 @@ pub(crate) async fn rom_chd(
     out_dir: Option<PathBuf>,
     codecs: Option<String>,
     kind: Option<String>,
+    put_away: bool,
 ) -> Result<renome_services::chd::Outcome, String> {
     use renome_services::chd as svc;
     let stop = stop_signal(&app);
@@ -439,6 +466,7 @@ pub(crate) async fn rom_chd(
                 Some("dvd") => Some(rom::chdtool::Kind::Dvd),
                 _ => None,
             },
+            put_away,
         };
         let last = std::cell::Cell::new(Instant::now());
         let mut progress = |done: u64, total: u64| {
@@ -460,7 +488,7 @@ pub(crate) async fn rom_chd(
 #[tauri::command]
 pub(crate) async fn rom_patch(
     app: AppHandle,
-    roms: Vec<PathBuf>,
+    rom: PathBuf,
     patches: Vec<PathBuf>,
     out_dir: Option<PathBuf>,
     fix_sums: bool,
@@ -468,9 +496,8 @@ pub(crate) async fn rom_patch(
     in_background(app, move |state| {
         let _disk = state.busy_disk.locked();
         let _lock = renome_services::RenameLock::take(|| ()).ok();
-        let patches = renome_services::patch::patches_in(&patches);
         Ok(renome_services::patch::run(
-            &roms,
+            &rom,
             &patches,
             out_dir.as_deref(),
             fix_sums,
@@ -491,75 +518,6 @@ pub(crate) async fn rom_playlist(
         let _disk = state.busy_disk.locked();
         let _lock = renome_services::RenameLock::take(|| ()).ok();
         Ok(renome_services::playlist::run(&inputs, &state.history))
-    })
-    .await?
-}
-
-/// Works out the rewriting of archives whose inner file names are not the
-/// DAT's (`fixes`: the archive and (name now, name in the DAT) pairs); the
-/// plan is kept for [`rom_rebuild_run`]. `None` when stopped.
-#[tauri::command]
-pub(crate) async fn rom_inside_plan(
-    app: AppHandle,
-    fixes: Vec<(PathBuf, Vec<(String, String)>)>,
-    originals: Option<PathBuf>,
-) -> Result<Option<PlanView>, String> {
-    let stop = stop_signal(&app);
-    in_background(app, move |state| {
-        let _disk = state.busy_disk.locked();
-        let options = rom::convert::inside_options(&fixes, originals);
-        let Some(plan) = rom::convert::plan_inside(&fixes, &mut |_, _| {}, &stop)? else {
-            return Ok(None);
-        };
-        let view = PlanView {
-            totals: plan.totals.clone(),
-            todo: plan.games.len(),
-            games: plan.games.iter().take(PLAN_SHOWN).cloned().collect(),
-            conflicts: plan.conflicts.iter().take(PLAN_SHOWN).cloned().collect(),
-            movable: 0,
-        };
-        *state.rom_plan.locked() = Some((plan, options));
-        Ok(Some(view))
-    })
-    .await?
-}
-
-/// Works out what converting the archives of a folder to another format
-/// would do; the plan is kept for [`rom_rebuild_run`]. `None` when stopped.
-#[tauri::command]
-pub(crate) async fn rom_convert_plan(
-    app: AppHandle,
-    dir: PathBuf,
-    output: rom::rebuild::Output,
-    originals: Option<PathBuf>,
-) -> Result<Option<PlanView>, String> {
-    let stop = stop_signal(&app);
-    let emitter = app.clone();
-    in_background(app, move |state| {
-        let _disk = state.busy_disk.locked();
-        let options = rom::convert::options(&dir, output, originals);
-        let last = std::cell::Cell::new(Instant::now());
-        let mut progress = |done: u64, total: u64| {
-            if last.get().elapsed() > Duration::from_millis(150) || done == total {
-                last.set(Instant::now());
-                let _ = emitter.emit(
-                    "rom-progress",
-                    serde_json::json!({ "done": done, "total": total }),
-                );
-            }
-        };
-        let Some(plan) = rom::convert::plan(&dir, &options, &mut progress, &stop)? else {
-            return Ok(None);
-        };
-        let view = PlanView {
-            totals: plan.totals.clone(),
-            todo: plan.games.len(),
-            games: plan.games.iter().take(PLAN_SHOWN).cloned().collect(),
-            conflicts: plan.conflicts.iter().take(PLAN_SHOWN).cloned().collect(),
-            movable: plan.movable.len(),
-        };
-        *state.rom_plan.locked() = Some((plan, options));
-        Ok(Some(view))
     })
     .await?
 }

@@ -212,6 +212,162 @@ pub struct DatFile {
     /// Why it is not a DAT (a text key): `datNotFound`, `datUnreadable`,
     /// `datTooBig`, `datBroken`, `datNotDat`, `datEmptyFolder`.
     pub error: Option<String>,
+    /// The system it is for: its name without the project's suffixes
+    /// (`(Parent-Clone)`, dates, counts), to put DATs of one system side
+    /// by side.
+    pub system: String,
+    /// Who made it, short (its homepage, or its author when short).
+    pub project: String,
+    pub date: String,
+    /// Some game is a clone of another (the DAT can choose one game per
+    /// family).
+    pub parent_clone: bool,
+    /// Sets share files (`merge`, a BIOS, devices, or a clone with its
+    /// parent's file): how the sets are stored matters for this DAT.
+    pub sharing: bool,
+    /// Games of more than one file are common here (arcade sets, discs of
+    /// several tracks): putting sets together means something for this DAT.
+    #[serde(default)]
+    pub multi: bool,
+}
+
+/// What a DAT's files are, to tell quickly whether it knows a file:
+/// `(size, CRC-32)` of its items with both, and the SHA-1 of those with
+/// only that (disk images), each sorted.
+#[derive(Debug, Default)]
+pub struct Signatures {
+    pub sums: Vec<(u64, u32)>,
+    pub sha1s: Vec<[u8; 20]>,
+}
+
+impl Signatures {
+    fn of(d: &Dat) -> Signatures {
+        let mut out = Signatures::default();
+        for i in d.entries.iter().flat_map(|e| &e.items) {
+            match (i.size, i.crc32, i.sha1) {
+                (Some(size), Some(crc), _) => out.sums.push((size, crc)),
+                (_, None, Some(sha1)) => out.sha1s.push(sha1),
+                _ => {}
+            }
+        }
+        out.sums.sort_unstable();
+        out.sums.dedup();
+        out.sha1s.sort_unstable();
+        out.sha1s.dedup();
+        out
+    }
+
+    pub fn has(&self, size: u64, crc: u32) -> bool {
+        self.sums.binary_search(&(size, crc)).is_ok()
+    }
+
+    pub fn has_sha1(&self, sha1: &[u8; 20]) -> bool {
+        self.sha1s.binary_search(sha1).is_ok()
+    }
+
+    pub fn has_size(&self, size: u64) -> bool {
+        let i = self.sums.partition_point(|(s, _)| *s < size);
+        self.sums.get(i).is_some_and(|(s, _)| *s == size)
+    }
+}
+
+/// The system of a DAT's name: without what the projects add after it
+/// (`(Parent-Clone)`, a date or version in parentheses, a count, `- Datfile`,
+/// `- Discs`), so two DATs of one system have the same.
+pub fn system_of(name: &str) -> String {
+    let mut s = name.trim().to_string();
+    loop {
+        let before = s.clone();
+        if s.ends_with(')')
+            && let Some(i) = s.rfind(" (")
+        {
+            let inner = s[i + 2..s.len() - 1].to_lowercase();
+            let noise = inner == "parent-clone"
+                || inner.starts_with("tosec")
+                || inner.chars().next().is_some_and(|c| c.is_ascii_digit())
+                || inner.starts_with('v') && inner[1..].starts_with(|c: char| c.is_ascii_digit());
+            if noise {
+                s.truncate(i);
+            }
+        }
+        for tail in [" - Datfile", " - Discs", " - Cuesheets"] {
+            if let Some(t) = s.strip_suffix(tail) {
+                s = t.to_string();
+            }
+        }
+        s = s.trim().to_string();
+        if s == before {
+            return s;
+        }
+    }
+}
+
+/// Whether sets of this DAT share files: a `merge` name, a BIOS or
+/// devices, or a clone that lists a file of its parent (same size and
+/// CRC-32).
+fn shares(d: &Dat) -> bool {
+    if d.entries.iter().any(|e| {
+        e.bios_of.is_some() || !e.devices.is_empty() || e.items.iter().any(|i| i.merge.is_some())
+    }) {
+        return true;
+    }
+    let by_name: std::collections::HashMap<&str, &Entry> =
+        d.entries.iter().map(|e| (e.name.as_str(), e)).collect();
+    d.entries.iter().any(|e| {
+        let Some(p) = e.parent.as_deref().and_then(|p| by_name.get(p)) else {
+            return false;
+        };
+        e.items.iter().any(|i| {
+            i.crc32.is_some()
+                && p.items
+                    .iter()
+                    .any(|j| j.crc32 == i.crc32 && j.size == i.size)
+        })
+    })
+}
+
+/// Who made a DAT, short: its homepage or URL when it is a name (not a
+/// long address), else its author when short.
+fn project_of(d: &Dat) -> String {
+    let short = |s: &str| {
+        let s = s.trim();
+        let s = s
+            .strip_prefix("https://")
+            .or_else(|| s.strip_prefix("http://"))
+            .unwrap_or(s);
+        let s = s.strip_prefix("www.").unwrap_or(s).trim_end_matches('/');
+        (!s.is_empty() && s.chars().count() <= 32).then(|| s.to_string())
+    };
+    short(&d.url)
+        .or_else(|| short(&d.author))
+        .unwrap_or_default()
+}
+
+type Signed = (
+    u64,
+    Option<std::time::SystemTime>,
+    std::sync::Arc<Signatures>,
+);
+
+/// The signatures of each DAT read, while the file is as it was.
+static SIGNED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Signed>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The signatures of a DAT file (read when not kept, or changed); `None`
+/// when it is not a DAT.
+pub fn signatures(file: &Path) -> Option<std::sync::Arc<Signatures>> {
+    let meta = std::fs::metadata(file).ok()?;
+    let key = (meta.len(), meta.modified().ok());
+    if let Some((l, t, s)) = SIGNED.lock().ok().and_then(|k| k.get(file).cloned())
+        && (l, t) == key
+    {
+        return Some(s);
+    }
+    describe(file);
+    SIGNED
+        .lock()
+        .ok()
+        .and_then(|k| k.get(file).map(|(_, _, s)| s.clone()))
 }
 
 type Known = (u64, Option<std::time::SystemTime>, DatFile);
@@ -241,6 +397,33 @@ fn describe(file: &Path) -> DatFile {
     }
     match read(file) {
         Ok(d) => {
+            out.system = system_of(if d.name.is_empty() {
+                &d.description
+            } else {
+                &d.name
+            });
+            out.project = project_of(&d);
+            out.date = if d.date.is_empty() {
+                d.version.clone()
+            } else {
+                d.date.clone()
+            };
+            out.parent_clone = d.entries.iter().any(|e| e.parent.is_some());
+            // One odd game of two files among thousands (a lock-on
+            // cartridge) does not make a DAT of sets: at least 1 in 100,
+            // and two.
+            let several = d.entries.iter().filter(|e| e.items.len() > 1).count();
+            out.multi = several >= 2 && several * 100 >= d.entries.len();
+            // With one file a game, two games with the same file are two
+            // copies, not a set that leans on another: how the sets are
+            // stored only matters when they have several files.
+            out.sharing = out.multi && shares(&d);
+            if let (Some((len, time)), Ok(mut k)) = (key, SIGNED.lock()) {
+                k.insert(
+                    file.to_path_buf(),
+                    (len, time, std::sync::Arc::new(Signatures::of(&d))),
+                );
+            }
             out.name = if d.name.is_empty() {
                 file.file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
@@ -352,6 +535,7 @@ fn parse_xml(text: &str) -> Result<Dat, String> {
                         "date" => dat.date = v,
                         "author" => dat.author = v,
                         "url" => dat.url = v,
+                        "homepage" if dat.url.is_empty() => dat.url = v,
                         _ => {}
                     }
                 }

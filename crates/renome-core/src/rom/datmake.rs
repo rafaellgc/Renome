@@ -167,8 +167,14 @@ pub fn fixdats(dats: &[Dat], report: &Report) -> Vec<Dat> {
             url: dat.url.clone(),
             ..Dat::default()
         };
+        // With one game per family, only the games of the choice are asked
+        // for (the others are not in the report).
+        let chosen_only = report.totals.one_game && rep.is_some_and(|r| !r.idle);
         for e in &dat.entries {
             if complete.contains(e.name.as_str()) {
+                continue;
+            }
+            if chosen_only && !known.contains_key(e.name.as_str()) {
                 continue;
             }
             let wanted = |i: &Item| -> bool {
@@ -344,6 +350,7 @@ pub fn from_folder(
         fresh: false,
         rules: &super::headers::Rules::default(),
         gentle: false,
+        changed: None,
     };
     // In Folders and Whole modes the archives are plain files: hashed
     // below, not opened.

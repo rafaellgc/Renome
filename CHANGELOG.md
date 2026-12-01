@@ -7,6 +7,126 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
+- ROMs: **names read by the naming conventions** (`rom::naming`). One reader
+  of game names for the filter, the one-game choice and the name fields,
+  for the three public conventions (full names, dated names, short codes)
+  and their variations: every tag, every part between commas, every word.
+  Fixes from the user's test: "never demos" left `(Auto Demo)`, `(Trade
+  Demo)`, `(Kiosk)`, `(Taikenban)`, `(Trial)`… in (only a tag starting with
+  "demo" counted); the same held for beta (`alpha`, `pre-release`,
+  `preview` in dated names), proto (`Possible Proto`), pirate (`Bootleg`,
+  `[p]`), unlicensed. Re-releases by whole words (`mini` no longer matches
+  inside other words). Regions in short codes (`(U)`, `(JUE)`) and dated
+  codes (`(EU-US)`) come out as the full names; `UK` and `United Kingdom`
+  are one region. New kinds: promotional, hack/trainer/modified (`[h]`,
+  `[t]`, `[f]`, `[cr]`, `(… Hack)`), fan translation (`[T+Bra]` brings
+  Portuguese). New criterion: main dump before `(Alt)`/`[a]`; `[!]` counts
+  as verified; versions also as `REV01`, `V1.1`, `PRG1` and the dated
+  names' version after the title. The 1G1R window shows only the kinds the
+  DAT's names have, each with how many games and an example.
+- ROMs, second round of the user's test:
+  - "System" and "Folders by system" (front-end folder models, `{folder}`,
+    `--system`, `--frontend`) are gone: one DAT is in use at a time.
+  - Regions start with World, the English-speaking countries, then Brazil
+    and Portugal, then the Spanish-speaking ones.
+  - **Scan checks integrity**: "Read everything again and check integrity"
+    (`rom scan --fresh`) compares each file with its earlier reading and
+    reports silent damage (warning chip, a section under "Other", the text
+    report). The separate Verify window and `rom verify` are gone.
+  - **Rebuild sets** only shows for a DAT where games of several files are
+    common (at least 1 in 100); "sets share files" now needs that too (a
+    console clone with its parent's very file is a copy, not a shared set).
+  - The Utilities menu has the multi-disc playlists again.
+  - The DAT library window did not open when a DAT was in the library
+    twice (on a line of its own and through a folder line): the library
+    keeps each DAT once, and a rule's DAT inside a folder already there is
+    not added again.
+  - **Pack each game** takes a format (zip, zip with Zstandard, 7z, a folder
+    per game): loose games are packed and the identified archives in
+    another format are converted after renaming (originals to `_replaced`,
+    undo in the History). The "Convert archives" window is gone from the
+    card (`rom convert` stays on the command line).
+  - **Patches**: one ROM, one or more patches applied one after the other in
+    the order of the list into one copy; a UPS/BPS patch for another file
+    stops it before anything is written (`rom patch ROM --patch A --patch B`).
+  - **CHD**: discs to CHD and back take folders (each `.cue`/`.gdi`/`.toc`/
+    `.ccd`/`.iso` found by itself, `.bin` with its sheet), a CHD goes back
+    beside itself by default, and "move the originals out of the way"
+    (`--put-away`) sends the sources to `_replaced` in the same History
+    entry.
+
+- ROMs, after the first real test of the new card:
+  - Moving or copying with **1G1R** sent every recognised version; the
+    versions outside the choice now stay where they are (marked "outside
+    1G1R", sent only on a click), and the question before moving counts
+    them.
+  - **Names inside the archives** are fixed when the files are renamed
+    (a stage after the renames, with its progress; the originals go to
+    `_replaced`, undo in the History). The card's button for it went away.
+    Rebuilding sets now says its progress while the sets are written.
+  - The **list** shows each file's state as an icon with its words in the
+    tip (complete, incomplete, leftovers, better version in the DAT,
+    outside 1G1R, repeated, unknown), and the games of the DAT of which no
+    file was found as faded rows, like missing episodes.
+  - The text report ends with the **missing games**, one per line; its
+    "Other" tab no longer repeats the copies already under "Repeated".
+  - The 1G1R window: named "one ROM per game"; regions start in the order
+    a Western reader expects (World, USA and the English-speaking
+    countries, Portuguese-speaking, then Spanish-speaking ones, Europe, Japan, the
+    rest of Asia); regions, languages and criteria are dragged into order;
+    the choice is kept per DAT (system, project and kind: a newer version
+    of the DAT keeps it), with "save as default" and "use the default".
+  - The filter field says what it does ("use only the DAT's games that
+    have these terms"); the list fields are taller and not resized by
+    hand. "System" and "Folders by system" only show for a rule that
+    already uses them (one DAT at a time made them useless).
+- ROMs: a **DAT library** and **one DAT in use**. DATs (files or folders)
+  go into the library once; the Game card uses one at a time, found by
+  content: the files of the list are read (an archive's CRC-32 without
+  unpacking, loose files hashed with the cache) and each DAT counts those
+  it knows. One DAT that knows them is taken by itself (green); several of
+  one system ask for a choice (amber); files of several systems say so;
+  nothing is changed behind the person's back. The rest of the card is off
+  until a DAT is in use. The library window lists the DATs that know the
+  list first, with system, project, date, parent/clone and "sets share
+  files", and points out two DATs of one system and the newest one. Rules
+  from before with several DATs put them in the library. Making a DAT and
+  comparing two DATs moved into the library; CHD images, patches and
+  converting archives went to a Utilities menu that works without a DAT.
+- ROMs: **one game per family (1G1R)** made right, only for DATs with
+  parent/clone. Regions are read from the DAT (alphabetical; take out,
+  order), languages are optional (a name without a language tag takes the
+  language of a region that has one: USA English, Japan Japanese; an
+  explicit tag wins), each kind of version is taken, taken only if nothing
+  else, or never, and versions are compared criterion by criterion in an
+  order the person can change (good dump, official, region, language,
+  revision, original release, verified, parent, then the DAT's order). The
+  choice looks at what is owned: the best owned version stays, marked when
+  the DAT has a better one ("can be better", in the list and the report);
+  other versions are outside the choice but still known; families are
+  counted once; the DAT of what is missing asks only for chosen games. The
+  old `single`/`prefer:` filter lines become the new choice.
+- ROMs: the **Game card and its windows reorganised**. The card follows the
+  order of the work, like the other cards: Name, Folders (what applies when
+  sending to another folder, the front-end model with it), DATs, Filters
+  (the reading options folded below them, open when one is set),
+  Identification (Scan, the report and the fixing of names inside archives,
+  that last button only when there is something to fix) and Tools in three
+  groups (with the files of the list, with the files of a folder, with
+  DATs). Making a DAT, comparing two DATs and checking integrity left their
+  options and results out of the card for windows of their own; the DAT of
+  what is missing moved to the report, with the other exports. Every ROM
+  window now shares one frame (what it does on top, Close and its action at
+  the foot, progress with Stop while it works), labelled pickers (the patch
+  window had two unlabelled "Choose folder" buttons) and verbs on the
+  buttons instead of "Run". Fixed on the way: a plan shown stayed after its
+  options changed (Build ran the old plan); a plan or result of one window
+  showed in the next one opened; Esc closed only the report, and the list's
+  shortcuts (Ctrl+Enter renames) worked behind the other ROM windows; the
+  progress said "Scanning" while making CHDs or sets; the conversion
+  window defaulted to Zstandard zips while the rebuild defaulted to plain
+  zips (both plain zip now); the patch window's text left out PPF and
+  xdelta. The manual's section follows the card.
 - ROMs: a **header inside a zip, 7z or RAR** is now found too (before, only loose
   files were), so NES images with their header match a headerless DAT and a
   rebuild writes them without it. **Nintendo 64 images in another order of

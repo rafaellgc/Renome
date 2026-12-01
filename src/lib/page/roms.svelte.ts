@@ -4,17 +4,51 @@
 // matching, naming) is Rust's (`rom`, the command line's too); this holds
 // the results and asks for them.
 
+import { untrack } from "svelte";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "$lib/api";
 import { notify } from "$lib/dialogs.svelte";
+import { saveSettings, settings } from "$lib/settings.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
+import type { RomRecognition, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
+
+/** One ROM per game, as the rule says it (see `rules.rs`). */
+export interface RomChoice {
+  oneGame: boolean;
+  regions: string;
+  outsideRegions: boolean;
+  languages: string;
+  kinds: string;
+  criteria: string;
+}
+/** The key of the default choice among the kept ones. */
+const DEFAULT_CHOICE = "*";
 
 /** Games (or files) one page of the report holds, and the most one list shows at once. */
 export const PAGE = 100;
 export const PAGE_CAP = 500;
+
+/** What the card says of the DAT in use: one in use (`weak` when it knows
+ *  few of the list's files), the library reading the list, or why there
+ *  is none (several candidates, mixed systems, none known, an empty
+ *  library, an empty list). */
+export interface RomDatState {
+  state: "inUse" | "weak" | "working" | "choose" | "mixed" | "none" | "empty" | "noFiles" | "unknown";
+  name: string;
+  path: string;
+  /** Files of the list it knows (null: not recognized yet). */
+  count: number | null;
+  files: number;
+  /** Reading, in percent. */
+  progress: number | null;
+  /** How many DATs to choose from, or systems in the list. */
+  candidates: number;
+}
+
+/** The ROM windows. */
+export type RomTool = "library" | "select" | "report" | "rebuild" | "chd" | "playlist" | "patch" | "makeDat" | "diff";
 
 export class Roms {
   #ctx: PageCtx;
@@ -24,41 +58,48 @@ export class Roms {
   progress = $state<{ done: number; total: number } | null>(null);
   /** The counts of the last scan. */
   totals = $state<RomTotals | null>(null);
+  /** The games of the last scan of which nothing was found: (DAT, game),
+   *  shown as faded rows in the list. */
+  missing = $state<[string, string][]>([]);
   /** The DATs the rule names, one entry each (a folder's files too), with
    *  their name and games, or why one is not a DAT. */
   datFiles = $state<RomDatFile[]>([]);
-  /** The report window, while open: the report at a glance (the games and
+  /** The report at a glance, while its window is open (the games and
    *  files are asked for a page at a time). */
   overview = $state<RomOverview | null>(null);
-  reportOpen = $state(false);
+  /** The ROM window open, if any: one at a time. */
+  tool = $state<RomTool | null>(null);
   /** The games the report lists: the person's own, complete or not. */
   show = $state<RomShow>({ complete: true, partial: true, absent: false });
   /** How far an export is (the report writes a DAT at a time). */
   exporting = $state<{ done: number; total: number } | null>(null);
 
-  /** The rebuild dialog: open, the last plan, what it did. */
-  rebuildOpen = $state(false);
-  convertOpen = $state(false);
-  chdOpen = $state(false);
-  chdOutcome = $state<RomChdOutcome | null>(null);
-  chdError = $state("");
-  patchOpen = $state(false);
-  patchOutcome = $state<RomPatchOutcome | null>(null);
-  patchError = $state("");
-  playlistOpen = $state(false);
-  playlistOutcome = $state<RomPlaylistOutcome | null>(null);
-  playlistError = $state("");
-  /** The conversion dialog is for the names inside the archives, not for the format. */
-  insideMode = $state(false);
+  /** The last plan of a rebuild, a conversion or a rewriting of the names
+   *  inside, what it did and what went wrong. */
   plan = $state<RomPlanView | null>(null);
   rebuilt = $state<RomRebuilt | null>(null);
   rebuildError = $state("");
-
-  /** What the DAT tools said last, and whether it went wrong. */
-  toolMessage = $state("");
-  toolFailed = $state(false);
-  /** The last comparison of two DATs, as text. */
+  /** What the other tools did last, or why they could not. */
+  chdOutcome = $state<RomChdOutcome | null>(null);
+  patchOutcome = $state<RomPatchOutcome | null>(null);
+  playlistOutcome = $state<RomPlaylistOutcome | null>(null);
+  /** A DAT made from a folder: its games and files. */
+  madeDat = $state<{ games: number; files: number } | null>(null);
   diffText = $state("");
+  /** Said by a tool that ran: the line under its result. */
+  toolMessage = $state("");
+  toolError = $state("");
+
+  /** The DAT library as read: each DAT with its system, project, date,
+   *  games (a folder's files one by one). */
+  library = $state<RomDatFile[]>([]);
+  /** What the library makes of the files of the list, and how far the
+   *  reading is (null: not reading). */
+  recognition = $state<RomRecognition | null>(null);
+  recognizing = $state<{ done: number; total: number } | null>(null);
+  /** The list and library the last recognition was for. */
+  #recognizedFor = "";
+  #recognizeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(ctx: PageCtx) {
     this.#ctx = ctx;
@@ -68,6 +109,236 @@ export class Roms {
       const dats = this.rule?.rule.type === "rom" ? this.rule.rule.dats : "";
       this.#readDats(dats);
     });
+    // The library is read when its lines change.
+    $effect(() => {
+      const lines = [...(settings.romLibrary ?? [])];
+      untrack(() => this.#readLibrary(lines));
+    });
+    // The files of the list are recognized again when the list or the
+    // library changes (a moment after the last change).
+    $effect(() => {
+      if (this.rule?.rule.type !== "rom") return;
+      const files = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
+      const dats = this.library.filter((d) => !d.error).map((d) => d.path);
+      untrack(() => this.#schedule(files, dats));
+    });
+  }
+
+  /** What the card says of the DAT in use (see {@link RomDatState}). */
+  datState = $derived.by((): RomDatState => {
+    const active = this.active;
+    const r = this.recognition;
+    const files = this.#ctx.items.filter((i) => !i.isDir).length;
+    const pct = this.recognizing ? (this.recognizing.total ? Math.floor((this.recognizing.done / this.recognizing.total) * 100) : 0) : null;
+    const base = { name: active?.name ?? "", path: active?.path ?? "", count: active ? this.knownBy(active.path) : null, files, progress: pct, candidates: r?.candidates.length ?? 0 };
+    if (active) {
+      const weak = r !== null && base.count !== null && r.known > 0 && base.count * 2 < r.known;
+      return { ...base, state: weak ? "weak" : "inUse" };
+    }
+    if (pct !== null) return { ...base, state: "working" };
+    if (!this.library.some((d) => !d.error)) return { ...base, state: "empty" };
+    if (!files) return { ...base, state: "noFiles" };
+    if (!r) return { ...base, state: "unknown" };
+    if (r.verdict === "choose") return { ...base, state: "choose" };
+    if (r.verdict === "mixed") return { ...base, state: "mixed" };
+    if (r.verdict === "none") return { ...base, state: "none" };
+    return { ...base, state: "unknown" };
+  });
+
+  /** The DAT the rule uses, as read (none when the rule names none). */
+  get active(): RomDatFile | null {
+    return this.datFiles.length === 1 && !this.datFiles[0].error ? this.datFiles[0] : null;
+  }
+
+  /** How many files of the list a DAT of the library knows (null: not
+   *  recognized yet). */
+  knownBy(path: string): number | null {
+    if (!this.recognition) return null;
+    return this.recognition.hits.find((h) => h.path === path)?.files ?? 0;
+  }
+
+  async #readLibrary(lines: string[]) {
+    try {
+      const all = lines.length ? await api.romDatFiles(lines) : [];
+      // A DAT named on its own line and found again through a folder line
+      // is one DAT: the first stays (the list's windows key on the path).
+      const seen = new Set<string>();
+      this.library = all.filter((d) => !seen.has(d.path) && !!seen.add(d.path));
+    } catch {
+      this.library = [];
+    }
+  }
+
+  #schedule(files: string[], dats: string[]) {
+    const key = `${files.join("\n")}\0${dats.join("\n")}`;
+    if (key === this.#recognizedFor) return;
+    clearTimeout(this.#recognizeTimer);
+    if (!files.length || !dats.length) {
+      this.#recognizedFor = key;
+      this.recognition = null;
+      return;
+    }
+    this.#recognizeTimer = setTimeout(() => void this.#recognize(key, files, dats), 600);
+  }
+
+  async #recognize(key: string, files: string[], dats: string[]) {
+    if (this.recognizing || this.progress) {
+      // Busy: tried again in a moment.
+      this.#recognizeTimer = setTimeout(() => void this.#recognize(key, files, dats), 1000);
+      return;
+    }
+    this.recognizing = { done: 0, total: 0 };
+    const off = await listen<{ done: number; total: number }>("rom-recognize-progress", (e) => {
+      if (this.recognizing) this.recognizing = e.payload;
+    });
+    try {
+      const r = await api.romRecognize(dats, files);
+      if (!r) return;
+      this.recognition = r;
+      this.#recognizedFor = key;
+      this.#pickAlone();
+    } catch {
+      this.recognition = null;
+    } finally {
+      off();
+      this.recognizing = null;
+    }
+  }
+
+  /** Reads the list again for the library (after Stop, or on asking). */
+  recognizeAgain() {
+    this.#recognizedFor = "";
+    const files = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
+    const dats = this.library.filter((d) => !d.error).map((d) => d.path);
+    this.#schedule(files, dats);
+  }
+
+  /** A rule from before the choice of one game per family wrote it as
+   *  filter lines (`single`, `prefer:region:…`, `prefer:lang:…`): they
+   *  become the choice (the other `prefer:` lines are its criteria now). */
+  #oldChoice() {
+    const step = this.rule;
+    if (!step || step.rule.type !== "rom") return;
+    const r = step.rule;
+    const lines = r.filter.split("\n");
+    const old = (l: string) => /^\s*(single|1g1r|prefer:)/i.test(l);
+    if (!lines.some(old)) return;
+    const list = (l: string, key: string) =>
+      l.trim().slice(`prefer:${key}:`.length).split(",").map((w) => w.trim().toLowerCase()).filter(Boolean);
+    for (const l of lines) {
+      const low = l.trim().toLowerCase();
+      if (low === "single" || low === "1g1r") r.oneGame = true;
+      else if (low.startsWith("prefer:region:") && !r.regions.trim()) r.regions = list(l, "region").join("\n");
+      else if (low.startsWith("prefer:lang:") && !r.languages.trim()) r.languages = list(l, "lang").join("\n");
+    }
+    r.filter = lines.filter((l) => !old(l)).join("\n");
+  }
+
+  /** The rule takes the DAT the library found alone, when it has none yet:
+   *  never a change of the person's choice. */
+  #pickAlone() {
+    const step = this.rule;
+    const v = this.recognition?.verdict;
+    if (!step || step.rule.type !== "rom" || step.rule.dats.trim() || !v || typeof v !== "object") return;
+    step.rule.dats = v.one;
+    const d = this.library.find((x) => x.path === v.one);
+    if (d) this.#recallChoice(d);
+  }
+
+  /** The rule uses this DAT of the library; the choice of one ROM per game
+   *  made for it before (or the default one) comes back with it. */
+  useDat(path: string) {
+    const step = this.rule;
+    if (!step || step.rule.type !== "rom") return;
+    step.rule.dats = path;
+    const d = this.library.find((x) => x.path === path);
+    if (d) this.#recallChoice(d);
+    this.forget(null);
+  }
+
+  /** The DATs of one system and project, of one kind, share a choice: a
+   *  newer version of the DAT keeps it. */
+  static choiceKey(d: RomDatFile): string {
+    return `${d.system}|${d.project}|${d.parentClone ? "pc" : ""}`.toLowerCase();
+  }
+
+  /** The rule's choice of one ROM per game as it is now. */
+  #choiceNow(): RomChoice | null {
+    const r = this.rule?.rule;
+    if (r?.type !== "rom") return null;
+    return { oneGame: r.oneGame, regions: r.regions, outsideRegions: r.outsideRegions, languages: r.languages, kinds: r.kinds, criteria: r.criteria };
+  }
+
+  #putChoice(c: RomChoice) {
+    const r = this.rule?.rule;
+    if (r?.type !== "rom") return;
+    Object.assign(r, c);
+  }
+
+  /** Keeps the choice under the DAT in use (called as it is changed). */
+  rememberChoice() {
+    const c = this.#choiceNow();
+    const d = this.active;
+    if (!c || !d) return;
+    const key = Roms.choiceKey(d);
+    const all = settings.romChoices ?? {};
+    if (JSON.stringify(all[key]) === JSON.stringify(c)) return;
+    settings.romChoices = { ...all, [key]: c };
+    void saveSettings();
+  }
+
+  /** The choice is kept as the one new DATs start with. */
+  saveDefaultChoice() {
+    const c = this.#choiceNow();
+    if (!c) return;
+    settings.romChoices = { ...(settings.romChoices ?? {}), [DEFAULT_CHOICE]: c };
+    void saveSettings();
+  }
+
+  get hasDefaultChoice(): boolean {
+    return !!settings.romChoices?.[DEFAULT_CHOICE];
+  }
+
+  /** The default choice is put in the rule. Regions this DAT does not
+   *  have are dropped (the list is filled again with the DAT's own). */
+  loadDefaultChoice(regions: string[]) {
+    const c = settings.romChoices?.[DEFAULT_CHOICE];
+    if (!c) return;
+    const lines = c.regions.split("\n").filter((l) => regions.includes(l.trim()));
+    this.#putChoice({ ...c, regions: lines.join("\n") });
+  }
+
+  #recallChoice(d: RomDatFile) {
+    const all = settings.romChoices ?? {};
+    const c = all[Roms.choiceKey(d)] ?? all[DEFAULT_CHOICE];
+    // Nothing kept: the regions are filled from the DAT when the choice is
+    // opened (see `RomSelect`).
+    this.#putChoice(c ?? { oneGame: false, regions: "", outsideRegions: false, languages: "", kinds: "", criteria: "" });
+  }
+
+  /** Adds DAT files or folders to the library (each once). */
+  addToLibrary(paths: string[]) {
+    const now = settings.romLibrary ?? [];
+    settings.romLibrary = [...new Set([...now, ...paths])];
+    void saveSettings();
+  }
+
+  /** Takes a DAT out of the library: its own line goes; one found through a
+   *  folder line turns that line into the folder's other files. The rule
+   *  stops using it if it did. */
+  removeFromLibrary(f: RomDatFile) {
+    const lines = [...(settings.romLibrary ?? [])];
+    if (f.inFolder && lines[f.line] !== f.path) {
+      const others = this.library.filter((x) => x.line === f.line && x.path !== f.path && !x.error).map((x) => x.path);
+      lines.splice(f.line, 1, ...others);
+    } else {
+      const at = lines.indexOf(f.path);
+      if (at >= 0) lines.splice(at, 1);
+    }
+    settings.romLibrary = lines;
+    void saveSettings();
+    const step = this.rule;
+    if (step?.rule.type === "rom" && step.rule.dats.trim() === f.path) step.rule.dats = "";
   }
 
   rule = $derived.by(() => ruleOf(this.#ctx.steps, "rom"));
@@ -95,6 +366,20 @@ export class Roms {
       this.datFiles = await api.romDatFiles(paths);
     } catch {
       this.datFiles = [];
+      return;
+    }
+    this.#oldChoice();
+    // A rule from before the library: its DATs go to the library, and it
+    // keeps one only when it named one (the library's choice otherwise).
+    const named = this.datFiles.filter((d) => !d.error);
+    // Not one the library has already, by itself or in a folder of it.
+    const lines = settings.romLibrary ?? [];
+    const inFolder = (p: string) => lines.some((l) => p.startsWith(l.endsWith("/") || l.endsWith("\\") ? l : `${l}/`) || p.startsWith(`${l}\\`));
+    const missing = paths.filter((p) => !lines.includes(p) && !inFolder(p) && !this.library.some((d) => d.path === p));
+    if (missing.length) this.addToLibrary(missing);
+    if (named.length > 1 || paths.length > 1) {
+      const step = this.rule;
+      if (step?.rule.type === "rom") step.rule.dats = "";
     }
   }
 
@@ -124,6 +409,7 @@ export class Roms {
       this.files = r.files;
       this.totals = r.totals;
       this.overview = null;
+      this.missing = await api.romMissing().catch(() => []);
     } catch (e) {
       await notify({ title: t("rule.rom"), text: tError(e) });
     } finally {
@@ -132,11 +418,60 @@ export class Roms {
     }
   }
 
-  /** Opens the report of the last scan. */
-  async openReport() {
-    this.overview = await api.romOverview();
-    if (this.overview) this.reportOpen = true;
-    else this.#ctx.say(t("romNothing"));
+  /** Opens a ROM window, clean: what another one did is not shown in it.
+   *  The rewriting of the names inside the archives works out its plan at
+   *  once (it has nothing to ask). */
+  async openTool(tool: RomTool) {
+    if (tool === "report") {
+      this.overview = await api.romOverview();
+      if (!this.overview) {
+        this.#ctx.say(t("romNothing"));
+        return;
+      }
+    }
+    this.plan = null;
+    this.rebuilt = null;
+    this.rebuildError = "";
+    this.chdOutcome = null;
+    this.patchOutcome = null;
+    this.playlistOutcome = null;
+    this.madeDat = null;
+    this.diffText = "";
+    this.toolMessage = "";
+    this.toolError = "";
+    this.tool = tool;
+  }
+
+  /** Closes the ROM window open (the work under way goes on, with its
+   *  progress in the bar below the list). */
+  close() {
+    this.tool = null;
+  }
+
+  /** Forgets the plan shown (its options changed: it no longer says what
+   *  the button would do). */
+  dropPlan() {
+    if (this.progress) return;
+    this.plan = null;
+    this.rebuilt = null;
+    this.rebuildError = "";
+  }
+
+  /** The paths of the files of the list (not the folders). */
+  #paths() {
+    return this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
+  }
+
+  /** Runs a long piece of work with its progress (`rom-progress`). */
+  async #run<T>(work: () => Promise<T>): Promise<T> {
+    this.progress = { done: 0, total: 0 };
+    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    try {
+      return await work();
+    } finally {
+      off();
+      this.progress = null;
+    }
   }
 
   /** Writes the last report to a file the person picks, as txt, csv or json
@@ -158,91 +493,40 @@ export class Roms {
     return path;
   }
 
-  #told(ok: boolean, text: string) {
-    this.toolMessage = text;
-    this.toolFailed = !ok;
-  }
-
-  /** Writes the DATs of what the last scan did not find, into a folder the person picks. */
-  async fixdat() {
+  /** Writes the DATs of what the last scan did not find, into a folder the
+   *  person picks; says what was done (null: nothing was picked). */
+  async fixdat(): Promise<string | null> {
     const step = this.rule;
-    if (!step || step.rule.type !== "rom") return;
+    if (!step || step.rule.type !== "rom") return null;
     const dir = await open({ directory: true, title: t("romFixdat") });
-    if (!dir || Array.isArray(dir)) return;
-    try {
-      const done = await api.romFixdat($state.snapshot(step.rule), dir);
-      this.#told(true, done.length ? t("romFixdatDone", { n: done.length, dir }) : t("romFixdatNone"));
-    } catch (e) {
-      this.#told(false, tError(e));
-    }
+    if (!dir || Array.isArray(dir)) return null;
+    const done = await api.romFixdat($state.snapshot(step.rule), dir);
+    return done.length ? t("romFixdatDone", { n: done.length, dir }) : t("romFixdatNone");
   }
 
-  /** Writes a DAT from a folder the person picks, to a file they name. */
-  async makeDat(options: { mode: string; lowercase: boolean; clonesFromFolders: boolean }) {
+  /** Writes a DAT of a folder to the file named. */
+  async makeDat(folder: string, output: string, options: { mode: string; lowercase: boolean; clonesFromFolders: boolean }) {
     if (this.progress) return;
-    const folder = await open({ directory: true, title: t("romMakeDat") });
-    if (!folder || Array.isArray(folder)) return;
-    const output = await save({ title: t("romMakeDat"), defaultPath: `${baseName(folder)}.dat`, filters: [{ name: "DAT", extensions: ["dat"] }] });
-    if (!output) return;
-    this.progress = { done: 0, total: 0 };
-    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    this.madeDat = null;
+    this.toolMessage = this.toolError = "";
     try {
-      const r = await api.romMakeDat(folder, output, options);
-      if (r) this.#told(true, t("romMakeDatDone", { games: r[0], files: r[1] }));
+      const r = await this.#run(() => api.romMakeDat(folder, output, options));
+      if (r) this.madeDat = { games: r[0], files: r[1] };
+      else this.toolMessage = t("romStopped");
     } catch (e) {
-      this.#told(false, tError(e));
-    } finally {
-      off();
-      this.progress = null;
+      this.toolError = tError(e);
     }
   }
 
-  /** Reads the files of the list again and compares them with what was kept the last time. */
-  async verify() {
-    if (this.progress) return;
-    const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
-    if (!paths.length) return;
-    this.progress = { done: 0, total: 0 };
-    this.diffText = "";
-    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
-    try {
-      const c = await api.romVerify(paths);
-      if (!c) {
-        this.#told(true, t("romStopped"));
-      } else {
-        const lines = c.changed.map((x) => `${x.path}${x.inner ? ` (${x.inner})` : ""}: ${t("romVerifyChanged")}`);
-        this.diffText = lines.join("\n");
-        this.#told(
-          c.changed.length === 0,
-          t("romVerifySummary", { compared: c.compared, recorded: c.recorded, changed: c.changed.length, unreadable: c.unreadable.length }),
-        );
-      }
-    } catch (e) {
-      this.#told(false, tError(e));
-    } finally {
-      off();
-      this.progress = null;
-    }
-  }
-
-  /** Compares two DATs the person picks and shows what changed. */
-  async diff() {
-    const pick = async (title: string) => {
-      const p = await open({ title, filters: [{ name: "DAT", extensions: ["dat", "xml"] }] });
-      return p && !Array.isArray(p) ? p : null;
-    };
-    const old = await pick(t("romDiffOld"));
-    if (!old) return;
-    const next = await pick(t("romDiffNew"));
-    if (!next) return;
+  /** Compares two DATs and keeps what changed, as text. */
+  async diff(old: string, next: string) {
     const labels: Record<string, string> = {};
     for (const k of ["romDiffVersions", "romDiffAdded", "romDiffRemoved", "romDiffRenamed", "romDiffChanged", "romDiffSame"] as const) labels[k] = t(k);
+    this.diffText = this.toolError = "";
     try {
       this.diffText = await api.romDiff(old, next, labels);
-      this.toolMessage = "";
     } catch (e) {
-      this.diffText = "";
-      this.#told(false, tError(e));
+      this.toolError = tError(e);
     }
   }
 
@@ -250,31 +534,24 @@ export class Roms {
   async planRebuild(options: RomRebuildOptions) {
     const step = this.rule;
     if (!step || step.rule.type !== "rom" || this.progress) return;
-    const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
-    this.plan = null;
-    this.rebuilt = null;
-    this.rebuildError = "";
-    this.progress = { done: 0, total: 0 };
-    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    const paths = this.#paths();
+    this.dropPlan();
     try {
-      this.plan = await api.romRebuildPlan($state.snapshot(step.rule), paths, { ...options });
+      this.plan = await this.#run(() => api.romRebuildPlan($state.snapshot(step.rule), paths, { ...options }));
     } catch (e) {
       this.rebuildError = tError(e);
-    } finally {
-      off();
-      this.progress = null;
     }
   }
 
   /** Makes patched copies of the ROMs picked with the patches picked. */
-  async runPatch(roms: string[], patches: string[], outDir: string | null, fixSums: boolean) {
-    if (this.progress || !roms.length || !patches.length) return;
+  async runPatch(rom: string, patches: string[], outDir: string | null, fixSums: boolean) {
+    if (this.progress || !rom || !patches.length) return;
     this.patchOutcome = null;
-    this.patchError = "";
+    this.toolError = "";
     try {
-      this.patchOutcome = await api.romPatch(roms, patches, outDir, fixSums);
+      this.patchOutcome = await api.romPatch(rom, patches, outDir, fixSums);
     } catch (e) {
-      this.patchError = tError(e);
+      this.toolError = tError(e);
     }
   }
 
@@ -282,95 +559,46 @@ export class Roms {
   async runPlaylist(inputs: string[]) {
     if (this.progress || !inputs.length) return;
     this.playlistOutcome = null;
-    this.playlistError = "";
+    this.toolError = "";
     try {
       this.playlistOutcome = await api.romPlaylist(inputs);
     } catch (e) {
-      this.playlistError = tError(e);
+      this.toolError = tError(e);
     }
   }
 
   /** Runs a CHD action (make, check, take apart, recompress) on the files the person picked. */
-  async runChd(action: string, inputs: string[], outDir: string | null, codecs: string | null, kind: string | null) {
+  async runChd(action: string, inputs: string[], outDir: string | null, codecs: string | null, kind: string | null, putAway: boolean) {
     if (this.progress || !inputs.length) return;
     this.chdOutcome = null;
-    this.chdError = "";
-    this.progress = { done: 0, total: 0 };
-    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
+    this.toolError = "";
     try {
-      this.chdOutcome = await api.romChd(action, inputs, outDir, codecs || null, kind);
+      this.chdOutcome = await this.#run(() => api.romChd(action, inputs, outDir, codecs || null, kind, putAway));
     } catch (e) {
-      this.chdError = tError(e);
-    } finally {
-      off();
-      this.progress = null;
+      this.toolError = tError(e);
     }
   }
 
-  /** How many archives of the last scan have files with other names than the DAT's. */
-  get insideCount() {
-    return Object.values(this.files).filter((f) => f.inside?.length).length;
-  }
-
-  /** Works out the rewriting of the archives whose inner names are not the DAT's. */
-  async planInside() {
-    if (this.progress) return;
-    const fixes = Object.entries(this.files)
-      .filter(([, f]) => f.inside?.length)
-      .map(([p, f]) => [p, f.inside!] as [string, [string, string][]]);
-    this.plan = null;
-    this.rebuilt = null;
-    this.rebuildError = "";
-    this.progress = { done: 0, total: 0 };
-    try {
-      this.plan = await api.romInsidePlan(fixes, null);
-    } catch (e) {
-      this.rebuildError = tError(e);
-    } finally {
-      this.progress = null;
-    }
-  }
-
-  /** Works out what converting the archives of a folder would do. */
-  async planConvert(dir: string, output: string, originals: string | null) {
-    if (this.progress) return;
-    this.plan = null;
-    this.rebuilt = null;
-    this.rebuildError = "";
-    this.progress = { done: 0, total: 0 };
-    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
-    try {
-      this.plan = await api.romConvertPlan(dir, output, originals);
-    } catch (e) {
-      this.rebuildError = tError(e);
-    } finally {
-      off();
-      this.progress = null;
-    }
-  }
-
-  /** Makes the sets of the plan. */
-  async runRebuild() {
+  /** Does what the plan shown says (a rebuild, a conversion, a rewriting). */
+  async runPlan() {
     if (!this.plan || this.progress) return;
     this.rebuildError = "";
-    this.progress = { done: 0, total: 0 };
-    const off = await listen<{ done: number; total: number }>("rom-progress", (e) => this.onProgress(e.payload));
     try {
-      this.rebuilt = await api.romRebuildRun();
+      this.rebuilt = await this.#run(() => api.romRebuildRun());
       this.plan = null;
       for (const [, why] of this.rebuilt.errors) this.rebuildError = tError(why);
     } catch (e) {
       this.rebuildError = tError(e);
-    } finally {
-      off();
-      this.progress = null;
     }
   }
 
   /** Forgets the files taken out of the list (all, with null). */
   forget(paths: Set<string> | null) {
     this.files = paths ? without(this.files, paths) : {};
-    if (!paths) this.totals = null;
+    if (!paths) {
+      this.totals = null;
+      this.missing = [];
+    }
   }
 
   /** The files renamed: what was found follows them. */
@@ -380,10 +608,11 @@ export class Roms {
 
   /** What was found, to put back with Ctrl+Z. */
   snapshot() {
-    return { files: this.files, totals: this.totals };
+    return { files: this.files, totals: this.totals, missing: this.missing };
   }
   restore(s: ReturnType<Roms["snapshot"]>) {
     this.files = s.files;
     this.totals = s.totals;
+    this.missing = s.missing;
   }
 }

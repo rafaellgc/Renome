@@ -1386,14 +1386,6 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "argRomSystem",
-        [
-            "Só os DATs cujo nome tem este texto",
-            "Only the DATs whose name has this text",
-            "Solo los DAT cuyo nombre tiene este texto",
-        ],
-    ),
-    (
         "argRomIgnore",
         [
             "Ignora arquivos com este nome (* e ? valem); pode repetir",
@@ -1428,9 +1420,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "argRomFresh",
         [
-            "Lê tudo de novo, sem usar o que ficou guardado",
-            "Reads everything again, not using what was kept",
-            "Lee todo de nuevo, sin usar lo guardado",
+            "Lê tudo de novo, sem usar o que ficou guardado, e acusa os arquivos que mudaram sem mudar de tamanho nem de data (dano silencioso)",
+            "Reads everything again, not using what was kept, and tells the files whose content changed with no change of size or date (silent damage)",
+            "Lee todo de nuevo, sin usar lo guardado, y avisa de los archivos que cambiaron sin cambiar de tamaño ni de fecha (daño silencioso)",
         ],
     ),
     (
@@ -1860,17 +1852,17 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "cmdRomPatch",
         [
-            "Aplica patches (IPS, IPS32, UPS, BPS) a ROMs e imagens, gerando cópias novas ao lado (ou em --out-dir); o original nunca é tocado e nada é sobrescrito",
-            "Applies patches (IPS, IPS32, UPS, BPS) to ROMs and images, making new copies beside them (or in --out-dir); the original is never touched and nothing is overwritten",
-            "Aplica parches (IPS, IPS32, UPS, BPS) a ROMs e imágenes, creando copias nuevas al lado (o en --out-dir); el original nunca se toca y nada se sobrescribe",
+            "Aplica a uma ROM um ou mais patches (IPS, IPS32, UPS, BPS, PPF, xdelta), um depois do outro, na ordem dada, gerando uma cópia nova ao lado (ou em --out-dir); o original nunca é tocado e nada é sobrescrito",
+            "Applies one or more patches (IPS, IPS32, UPS, BPS, PPF, xdelta) to one ROM, one after the other, in the order given, making a new copy beside it (or in --out-dir); the original is never touched and nothing is overwritten",
+            "Aplica a una ROM uno o más parches (IPS, IPS32, UPS, BPS, PPF, xdelta), uno tras otro, en el orden dado, creando una copia nueva al lado (o en --out-dir); el original nunca se toca y nada se sobrescribe",
         ],
     ),
     (
         "argRomPatch",
         [
-            "Arquivo de patch, ou pasta com patches; pode repetir. UPS e BPS só valem para as ROMs a que dizem se destinar (pela soma de verificação)",
-            "Patch file, or folder with patches; may repeat. A UPS or BPS patch is only used on the ROMs it says it is for (by checksum)",
-            "Archivo de parche, o carpeta con parches; puede repetirse. Un parche UPS o BPS solo se usa en las ROMs a las que dice ir destinado (por suma de verificación)",
+            "Arquivo de patch; pode repetir, na ordem em que são aplicados. Um UPS ou BPS que diz ser para outro arquivo para tudo ali (pela soma de verificação)",
+            "Patch file; may repeat, in the order they are applied. A UPS or BPS patch that says it is for another file stops it there (by checksum)",
+            "Archivo de parche; puede repetirse, en el orden en que se aplican. Un UPS o BPS que dice ser para otro archivo lo detiene ahí (por suma de verificación)",
         ],
     ),
     (
@@ -1922,11 +1914,19 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "patchNoRom",
+        "patchNotFor",
         [
-            "nenhuma das ROMs é a que este patch espera",
-            "none of the ROMs is the one this patch expects",
-            "ninguna de las ROMs es la que este parche espera",
+            "este patch é para outro arquivo (a soma não bate com o que os patches anteriores fizeram): nada foi gravado",
+            "this patch is for another file (the checksum does not match what the patches before it made): nothing was written",
+            "este parche es para otro archivo (la suma no coincide con lo que hicieron los parches anteriores): no se grabó nada",
+        ],
+    ),
+    (
+        "patchOneRom",
+        [
+            "escolha um arquivo de ROM só: os patches são aplicados a ele, um depois do outro",
+            "pick one ROM file: the patches are applied to it, one after the other",
+            "elija un solo archivo de ROM: los parches se le aplican, uno tras otro",
         ],
     ),
     (
@@ -2029,9 +2029,17 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "argRomChdOut",
         [
-            "Pasta onde ficam os arquivos novos (ao criar, o padrão é ao lado da entrada)",
-            "Folder for the new files (when creating, the default is beside the input)",
-            "Carpeta de los archivos nuevos (al crear, por defecto junto a la entrada)",
+            "Pasta onde ficam os arquivos novos (ao criar e ao desfazer um CHD, o padrão é ao lado da entrada)",
+            "Folder for the new files (when making or taking apart a CHD, the default is beside the input)",
+            "Carpeta de los archivos nuevos (al crear o deshacer un CHD, por defecto junto a la entrada)",
+        ],
+    ),
+    (
+        "argRomChdPutAway",
+        [
+            "Depois de conferido, leva os arquivos de origem para a pasta _replaced ao lado (o desfazer devolve)",
+            "Once checked, moves the source files to the _replaced folder beside them (undo brings them back)",
+            "Una vez comprobado, lleva los archivos de origen a la carpeta _replaced al lado (deshacer los devuelve)",
         ],
     ),
     (
@@ -2141,19 +2149,11 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "argRomFrontend",
-        [
-            "Modelo de pastas por sistema para {folder} nos modelos de nome: batocera, esde, minui, ou o caminho de um arquivo JSON seu",
-            "Model of folders by system for {folder} in the name patterns: batocera, esde, minui, or the path of a JSON file of yours",
-            "Modelo de carpetas por sistema para {folder} en los modelos de nombre: batocera, esde, minui, o la ruta de un archivo JSON suyo",
-        ],
-    ),
-    (
         "argRomFolders",
         [
-            "Em vez de --by-dat: as pastas que este modelo diz, níveis separados por /, como {folder}/{letter} ({folder} vem de --frontend; também {system} {game} {title} {letter} {region} {languages})",
-            "Instead of --by-dat: the folders this pattern says, levels apart by /, like {folder}/{letter} ({folder} comes from --frontend; also {system} {game} {title} {letter} {region} {languages})",
-            "En vez de --by-dat: las carpetas que dice este modelo, niveles separados por /, como {folder}/{letter} ({folder} viene de --frontend; también {system} {game} {title} {letter} {region} {languages})",
+            "Em vez de --by-dat: as pastas que este modelo diz, níveis separados por /, como {letter} ou {region}/{letter} (campos: {system} {game} {title} {letter} {region} {languages})",
+            "Instead of --by-dat: the folders this pattern says, levels apart by /, like {letter} or {region}/{letter} (fields: {system} {game} {title} {letter} {region} {languages})",
+            "En vez de --by-dat: las carpetas que dice este modelo, niveles separados por /, como {letter} o {region}/{letter} (campos: {system} {game} {title} {letter} {region} {languages})",
         ],
     ),
     (
@@ -2497,30 +2497,6 @@ const CLI: &[(&str, [&str; 3])] = &[
             "{n} item(ns) enviados para a Lixeira ({mb} MB); {kept} mantidos (mais novos)",
             "{n} item(s) sent to the Trash ({mb} MB); {kept} kept (younger)",
             "{n} elemento(s) enviados a la Papelera ({mb} MB); {kept} mantenidos (más nuevos)",
-        ],
-    ),
-    (
-        "cmdRomVerify",
-        [
-            "Confere a coleção contra o que foi guardado: acha arquivos que mudaram sem mudar de tamanho nem de data (corrupção silenciosa); na primeira vez só guarda",
-            "Checks the collection against what was kept: finds files whose content changed with no change of size or date (silent corruption); the first time it only records",
-            "Comprueba la colección con lo guardado: encuentra archivos cuyo contenido cambió sin cambiar de tamaño ni de fecha (corrupción silenciosa); la primera vez solo guarda",
-        ],
-    ),
-    (
-        "romVerifySummary",
-        [
-            "{compared} conferido(s), {recorded} guardado(s) agora, {changed} alterado(s), {unreadable} ilegível(is)",
-            "{compared} compared, {recorded} recorded now, {changed} changed, {unreadable} unreadable",
-            "{compared} comprobado(s), {recorded} guardado(s) ahora, {changed} alterado(s), {unreadable} ilegible(s)",
-        ],
-    ),
-    (
-        "romVerifyChanged",
-        [
-            "ALTERADO sem mudar de tamanho nem de data",
-            "CHANGED with no change of size or date",
-            "ALTERADO sin cambiar de tamaño ni de fecha",
         ],
     ),
 ];

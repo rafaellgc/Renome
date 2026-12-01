@@ -26,6 +26,12 @@ fn chd_out(required: bool) -> Arg {
         .value_parser(clap::value_parser!(std::path::PathBuf))
         .value_hint(clap::ValueHint::DirPath)
 }
+fn chd_put_away() -> Arg {
+    Arg::new("put-away")
+        .long("put-away")
+        .help(t("argRomChdPutAway", &[]))
+        .action(ArgAction::SetTrue)
+}
 fn chd_codecs() -> Arg {
     Arg::new("codecs")
         .long("codecs")
@@ -452,12 +458,6 @@ fn rom_input(c: Command) -> Command {
                 .value_hint(clap::ValueHint::AnyPath),
         )
         .arg(
-            Arg::new("system")
-                .long("system")
-                .help(t("argRomSystem", &[]))
-                .value_name("TEXT"),
-        )
-        .arg(
             Arg::new("ignore")
                 .long("ignore")
                 .help(t("argRomIgnore", &[]))
@@ -491,12 +491,6 @@ fn rom_input(c: Command) -> Command {
                 .action(ArgAction::Append)
                 .allow_hyphen_values(true)
                 .value_name("TERM"),
-        )
-        .arg(
-            Arg::new("frontend")
-                .long("frontend")
-                .help(t("argRomFrontend", &[]))
-                .value_name("MODEL"),
         )
         .arg(
             Arg::new("gentle")
@@ -697,6 +691,7 @@ fn rom() -> Command {
                 .subcommand(
                     chd_args(Command::new("create").about(t("cmdRomChdCreate", &[])))
                         .arg(chd_out(false))
+                        .arg(chd_put_away())
                         .arg(chd_codecs())
                         .arg(
                             Arg::new("kind")
@@ -713,7 +708,8 @@ fn rom() -> Command {
                 ))
                 .subcommand(
                     chd_args(Command::new("extract").about(t("cmdRomChdExtract", &[])))
-                        .arg(chd_out(true)),
+                        .arg(chd_out(false))
+                        .arg(chd_put_away()),
                 )
                 .subcommand(
                     chd_args(Command::new("recompress").about(t("cmdRomChdRecompress", &[])))
@@ -801,11 +797,6 @@ fn rom() -> Command {
                         .help(t("argRomQuarantineDry", &[]))
                         .action(ArgAction::SetTrue),
                 ),
-        )
-        .subcommand(
-            Command::new("verify")
-                .about(t("cmdRomVerify", &[]))
-                .arg(paths()),
         )
         .subcommand(
             rom_options(Command::new("fixdat").about(t("cmdRomFixdat", &[]))).arg(

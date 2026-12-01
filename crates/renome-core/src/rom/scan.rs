@@ -36,8 +36,6 @@ pub struct Dest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Options {
-    /// Only the DATs whose name has this text (capitals do not matter).
-    pub system: String,
     /// Names (with `*` and `?`) of files that do not belong.
     pub ignore: Vec<String>,
     /// Only files with these extensions (empty: all).
@@ -56,15 +54,12 @@ pub struct Options {
     pub loose_name: String,
     /// The name of an archive that holds a whole game.
     pub archive_name: String,
-    /// The model of folders `{folder}` gives (see [`super::frontend`]).
-    pub frontend: String,
     pub dest: Option<Dest>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Options {
-            system: String::new(),
             ignore: Vec::new(),
             extensions: Vec::new(),
             threads: 0,
@@ -74,13 +69,12 @@ impl Default for Options {
             show_nodump: true,
             loose_name: "{file}".into(),
             archive_name: "{game}".into(),
-            frontend: String::new(),
             dest: None,
         }
     }
 }
 
-const FIELDS: [&str; 14] = [
+const FIELDS: [&str; 13] = [
     "file",
     "item",
     "ext",
@@ -94,7 +88,6 @@ const FIELDS: [&str; 14] = [
     "letter",
     "region",
     "languages",
-    "folder",
 ];
 
 /// `romTemplateField` when a name pattern has a `{field}` that does not
@@ -212,6 +205,9 @@ pub struct EntryReport {
     /// does not know (the leftovers).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras: Vec<Place>,
+    /// With one game per family: what became of it in the choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<super::select::Pick>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -287,6 +283,16 @@ pub struct Totals {
     pub idle_dats: usize,
     #[serde(default)]
     pub idle_games: usize,
+    /// One game per family was chosen: the counts of games above are of
+    /// the chosen ones.
+    #[serde(default)]
+    pub one_game: bool,
+    /// Kept versions with a better one in the DAT.
+    #[serde(default)]
+    pub upgrades: usize,
+    /// Versions owned outside the choice.
+    #[serde(default)]
+    pub outside: usize,
 }
 
 /// What became of a file (loose, or an archive) in the scan: the rule
@@ -358,6 +364,9 @@ pub struct FileResult {
     /// names are not the DAT's, as (name now, name in the DAT).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inside: Vec<(String, String)>,
+    /// With one game per family: what became of its game in the choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<super::select::Pick>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -377,6 +386,10 @@ pub struct Report {
     /// Left out by the ignore list or the extensions.
     pub ignored: Vec<PathBuf>,
     pub unreadable: Vec<PathBuf>,
+    /// Read again from scratch: files whose content changed with no change
+    /// of size or date since they were last read (silent damage).
+    #[serde(default)]
+    pub changed: Vec<Place>,
     /// The lists above by folder (see [`Report::grouped`]); what the
     /// window's report and the exports show.
     #[serde(default)]
@@ -648,15 +661,7 @@ struct Found {
 /// Characters a file name cannot have on some system, and the dots and
 /// spaces that cannot end one.
 /// The words a folder pattern may have.
-const FOLDER_FIELDS: [&str; 7] = [
-    "folder",
-    "system",
-    "game",
-    "title",
-    "letter",
-    "region",
-    "languages",
-];
+const FOLDER_FIELDS: [&str; 6] = ["system", "game", "title", "letter", "region", "languages"];
 
 /// `romTemplateField` when a folder pattern has a `{field}` it cannot.
 pub fn check_folders(t: &str) -> Result<(), String> {
@@ -673,10 +678,10 @@ pub fn check_folders(t: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The folders of a game's file by a pattern (`{folder}/{letter}`): the
+/// The folders of a game's file by a pattern (`{region}/{letter}`): the
 /// levels are apart by `/` in the pattern, each filled in and made fit for a
 /// folder name; a level that comes out empty is left out.
-pub fn folder_levels(pattern: &str, frontend: &str, dat: &str, game: &str) -> Vec<String> {
+pub fn folder_levels(pattern: &str, dat: &str, game: &str) -> Vec<String> {
     pattern
         .split(['/', '\\'])
         .map(|level| {
@@ -686,10 +691,6 @@ pub fn folder_levels(pattern: &str, frontend: &str, dat: &str, game: &str) -> Ve
                 out.push_str(&rest[..i]);
                 let Some(j) = rest[i..].find('}') else { break };
                 match &rest[i + 1..i + j] {
-                    "folder" => out.push_str(
-                        &super::frontend::folder_of(frontend, dat)
-                            .unwrap_or_else(|| dat.to_string()),
-                    ),
                     "system" => out.push_str(dat),
                     "game" => out.push_str(game),
                     "title" => out.push_str(super::filter::title(game)),
@@ -722,7 +723,7 @@ pub(super) fn clean(name: &str) -> String {
 }
 
 /// A name pattern filled in from a game and one of its files.
-fn render(pattern: &str, frontend: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
+fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
     // A disk image's name in a DAT has no extension; the file's is `.chd`.
     let file = item
         .map(|i| {
@@ -757,9 +758,6 @@ fn render(pattern: &str, frontend: &str, dat: &Dat, e: &Entry, item: Option<&Ite
             "title" => Borrowed(super::filter::title(&e.name)),
             "letter" => Owned(super::filter::letter(&e.name)),
             "region" => Owned(super::filter::region(&e.name)),
-            "folder" => Owned(
-                super::frontend::folder_of(frontend, &dat.name).unwrap_or_else(|| dat.name.clone()),
-            ),
             "languages" => Owned(
                 super::filter::languages(&e.name)
                     .collect::<Vec<_>>()
@@ -820,11 +818,7 @@ pub fn scan(
 ) -> Result<Option<Report>, String> {
     check_template(&opts.loose_name)?;
     check_template(&opts.archive_name)?;
-    let system = opts.system.trim().to_lowercase();
-    let chosen: Vec<&Dat> = dats
-        .iter()
-        .filter(|d| system.is_empty() || d.name.to_lowercase().contains(&system))
-        .collect();
+    let chosen: Vec<&Dat> = dats.iter().collect();
     let index = Index::new(&chosen);
     let mut report = Report::default();
 
@@ -867,6 +861,7 @@ pub fn scan(
     };
     let wanted = |s: u64| index.wanted(s);
     let rules = super::headers::Rules::parse(&opts.header_rules)?;
+    let changed = std::sync::Mutex::new(Vec::new());
     let how = Reading {
         wanted: &wanted,
         strong: index.needs_strong,
@@ -874,6 +869,7 @@ pub fn scan(
         fresh: opts.fresh,
         rules: &rules,
         gentle: opts.gentle,
+        changed: opts.fresh.then_some(&changed),
     };
     let Some(mut containers) = hash::examine_all(&paths, &how, store, progress, cancelled) else {
         return Ok(None);
@@ -914,6 +910,13 @@ pub fn scan(
             report.unreadable.push(c.path.clone());
         }
     }
+    report.changed = std::mem::take(&mut *changed.lock().unwrap_or_else(|e| e.into_inner()))
+        .into_iter()
+        .map(|(path, inner)| Place { path, inner })
+        .collect();
+    report
+        .changed
+        .sort_by(|a, b| a.path.cmp(&b.path).then(a.inner.cmp(&b.inner)));
 
     // What each game has.
     let mut have: HashMap<Ref, Vec<usize>> = HashMap::new();
@@ -1045,6 +1048,7 @@ pub fn scan(
                 files,
                 items,
                 extras: Vec::new(),
+                pick: None,
             });
         }
         report.dats.push(dr);
@@ -1300,7 +1304,6 @@ fn plan(
                 game_missing(r.dat, r.entry),
                 render(
                     &opts.archive_name,
-                    &opts.frontend,
                     index.dats[r.dat as usize],
                     index.entry(r),
                     None,
@@ -1332,6 +1335,7 @@ fn plan(
             missing,
             extra: 0,
             inside,
+            pick: None,
         };
         // Two copies of one file: only the first is named.
         if !archive
@@ -1361,7 +1365,7 @@ fn plan(
             Some(d) => {
                 let mut dir = d.dir.clone();
                 if !d.folders.trim().is_empty() {
-                    for level in folder_levels(&d.folders, &opts.frontend, &dat, &game) {
+                    for level in folder_levels(&d.folders, &dat, &game) {
                         dir.push(level);
                     }
                 } else if d.by_dat {
@@ -1566,13 +1570,7 @@ fn loose_name(index: &Index, f: &Found, opts: &Options, report: &mut Report) -> 
         .map(|r| {
             let dat = index.dats[r.dat as usize];
             let entry = index.entry(*r);
-            let name = render(
-                &opts.loose_name,
-                &opts.frontend,
-                dat,
-                entry,
-                Some(index.item(*r)),
-            );
+            let name = render(&opts.loose_name, dat, entry, Some(index.item(*r)));
             (
                 swapped_extension(name, f.swap, &current),
                 dat,
@@ -1648,7 +1646,7 @@ fn archive_name(index: &Index, parts: &[&Found], opts: &Options) -> Option<Named
             let dat = index.dats[*d as usize];
             let entry = &dat.entries[*e as usize];
             (
-                render(&opts.archive_name, &opts.frontend, dat, entry, None),
+                render(&opts.archive_name, dat, entry, None),
                 dat,
                 entry.name.as_str(),
             )
@@ -1864,13 +1862,6 @@ mod tests {
         let r = run(&dat_xml(), d.path(), &opts);
         assert_eq!(r.ignored.len(), 1);
         assert_eq!(r.totals.files, 1, "hidden folders are not entered");
-        let opts = Options {
-            system: "no such system".into(),
-            ..Options::default()
-        };
-        let r = run(&dat_xml(), d.path(), &opts);
-        assert!(r.dats.is_empty());
-        assert_eq!(r.unknown.len(), 2, "nothing to match: both unknown");
     }
 
     #[test]
@@ -1902,44 +1893,26 @@ mod tests {
         let dat = super::super::dat::parse(&dat_xml()).unwrap();
         let e = &dat.entries[0];
         assert_eq!(
-            render("{system}/{game}.{ext}", "", &dat, e, Some(&e.items[0])),
+            render("{system}/{game}.{ext}", &dat, e, Some(&e.items[0])),
             "Made Up System_Alpha Tale.bin"
         );
     }
 
     #[test]
-    fn the_folder_field_is_the_front_ends_folder_of_the_dats_system() {
-        let xml = "<datafile><header><name>Nintendo - Game Boy Advance (Parent-Clone) (20260101-000000)</name></header>\
-            <game name=\"Alpha Tale (USA)\"><rom name=\"a.gba\" size=\"3\" crc=\"00000001\"/></game></datafile>";
-        let dat = super::super::dat::parse(xml).unwrap();
-        let e = &dat.entries[0];
-        let r = |p: &str, f: &str| render(p, f, &dat, e, Some(&e.items[0]));
-        // In a name the slash is made a fit character; folders are apart.
-        assert_eq!(r("{folder}-{letter}-{file}", "batocera"), "gba-A-a.gba");
-        assert_eq!(r("{folder}", "minui"), "Game Boy Advance (GBA)");
-        let dat_name = &dat.name;
+    fn folder_patterns_are_filled_and_checked() {
+        let dat_name = "Made Up System";
         assert_eq!(
-            folder_levels(
-                "{folder}/{letter}",
-                "batocera",
-                dat_name,
-                "Alpha Tale (USA)"
-            ),
-            ["gba", "A"]
+            folder_levels("{letter}", dat_name, "Alpha Tale (USA)"),
+            ["A"]
         );
         assert_eq!(
-            folder_levels("{folder}/{region}/", "minui", dat_name, "1942 (Japan)"),
-            ["Game Boy Advance (GBA)", "Japan"]
-        );
-        assert_eq!(
-            folder_levels("{region}//{title}", "", dat_name, "Pac (USA)"),
+            folder_levels("{region}//{title}", dat_name, "Pac (USA)"),
             ["USA", "Pac"]
         );
-        assert!(check_folders("{folder}/{letter}").is_ok());
+        assert!(check_folders("{system}/{letter}").is_ok());
         assert!(check_folders("{file}").is_err());
-        // No model, or a system it does not know: the DAT's own name.
-        assert!(r("{folder}", "").starts_with("Nintendo - Game Boy Advance"));
-        assert!(check_template("{folder}-{file}").is_ok());
+        assert!(check_folders("{folder}").is_err());
+        assert!(check_template("{folder}-{file}").is_err());
     }
 
     #[test]

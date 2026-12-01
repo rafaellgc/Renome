@@ -29,15 +29,18 @@
   import PictureCompare from "$lib/PictureCompare.svelte";
   import ComicReview from "$lib/ComicReview.svelte";
   import EpisodeReview from "$lib/EpisodeReview.svelte";
-  import type { Ghost } from "$lib/missing";
+  import { gameGhosts, type Ghost } from "$lib/missing";
   import MovieReview from "$lib/MovieReview.svelte";
   import Options from "$lib/Options.svelte";
   import RomReport from "$lib/RomReport.svelte";
   import RomRebuild from "$lib/RomRebuild.svelte";
-  import RomConvert from "$lib/RomConvert.svelte";
   import RomChd from "$lib/RomChd.svelte";
   import RomPlaylist from "$lib/RomPlaylist.svelte";
   import RomPatch from "$lib/RomPatch.svelte";
+  import RomLibrary from "$lib/RomLibrary.svelte";
+  import RomSelect from "$lib/RomSelect.svelte";
+  import RomMakeDat from "$lib/RomMakeDat.svelte";
+  import RomDiff from "$lib/RomDiff.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -183,7 +186,7 @@
     const counted = (label: string, p: { done: number; total: number }, stop: boolean) => ({ label, done: p.done, total: p.total, stop });
     if (afterProgress) {
       const p = afterProgress;
-      const label = ({ covers: "coversWriting", tags: "tagsWriting", audioTags: "tagsWriting", inside: "insideWriting", packing: "romPacking", subTools: "subToolsWorking", subtitles: "subsWriting" } as Record<string, string>)[p.stage] ?? "sidecarsWriting";
+      const label = ({ covers: "coversWriting", tags: "tagsWriting", audioTags: "tagsWriting", inside: "insideWriting", packing: "romPacking", romInside: "romInsideWriting", romConvert: "romConvertWriting", subTools: "subToolsWorking", subtitles: "subsWriting" } as Record<string, string>)[p.stage] ?? "sidecarsWriting";
       return { label: t(label as "insideWriting", { done: p.done, total: p.total }), done: p.done + Math.min(p.part ?? 0, 0.99), total: p.total, stop: p.stage === "subTools" || p.stage === "subtitles" };
     }
     if (subs.progress)
@@ -272,11 +275,14 @@
       if (p === preview) ghosts = g;
     }, () => {});
   });
+  /** The games of the DAT in use no file is of (the Game rule's last scan). */
+  const romGhosts = $derived(roms.rule ? gameGhosts(preview.items, roms.missing) : []);
+  const allGhosts = $derived(romGhosts.length ? [...ghosts, ...romGhosts] : ghosts);
   /** How many are missing, in the words for their kind. */
-  const MISSING = { episode: "missingEpisodes", issue: "missingIssues", track: "missingTracks", movie: "missingMovies", book: "missingBooks" } as const;
+  const MISSING = { episode: "missingEpisodes", issue: "missingIssues", track: "missingTracks", movie: "missingMovies", book: "missingBooks", game: "missingGames" } as const;
   const missingCount = $derived.by(() => {
-    const kinds = [...new Set(ghosts.map((g) => g.kind))];
-    return t(kinds.length === 1 ? MISSING[kinds[0]] : "missingItems", { n: ghosts.length });
+    const kinds = [...new Set(allGhosts.map((g) => g.kind))];
+    return t(kinds.length === 1 ? MISSING[kinds[0]] : "missingItems", { n: allGhosts.length });
   });
   /** The ✓ ? ✕ marks next to the new names. */
   const matches = $derived.by(() => {
@@ -1041,7 +1047,7 @@
       addMenu = ruleMenu = sendMenu = false;
       history = null;
       showOptions = false;
-      roms.reportOpen = false;
+      roms.close();
       help = null;
       movies.review = null;
       tv.review = null;
@@ -1062,7 +1068,7 @@
       help ??= "manual";
       return;
     }
-    if (history || showOptions || roms.reportOpen || help || movies.review || tv.review || music.review || books.review || comics.review || comics.pick || tv.pick || compare || subs.review || comics.edit || photos.edit || books.edit || music.edit || busy || working) return;
+    if (history || showOptions || roms.tool || help || movies.review || tv.review || music.review || books.review || comics.review || comics.pick || tv.pick || compare || subs.review || comics.edit || photos.edit || books.edit || music.edit || busy || working) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     // These work even while typing in a rule.
@@ -1313,30 +1319,12 @@
                   progress: roms.progress ? t("romScanning", { p: roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0 }) : null,
                   ...roms.counts,
                   scanned: !!roms.totals,
-                  files: roms.datFiles,
                   onscan: () => roms.scan(),
-                  onreport: () => roms.openReport(),
-                  onmakedat: (o) => roms.makeDat(o),
-                  onfixdat: () => roms.fixdat(),
-                  ondiff: () => roms.diff(),
-                  onverify: () => roms.verify(),
-                  onrebuild: () => (roms.rebuildOpen = true),
-                  onconvert: () => {
-                    roms.insideMode = false;
-                    roms.convertOpen = true;
-                  },
-                  onchd: () => (roms.chdOpen = true),
-                  onplaylist: () => (roms.playlistOpen = true),
-                  onpatch: () => (roms.patchOpen = true),
-                  oninside: () => {
-                    roms.insideMode = true;
-                    roms.convertOpen = true;
-                    void roms.planInside();
-                  },
-                  insideCount: roms.insideCount,
-                  toolMessage: roms.toolMessage,
-                  toolFailed: roms.toolFailed,
-                  diffText: roms.diffText,
+                  active: !!roms.active,
+                  families: !!roms.active?.parentClone,
+                  sets: !!roms.active?.multi,
+                  dat: roms.datState,
+                  ontool: (tool) => roms.openTool(tool),
                 }
               : undefined}
             subs={step.rule.type === "movie" || step.rule.type === "series"
@@ -1464,7 +1452,7 @@
           {similar}
           oncompare={openCompare}
           {matches}
-          ghosts={settings.showMissing ? ghosts : []}
+          ghosts={settings.showMissing ? allGhosts : []}
           tags={preview.tags}
           onsendunidentified={toggleUnidentified}
           available={availableColumns}
@@ -1505,10 +1493,15 @@
       {/each}
     {/if}
     {#if selected.size}<span>{t("selected", { n: selected.size })}</span>{/if}
-    {#if ghosts.length}
+    {#if allGhosts.length}
       <span class="missing">
         <input type="checkbox" bind:checked={settings.showMissing} title={t("showMissingHint")} aria-label={t("showMissingHint")} />
-        <button class="link faint" title={t("exportMissingHint")} onclick={exportMissing}>{missingCount}</button>
+        {#if ghosts.length}
+          <button class="link faint" title={t("exportMissingHint")} onclick={exportMissing}>{missingCount}</button>
+        {:else}
+          <!-- Only games: the report lists and exports them. -->
+          <button class="link faint" title={t("missingGamesHint")} onclick={() => roms.openTool("report")}>{missingCount}</button>
+        {/if}
       </span>
     {/if}
     {#if photosProgress !== null}<span>{t("photosReading", { p: Math.floor(photosProgress * 100) })}</span>{/if}
@@ -1733,24 +1726,24 @@
   <Help bind:tab={help} onclose={() => (help = null)} />
 {/if}
 
-{#if roms.reportOpen}
-  <RomReport {roms} onclose={() => (roms.reportOpen = false)} />
-{/if}
-
-{#if roms.patchOpen}
-  <RomPatch {roms} onclose={() => (roms.patchOpen = false)} />
-{/if}
-{#if roms.playlistOpen}
-  <RomPlaylist {roms} onclose={() => (roms.playlistOpen = false)} />
-{/if}
-{#if roms.chdOpen}
-  <RomChd {roms} onclose={() => (roms.chdOpen = false)} />
-{/if}
-{#if roms.convertOpen}
-  <RomConvert {roms} onclose={() => (roms.convertOpen = false)} />
-{/if}
-{#if roms.rebuildOpen}
-  <RomRebuild {roms} onclose={() => (roms.rebuildOpen = false)} />
+{#if roms.tool === "select"}
+  <RomSelect {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "library"}
+  <RomLibrary {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "report"}
+  <RomReport {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "rebuild"}
+  <RomRebuild {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "chd"}
+  <RomChd {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "playlist"}
+  <RomPlaylist {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "patch"}
+  <RomPatch {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "makeDat"}
+  <RomMakeDat {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "diff"}
+  <RomDiff {roms} onclose={() => roms.close()} />
 {/if}
 
 {#if showOptions}

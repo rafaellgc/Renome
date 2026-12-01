@@ -4,7 +4,7 @@
   import { LOCALES, t, type Key } from "./i18n";
   import { TABLE, choicesOf, comicPreset, comicPresetOf, limitsOf, menuOf, type ComicPreset } from "./rules";
   import { settings } from "./settings.svelte";
-  import type { RomDatFile, RuleType, Step } from "./types";
+  import type { RuleType, Step } from "./types";
   /** Rules that pick their own kind of file: no filter of their own (the
    *  Rust catalog's group). */
   const byKind = (type: RuleType) => TABLE.media.includes(type);
@@ -14,9 +14,9 @@
     const [w, h] = SCREENS[m.device]?.size ?? [0, 0];
     return `${modelName(m)} · ${w} × ${h}${isColourInk(m.device) ? ` · ${t("comicColour")}` : ""}`;
   };
-  import { open as pickPath } from "@tauri-apps/plugin-dialog";
   import { api } from "./api";
   import { baseName } from "./page/common";
+  import type { RomDatState, RomTool } from "./page/roms.svelte";
   import { OTHER_DEVICES, POPULAR, READERS, SCREENS, isColourInk, type Reader } from "./readers";
 
   /** What a comic rule converts to: one choice (the rule keeps `convert`
@@ -85,7 +85,7 @@
        *  the list (the button's text and hint, already translated). */
       edit?: { n: number; typed: number; label: string; hint: string; onclick: () => void };
     };
-    /** The ROM rule: the DATs as read, the scan's state and actions. */
+    /** The ROM rule: the DAT in use, the scan's state and actions. */
     rom?: {
       progress: string | null;
       /** How many rows were identified, not identified, or not looked at yet. */
@@ -94,25 +94,17 @@
       pending: number;
       /** Whether a scan has been made (its report can be opened). */
       scanned: boolean;
-      /** The DATs of the list, one entry each (a folder's files too). */
-      files: RomDatFile[];
+      /** A DAT is in use (the card works only then). */
+      active: boolean;
+      /** The DAT in use says which games are versions of one another. */
+      families: boolean;
+      /** The DAT's games have several files, or share them: sets can be rebuilt. */
+      sets: boolean;
+      /** What the card says of the DAT in use, or of the library's choice. */
+      dat: RomDatState;
       onscan: () => void;
-      onreport: () => void;
-      /** The DAT tools: a DAT from a folder, one of what is missing, two compared. */
-      onmakedat: (o: { mode: string; lowercase: boolean; clonesFromFolders: boolean }) => void;
-      onfixdat: () => void;
-      ondiff: () => void;
-      onverify: () => void;
-      onrebuild: () => void;
-      onconvert: () => void;
-      oninside: () => void;
-      onchd: () => void;
-      onplaylist: () => void;
-      onpatch: () => void;
-      insideCount: number;
-      toolMessage: string;
-      toolFailed: boolean;
-      diffText: string;
+      /** Opens one of the ROM windows (the library, the report, the tools). */
+      ontool: (tool: RomTool) => void;
     };
     /** Movie and series rules: the subtitles' search state and actions. */
     subs?: {
@@ -266,55 +258,24 @@
     if (hint instanceof HTMLElement && !hint.classList.contains("open")) hint.classList.toggle("more", hint.scrollHeight > hint.clientHeight + 1);
   }
 
-  /** The DATs the ROM rule names, one per line. */
-  const datPaths = $derived(r.type === "rom" ? r.dats.split("\n").map((l) => l.trim()).filter(Boolean) : []);
-  /** The DATs of the list as read, narrowed by what is typed in the search. */
-  let datFilter = $state("");
-  let datNotice = $state("");
-  let makeMode = $state("auto");
-  let makeLower = $state(false);
-  let makeClones = $state(false);
-  const datFiles = $derived(rom?.files ?? []);
-  const datShown = $derived.by(() => {
-    const q = datFilter.trim().toLowerCase();
-    return q ? datFiles.filter((f) => `${f.name} ${baseName(f.path)}`.toLowerCase().includes(q)) : datFiles;
-  });
-  /** Adds DAT files, or the DATs found in folders, to the ROM rule; a folder's
-   *  files go in one by one, so each can be taken off. */
-  async function addDats(folder: boolean) {
-    if (r.type !== "rom") return;
-    const picked = await pickPath({
-      directory: folder,
-      multiple: true,
-      ...(folder ? {} : { filters: [{ name: "DAT", extensions: ["dat", "xml"] }] }),
-      title: t(folder ? "romAddDatFolder" : "romAddDat"),
-    });
-    if (!picked) return;
-    const more = Array.isArray(picked) ? picked : [picked];
-    datNotice = "";
-    let add = more;
-    if (folder) {
-      const found = await api.romDatFiles(more);
-      const good = found.filter((f) => !f.error);
-      add = good.map((f) => f.path);
-      datNotice = t("romDatsFound", { n: good.length }) + (found.length > good.length ? ` ${t("romDatsSkipped", { n: found.length - good.length })}` : "");
-    }
-    r.dats = [...new Set([...datPaths, ...add])].join("\n");
-  }
-  /** Takes a DAT off the list: its own line goes; one found through a folder
-   *  line turns that line into the folder's other files. */
-  function removeDat(f: RomDatFile) {
-    if (r.type !== "rom") return;
-    const lines = [...datPaths];
-    if (f.inFolder && lines[f.line] !== f.path) {
-      const others = datFiles.filter((x) => x.line === f.line && x.path !== f.path && !x.error).map((x) => x.path);
-      lines.splice(f.line, 1, ...others);
-    } else {
-      const at = lines.indexOf(f.path);
-      if (at >= 0) lines.splice(at, 1);
-    }
-    r.dats = lines.join("\n");
-  }
+  /** The regions of the choice, the first few, as the card says them. */
+  const regionsBrief = (text: string) => {
+    const l = text.split("\n").map((x) => x.trim()).filter(Boolean).map((x) => x.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bUsa\b/, "USA"));
+    return l.length > 4 ? `${l.slice(0, 4).join(" > ")} > …` : l.join(" > ");
+  };
+  /** What each state of the DAT in use shows: its icon (with the text, never alone) and words. */
+  const DAT_ICON: Record<RomDatState["state"], string> = { inUse: "✓", weak: "!", working: "…", choose: "?", mixed: "≠", none: "∅", empty: "+", noFiles: "·", unknown: "?" };
+  const DAT_TEXT: Record<RomDatState["state"], Key> = {
+    inUse: "romDatUnknown",
+    weak: "romDatUnknown",
+    working: "romDatUnknown",
+    choose: "romDatChoose",
+    mixed: "romDatMixed",
+    none: "romDatNone",
+    empty: "romDatEmpty",
+    noFiles: "romDatNoFiles",
+    unknown: "romDatUnknown",
+  };
 
   /** A rearrange rule's parts of the sample name (the preview's). */
   const parts = $derived(hint?.parts ?? []);
@@ -612,88 +573,104 @@
         <label class="check"><input type="checkbox" bind:checked={r.setModified} /> <span>{label("setModified")}<small>{optHint("setModified")}</small></span></label>
         <p class="hint">{t("photoCopiesHint")}</p>
       {:else if r.type === "rom"}
+        {@const busy = !!rom?.progress}
         <p class="hint top">{t("romRuleHint")}</p>
-        <h4 class="sect">{t("romDats")}</h4>
-        <p class="hint">{optHint("dats")}</p>
-        {#if datPaths.length}
-          <div class="dat-head">
-            <span>{t("romDatsCount", { n: datFiles.length })}</span>
-            {#if datFiles.length > 5}<input type="search" class="dat-filter" bind:value={datFilter} placeholder={t("romDatFilter")} aria-label={t("romDatFilter")} spellcheck="false" />{/if}
-            <button class="link" onclick={() => { r.dats = ""; datFilter = ""; datNotice = ""; }}>{t("romRemoveAll")}</button>
+        {#if rom}
+          {@const d = rom.dat}
+          <h4 class="sect">{t("romSectDat")}</h4>
+          <div class="dat-state {d.state}" role="status">
+            <span class="dat-icon" aria-hidden="true">{DAT_ICON[d.state]}</span>
+            <span class="dat-text">
+              {#if d.state === "inUse" || d.state === "weak"}
+                <strong title={d.path}>{d.name}</strong>
+                {#if d.count !== null}<small>{t("romDatKnows", { n: d.count, total: d.files })}</small>{/if}
+                {#if d.state === "weak"}<small class="warn-text">{t("romDatWeak")}</small>{/if}
+              {:else if d.state === "working"}
+                {t("romDatRecognizing", { p: d.progress ?? 0 })}
+              {:else}
+                {t(DAT_TEXT[d.state], { n: d.candidates })}
+              {/if}
+            </span>
+            {#if d.state === "working"}
+              <button onclick={() => api.stopSearch()}>{t("stop")}</button>
+            {:else}
+              <button class:primary-soft={!rom.active} onclick={() => rom.ontool("library")}>{t(rom.active ? "romDatChange" : "romDatPick")}</button>
+            {/if}
           </div>
-          <ul class="rom-paths dats">
-            {#each datShown as f (f.path)}
-              <li class:bad={!!f.error}>
-                <span class="path" title={f.path}>{f.name || baseName(f.path)}{#if f.error}<small class="err"> · {t(f.error as Key)}</small>{:else if f.games}<small class="muted"> · {t("romDatGames", { n: f.games })}</small>{/if}</span>
-                <button class="icon" title={t("romRemoveItem")} aria-label={t("romRemoveItem")} onclick={() => removeDat(f)}><Icon name="x" size={14} /></button>
-              </li>
-            {/each}
-          </ul>
-          {#if datFilter && !datShown.length}<p class="hint">{t("romDatNoMatch")}</p>{/if}
-        {:else}
-          <p class="hint">{t("romNoDats")}</p>
+          {#if !rom.active}<p class="hint">{t("romDatNeeded")}</p>{/if}
         {/if}
-        {#if datNotice}<p class="hint">{datNotice}</p>{/if}
-        <div class="movie-actions">
-          <button onclick={() => addDats(false)}>{t("romAddDat")}</button>
-          <button onclick={() => addDats(true)}>{t("romAddDatFolder")}</button>
-        </div>
+        <fieldset class="gate" disabled={!rom?.active}>
         <h4 class="sect">{t("sectName")}</h4>
         <label>{label("looseName")} <input class="mono" bind:value={r.looseName} spellcheck="false" /></label>
         <label>{label("archiveName")} <input class="mono" bind:value={r.archiveName} spellcheck="false" /></label>
         <p class="hint mono">{t("romNamesHint")}</p>
-        <label class="check"><input type="checkbox" bind:checked={r.byDat} /> <span>{label("byDat")}<small>{optHint("byDat")}</small></span></label>
-        <label>{label("folders")} <input class="mono" bind:value={r.folders} placeholder={"{folder}/{letter}"} spellcheck="false" /></label>
-        <p class="hint">{optHint("folders")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.pack} /> <span>{label("pack")}<small>{optHint("pack")}</small></span></label>
-        <h4 class="sect">{t("romFilters")}</h4>
-        <label>{label("system")} <input bind:value={r.system} spellcheck="false" /></label>
-        <label>{label("extensions")} <input class="mono" bind:value={r.extensions} placeholder="nes, sfc, zip" spellcheck="false" /></label>
-        <label>{label("ignore")} <textarea rows="3" bind:value={r.ignore} spellcheck="false"></textarea></label>
-        <label>{label("filter")} <textarea rows="2" class="mono" bind:value={r.filter} placeholder="region:Europe&#10;-beta" spellcheck="false"></textarea></label>
-        <p class="hint">{optHint("filter")}</p>
-        <label>{label("headerRules")} <textarea rows="2" class="mono" bind:value={r.headerRules} placeholder="sig 4e45531a 16" spellcheck="false"></textarea></label>
-        <p class="hint">{optHint("headerRules")}</p>
-        <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}</span></label>
-        <label>{label("frontend")} <input class="mono" list="rom-frontends" bind:value={r.frontend} placeholder="batocera" spellcheck="false" /></label>
-        <datalist id="rom-frontends"><option value="batocera"></option><option value="esde"></option><option value="minui"></option><option value="archr"></option><option value="retrobat"></option><option value="knulli"></option><option value="retrodeck"></option></datalist>
-        <p class="hint">{optHint("frontend")}</p>
-        <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
-        <h4 class="sect">{t("sectSearch")}</h4>
-        {#if rom}
-          <div class="movie-actions">
-            <button class="primary-soft" disabled={!!rom.progress || !datPaths.length} onclick={rom.onscan}>{t("romScan")}</button>
-            {#if rom.scanned}<button onclick={rom.onreport}>{t("romReportButton")}</button>{/if}
-          </div>
-          <h4 class="sect">{t("romDatTools")}</h4>
-          <label>{t("romMakeMode")}
-            <select bind:value={makeMode}>
-              <option value="auto">{t("romModeAuto")}</option>
-              <option value="folders">{t("romModeFolders")}</option>
-              <option value="whole">{t("romModeWhole")}</option>
+        {#if r.pack}
+          <label class="sub">{label("packAs")}
+            <select bind:value={r.packAs}>
+              {@render options("packAs")}
             </select>
           </label>
-          <label class="check"><input type="checkbox" bind:checked={makeLower} /> <span>{t("romMakeLower")}</span></label>
-          <label class="check"><input type="checkbox" bind:checked={makeClones} /> <span>{t("romMakeClones")}</span></label>
-          <div class="movie-actions">
-            <button disabled={!!rom.progress} onclick={() => rom.onmakedat({ mode: makeMode, lowercase: makeLower, clonesFromFolders: makeClones })}>{t("romMakeDat")}</button>
-            <button disabled={!rom.scanned || !!rom.progress} onclick={rom.onfixdat}>{t("romFixdat")}</button>
-            <button onclick={rom.ondiff}>{t("romDiffDats")}</button>
-            <button disabled={!!rom.progress} onclick={rom.onverify}>{t("romVerify")}</button>
-            <button disabled={!!rom.progress} onclick={rom.onrebuild}>{t("romRebuild")}</button>
-            <button disabled={!!rom.progress} onclick={rom.onconvert}>{t("romConvert")}</button>
-            <button disabled={!!rom.progress} onclick={rom.onchd}>{t("romChd")}</button>
-            <button disabled={!!rom.progress} onclick={rom.onplaylist}>{t("romPlaylist")}</button>
-            <button disabled={!!rom.progress} onclick={rom.onpatch}>{t("romPatch")}</button>
-            <button disabled={!!rom.progress || !rom.insideCount} onclick={rom.oninside}>{t("romInside", { n: rom.insideCount })}</button>
+          <p class="hint sub">{optHint("packAs")}</p>
+        {/if}
+        <h4 class="sect">{t("sectFolders")}</h4>
+        <p class="hint top">{t("romFoldersSectHint")}</p>
+        <label class="check"><input type="checkbox" bind:checked={r.byDat} /> <span>{label("byDat")}<small>{optHint("byDat")}</small></span></label>
+        <label>{label("folders")} <input class="mono" bind:value={r.folders} placeholder={"{region}/{letter}"} spellcheck="false" /></label>
+        <p class="hint">{optHint("folders")}</p>
+        {#if rom}
+          <h4 class="sect">{t("romSectSelect")}</h4>
+          {#if !rom.families}
+            <p class="hint top">{t("romSelectNeedsFamilies")}</p>
+          {:else}
+            <p class="select-sum">{r.oneGame ? t("romSelectOne", { regions: regionsBrief(r.regions) }) : t("romSelectAll")}</p>
+            <div class="movie-actions"><button onclick={() => rom.ontool("select")}>{t("romSelectButton")}</button></div>
+          {/if}
+        {/if}
+        <h4 class="sect">{t("romFilters")}</h4>
+        <label>{label("filter")} <textarea rows="4" class="list fixed" bind:value={r.filter} placeholder={"region:Europe\n-beta"} spellcheck="false"></textarea></label>
+        <p class="hint">{optHint("filter")}</p>
+        <label>{label("extensions")} <input class="mono" bind:value={r.extensions} placeholder="nes, sfc, zip" spellcheck="false" /></label>
+        <label>{label("ignore")} <textarea rows="3" class="list fixed" bind:value={r.ignore} placeholder={"*.nfo\n*.txt"} spellcheck="false"></textarea></label>
+        <details class="more" open={!!r.headerRules.trim() || r.fresh || r.gentle}>
+          <summary><span class="chev"><Icon name="chevron-down" size={13} /></span>{t("romReadOptions")}</summary>
+          <div class="more-body">
+            <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}<small>{optHint("fresh")}</small></span></label>
+            <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
+            <label>{label("headerRules")} <textarea rows="3" class="list fixed" bind:value={r.headerRules} placeholder="sig 4e45531a 16" spellcheck="false"></textarea></label>
+            <p class="hint">{optHint("headerRules")}</p>
           </div>
-          {#if rom.toolMessage}<p class="hint" class:err={rom.toolFailed} role="status">{rom.toolMessage}</p>{/if}
-          {#if rom.diffText}<pre class="mono diff">{rom.diffText}</pre>{/if}
+        </details>
+        {#if rom}
+          <h4 class="sect">{t("romSectIdentify")}</h4>
+          <div class="movie-actions">
+            <button class="primary-soft" disabled={busy} onclick={rom.onscan}>{t("romScan")}</button>
+            {#if rom.scanned}<button disabled={busy} onclick={() => rom.ontool("report")}>{t("romReportButton")}</button>{/if}
+          </div>
           {#if rom.progress}
             <p class="hint">{rom.progress}</p>
           {:else if rom.scanned || rom.pending}
             <p class="hint">{t("romSummary", { identified: rom.identified, unknown: rom.unknown, pending: rom.pending })}</p>
           {/if}
+          {#if rom.sets}
+            <!-- Only for a DAT whose games have several files, or share them: with one file a game, renaming and sending to a folder already makes the collection. -->
+            <h4 class="sect">{t("romTools")}</h4>
+            <div class="movie-actions">
+              <button disabled={busy} onclick={() => rom.ontool("rebuild")}>{t("romRebuild")}</button>
+            </div>
+          {/if}
+        {/if}
+        </fieldset>
+        {#if rom}
+          <label class="utilities">{t("romUtilities")}
+            <select value="" disabled={busy} onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value as RomTool; (e.currentTarget as HTMLSelectElement).value = ""; if (v) rom.ontool(v); }}>
+              <option value="" disabled>{t("romUtilitiesPick")}</option>
+              <option value="chd">{t("romChd")}</option>
+              <option value="patch">{t("romPatch")}</option>
+              <option value="playlist">{t("romPlaylist")}</option>
+            </select>
+          </label>
+          <p class="hint">{t("romUtilitiesHint")}</p>
         {/if}
       {:else if r.type === "subtitle"}
         {@const fps = (n: number) => n.toLocaleString(LOCALES[settings.lang])}
@@ -1153,6 +1130,7 @@
   }
   button.fill { align-self: flex-start; }
   textarea.list:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  textarea.list.fixed { resize: none; min-height: 0; }
   label.check {
     flex-direction: row;
     align-items: center;
@@ -1216,18 +1194,30 @@
   label.shift { flex-direction: row; align-items: center; gap: 8px; }
   label.shift input { width: 70px; }
   .movie-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  pre.diff { max-height: 18rem; overflow: auto; font-size: 0.8rem; white-space: pre-wrap; margin: 4px 0 0; }
-  .rom-paths { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .rom-paths li { display: flex; align-items: center; gap: 6px; }
-  .rom-paths .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rom-paths.dats { max-height: 13em; overflow-y: auto; padding-right: 4px; border: 1px solid var(--row-line); border-radius: 6px; padding: 4px 6px; }
-  .rom-paths li.bad .path { color: var(--danger); }
-  .rom-paths small.muted { color: var(--muted); }
-  .dat-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .dat-head > span { font-weight: 600; }
-  .dat-head .dat-filter { flex: 1; min-width: 8em; }
-  .dat-head .link { margin-left: auto; background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; height: auto; }
-  .hint.err { color: var(--danger); }
+  /* Options seldom needed, folded under a quiet line (open when one is set). */
+  details.more > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: var(--fs-sm); color: var(--muted); width: fit-content; }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary:hover { color: var(--text); }
+  details.more:not([open]) .chev { transform: rotate(-90deg); }
+  .more-body { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0 19px; }
+  /* The DAT in use: a line with its state (icon and words, the colour only adds). */
+  .dat-state { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--row-line); background: var(--surface-2); }
+  .dat-state .dat-icon { flex: none; width: 1.4em; height: 1.4em; display: grid; place-items: center; border-radius: 50%; font-weight: 700; font-size: var(--fs-sm); background: var(--surface); }
+  .dat-state .dat-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; }
+  .dat-state .dat-text strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .dat-state .dat-text small { color: var(--muted); font-size: var(--fs-xs); }
+  .dat-state.inUse { border-color: var(--success); background: var(--success-soft); }
+  .dat-state.inUse .dat-icon { color: var(--success); }
+  .dat-state.weak, .dat-state.choose { border-color: var(--warning, #c98a00); }
+  .dat-state.weak .dat-icon, .dat-state.choose .dat-icon { color: var(--warning, #c98a00); }
+  .dat-state.mixed { border-color: var(--accent); background: var(--accent-soft); }
+  .dat-state.mixed .dat-icon { color: var(--accent); }
+  .warn-text { color: var(--warn-text) !important; }
+  /* Everything that needs a DAT in use, off without one. */
+  fieldset.gate { border: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  fieldset.gate:disabled { opacity: 0.5; }
+  label.utilities { margin-top: 6px; }
+  .select-sum { margin: 0; font-size: var(--fs-sm); color: var(--text); }
   .parts { display: flex; flex-direction: column; gap: 3px; }
   .parts .hint { margin: 0 0 2px; }
   .part {

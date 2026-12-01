@@ -20,7 +20,6 @@ pub fn folder_name(dat: &str) -> String {
 pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
     let Rule::Rom {
         dats,
-        system,
         loose_name,
         archive_name,
         ignore,
@@ -28,7 +27,6 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         fresh,
         header_rules,
         gentle,
-        frontend,
         ..
     } = rule
     else {
@@ -43,7 +41,6 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
     };
     let paths = lines(dats).into_iter().map(PathBuf::from).collect();
     let opts = Options {
-        system: system.trim().to_string(),
         ignore: lines(ignore),
         extensions: extensions
             .split([',', ';', ' ', '\n'])
@@ -56,7 +53,6 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         fresh: *fresh,
         header_rules: header_rules.clone(),
         gentle: *gentle,
-        frontend: frontend.trim().to_string(),
         ..Options::default()
     };
     Some((paths, opts))
@@ -88,7 +84,29 @@ pub fn scan_files(
             .first()
             .map_or("romNoDatLoaded".to_string(), |e| e.1.clone()));
     }
-    let report = scan(&loaded.dats, files, &opts, store, progress, cancelled);
+    let mut report = scan(&loaded.dats, files, &opts, store, progress, cancelled);
+    if let (
+        Rule::Rom {
+            one_game: true,
+            regions,
+            outside_regions,
+            languages,
+            kinds,
+            criteria,
+            ..
+        },
+        Ok(Some(r)),
+    ) = (rule, &mut report)
+    {
+        let sel = super::select::Selection::from_rule(
+            regions,
+            *outside_regions,
+            languages,
+            kinds,
+            criteria,
+        );
+        super::select::mark(r, &loaded.dats, &sel);
+    }
     // The DATs were the biggest part of what the scan held: give the
     // memory back, what stays is the report.
     drop(loaded);
@@ -96,22 +114,18 @@ pub fn scan_files(
     report
 }
 
-/// The DATs a ROM rule names, read, narrowed by its filter and system:
+/// The DATs a ROM rule names, read, narrowed by its filter:
 /// the ones its scans use.
 pub fn dats_of(rule: &Rule) -> Result<Vec<super::Dat>, String> {
     let (paths, _) = options_of(rule).ok_or("romNoRule")?;
-    let Rule::Rom { filter, system, .. } = rule else {
+    let Rule::Rom { filter, .. } = rule else {
         return Err("romNoRule".into());
     };
     let filter = super::filter::Filter::parse(filter)?;
-    let system = system.trim().to_lowercase();
     let mut loaded = load(&paths);
     for d in &mut loaded.dats {
         filter.apply(d);
     }
-    loaded
-        .dats
-        .retain(|d| system.is_empty() || d.name.to_lowercase().contains(&system));
     if loaded.dats.is_empty() {
         return Err(loaded
             .errors

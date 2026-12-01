@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
-import type { RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomCheck, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
+import type { RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomRecognition, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
 
@@ -101,11 +101,17 @@ export const api = {
   exportMissing: () => invoke<{ dir: string | null; group: string | null; nameKey: string; rows: Cell[][] }>("export_missing"),
   /** The DATs the lines name (files, and the files of folders), each with its name and games, or why it is not one. */
   romDatFiles: (paths: string[]) => invoke<RomDatFile[]>("rom_dat_files", { paths }),
+  /** Which DATs of the library know the files (`rom-recognize-progress` as it reads); null when stopped. */
+  romRecognize: (dats: string[], paths: string[]) => invoke<RomRecognition | null>("rom_recognize", { dats, paths }),
+  /** The regions and languages of a DAT's games, and whether it has families. */
+  romChoices: (dat: string) => invoke<{ families: boolean; regions: string[]; languages: string[]; kinds: [string, string, number, string][]; criteria: string[] }>("rom_choices", { dat }),
   /** Examines the files of the list for the ROM rule (`rom-progress` as it reads); null when stopped. */
   romScan: (rule: Rule, paths: string[]) =>
     invoke<{ files: Record<string, RomFile>; totals: RomTotals } | null>("rom_scan", { rule, paths }),
   /** The last scan's report at a glance (small whatever the DATs hold); null when there is none. */
   romOverview: () => invoke<RomOverview | null>("rom_overview"),
+  /** The games of the last scan of which nothing was found: (DAT, game). */
+  romMissing: () => invoke<[string, string][]>("rom_missing"),
   /** A page of the games of the DAT at `dat` of the overview: the verdicts in `show` with the words of `search`; the report cuts the page. */
   romGames: (dat: number, show: RomShow, search: string, offset: number, limit: number) =>
     invoke<RomGamesPage>("rom_games", { dat, show, search, offset, limit }),
@@ -122,15 +128,10 @@ export const api = {
   romMakeDat: (folder: string, output: string, options: Record<string, unknown>) =>
     invoke<[number, number] | null>("rom_make_dat", { folder, output, options }),
   /** What changed from one DAT to another, as text (the words in `labels`). */
-  romInsidePlan: (fixes: [string, [string, string][]][], originals: string | null) =>
-    invoke<RomPlanView | null>("rom_inside_plan", { fixes, originals }),
-  romConvertPlan: (dir: string, output: string, originals: string | null) =>
-    invoke<RomPlanView | null>("rom_convert_plan", { dir, output, originals }),
-  romPatch: (roms: string[], patches: string[], outDir: string | null, fixSums: boolean) => invoke<RomPatchOutcome>("rom_patch", { roms, patches, outDir, fixSums }),
+  romPatch: (rom: string, patches: string[], outDir: string | null, fixSums: boolean) => invoke<RomPatchOutcome>("rom_patch", { rom, patches, outDir, fixSums }),
   romPlaylist: (inputs: string[]) => invoke<RomPlaylistOutcome>("rom_playlist", { inputs }),
-  romChd: (action: string, inputs: string[], outDir: string | null, codecs: string | null, kind: string | null) =>
-    invoke<RomChdOutcome>("rom_chd", { action, inputs, outDir, codecs, kind }),
-  romVerify: (paths: string[]) => invoke<RomCheck | null>("rom_verify", { paths }),
+  romChd: (action: string, inputs: string[], outDir: string | null, codecs: string | null, kind: string | null, putAway: boolean) =>
+    invoke<RomChdOutcome>("rom_chd", { action, inputs, outDir, codecs, kind, putAway }),
   romDiff: (old: string, next: string, labels: Record<string, string>) => invoke<string>("rom_diff", { old, new: next, labels }),
   /** What a rebuild would make from these files (`rom-progress` as it reads); null when stopped. */
   romRebuildPlan: (rule: Rule, paths: string[], options: Record<string, unknown>) =>

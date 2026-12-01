@@ -511,7 +511,10 @@ fn a_long_report_is_cut_on_the_screen_and_whole_in_a_file() {
     ]);
     assert_eq!(code, 0, "{err}");
     let all = std::fs::read_to_string(&to).unwrap();
-    assert_eq!(all.matches("Made Up Number").count(), 700);
+    // Every game, then the ones missing again, a name per line, at the end.
+    let (games, missing) = all.split_once("\nMissing games (698)\n").expect(&all);
+    assert_eq!(games.matches("Made Up Number").count(), 700);
+    assert_eq!(missing.matches("Made Up Number").count(), 698);
     // The DAT nothing was found for is only counted, not listed.
     assert!(!all.contains("Never Here"), "{all}");
     assert!(
@@ -801,15 +804,35 @@ fn rebuild_shows_the_plan_asks_builds_and_the_undo_takes_it_back() {
 }
 
 #[test]
-fn verify_records_then_finds_silent_damage() {
-    let p = Place::new("verify");
+fn a_scan_read_from_scratch_finds_silent_damage() {
+    let p = Place::new("damage");
     let files = p.files();
-    let (code, out, err) = p.run(&["rom", "verify", files.to_str().unwrap(), "--json"]);
+    let dat = p.dat();
+    let scan = |fresh: bool| {
+        let mut args = vec![
+            "rom",
+            "scan",
+            files.to_str().unwrap(),
+            "--dat",
+            &dat,
+            "--json",
+        ];
+        if fresh {
+            args.push("--fresh");
+        }
+        p.run(&args)
+    };
+    // Read once (kept), then from scratch: nothing changed.
+    let (code, _, err) = scan(false);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(json(&out)["recorded"], 3, "{out}");
-    let (code, out, _) = p.run(&["rom", "verify", files.to_str().unwrap(), "--json"]);
+    let (code, out, _) = scan(true);
     assert_eq!(code, 0);
-    assert_eq!(json(&out)["compared"], 3, "{out}");
+    assert!(
+        json(&out)["changed"]
+            .as_array()
+            .is_none_or(|a| a.is_empty()),
+        "{out}"
+    );
     // Damage that keeps the size and the date.
     let f = files.join("x.bin");
     let when = std::fs::metadata(&f).unwrap().modified().unwrap();
@@ -822,8 +845,16 @@ fn verify_records_then_finds_silent_damage() {
         .unwrap()
         .set_modified(when)
         .unwrap();
-    let (code, out, _) = p.run(&["rom", "verify", files.to_str().unwrap(), "--json"]);
-    assert_eq!(code, 1, "{out}");
+    // Kept as it was: not seen.
+    let (_, out, _) = scan(false);
+    assert!(
+        json(&out)["changed"]
+            .as_array()
+            .is_none_or(|a| a.is_empty()),
+        "{out}"
+    );
+    // Read from scratch: told.
+    let (_, out, _) = scan(true);
     assert_eq!(json(&out)["changed"].as_array().unwrap().len(), 1, "{out}");
 }
 
@@ -864,7 +895,7 @@ fn batch_runs_the_profiles_in_order_and_only_the_named_ones() {
             "dat": [p.dat()], "paths": [p.files().to_str().unwrap()],
             "to": out_dir.to_str().unwrap(), "yes": true, "format": "7z"
         },
-        { "name": "check", "action": "verify", "paths": [p.files().to_str().unwrap()] }
+        { "name": "check", "action": "scan", "dat": [p.dat()], "paths": [p.files().to_str().unwrap()] }
     ]);
     std::fs::write(&file, list.to_string()).unwrap();
     let (code, _, err) = p.run(&["rom", "batch", file.to_str().unwrap(), "--only", "sets"]);
@@ -1034,7 +1065,7 @@ fn patch_makes_a_new_copy_and_the_undo_removes_it() {
     let (code, o, err) = p.run(&[
         "rom",
         "patch",
-        dir.to_str().unwrap(),
+        dir.join("g.bin").to_str().unwrap(),
         "--patch",
         p.root.join("fix.ips").to_str().unwrap(),
         "--json",
@@ -1056,13 +1087,10 @@ fn patch_makes_a_new_copy_and_the_undo_removes_it() {
 }
 
 #[test]
-fn rename_can_file_games_in_the_folders_of_a_front_end_model() {
-    let p = Place::new("frontend");
+fn rename_can_file_games_in_folders_by_a_pattern() {
+    let p = Place::new("folders");
     let files = p.files();
     let out_dir = p.root.join("out");
-    // The DAT's name is not a known system: the person's own model names it.
-    let model = p.root.join("model.json");
-    std::fs::write(&model, r#"{"systems":{"Made Up":"madeup"}}"#).unwrap();
     let (code, _, err) = p.run(&[
         "rom",
         "rename",
@@ -1072,16 +1100,14 @@ fn rename_can_file_games_in_the_folders_of_a_front_end_model() {
         "--to",
         out_dir.to_str().unwrap(),
         "--copy",
-        "--frontend",
-        model.to_str().unwrap(),
         "--folders",
-        "{folder}/{letter}",
+        "{letter}",
         "--yes",
     ]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         p.names(&out_dir),
-        vec!["madeup/A/Alpha Tale.bin", "madeup/B/Beta Run.bin"]
+        vec!["A/Alpha Tale.bin", "B/Beta Run.bin"]
     );
     // A pattern with a field there is not is refused.
     let (code, _, _) = p.run(&[

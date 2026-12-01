@@ -32,19 +32,6 @@ pub struct Outcome {
     pub history_id: Option<String>,
 }
 
-/// The patches among `inputs` (files, or the files with a patch's
-/// extension inside folders).
-pub fn patches_in(inputs: &[PathBuf]) -> Vec<PathBuf> {
-    renome_core::rom::playlist::collect(inputs)
-        .into_iter()
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| patch::EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
-        })
-        .collect()
-}
-
 fn read(p: &Path) -> Result<Vec<u8>, String> {
     let len = std::fs::metadata(p)
         .map_err(|e| format!("patchRead: {e}"))?
@@ -55,9 +42,9 @@ fn read(p: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(p).map_err(|e| format!("patchRead: {e}"))
 }
 
-/// Where the patched copy of `rom` goes: its name and the patch's, in
-/// `out_dir` or beside the ROM.
-fn target(rom: &Path, patch: &Path, out_dir: Option<&Path>) -> PathBuf {
+/// Where the patched copy of `rom` goes: its name and the patches', in
+/// order, in `out_dir` or beside the ROM.
+fn target(rom: &Path, patches: &[PathBuf], out_dir: Option<&Path>) -> PathBuf {
     let stem = |p: &Path| {
         p.file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -67,7 +54,8 @@ fn target(rom: &Path, patch: &Path, out_dir: Option<&Path>) -> PathBuf {
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))
         .unwrap_or_default();
-    let name = format!("{} ({}){ext}", stem(rom), stem(patch));
+    let tags: String = patches.iter().map(|p| format!(" ({})", stem(p))).collect();
+    let name = format!("{}{tags}{ext}", stem(rom));
     out_dir
         .map(Path::to_path_buf)
         .or_else(|| rom.parent().map(Path::to_path_buf))
@@ -75,117 +63,106 @@ fn target(rom: &Path, patch: &Path, out_dir: Option<&Path>) -> PathBuf {
         .join(name)
 }
 
-/// Makes a patched copy of each ROM for each patch that is for it: a UPS
-/// or BPS patch only for the ROMs it says it is for, an IPS patch for
-/// all. Nothing is overwritten.
+fn failed(path: &Path, text: impl Into<String>) -> Item {
+    Item {
+        path: path.to_path_buf(),
+        ok: false,
+        text: text.into(),
+        fixed: Vec::new(),
+    }
+}
+
+/// Makes one patched copy of `rom` with `patches` applied in their order,
+/// each to what the one before made (a translation, then a fix made for the
+/// translated game). A UPS or BPS patch says what it is for: one that is
+/// not for what it is applied to stops it there, and nothing is written.
+/// The header sums are put right at the end. Nothing is overwritten and
+/// the ROM is never touched.
 pub fn run(
-    roms: &[PathBuf],
+    rom: &Path,
     patches: &[PathBuf],
     out_dir: Option<&Path>,
     fix_sums: bool,
     history: &History,
 ) -> Outcome {
     let mut out = Outcome::default();
-    let mut created = Vec::new();
-    let roms = renome_core::rom::playlist::collect(roms);
+    if !rom.is_file() {
+        out.items.push(failed(rom, "patchOneRom"));
+        return out;
+    }
+    let original = match read(rom) {
+        Ok(b) => b,
+        Err(e) => {
+            out.items.push(failed(rom, e));
+            return out;
+        }
+    };
+    let mut data = original.clone();
     for pf in patches {
         let patch_bytes = match read(pf) {
             Ok(b) => b,
             Err(e) => {
-                out.items.push(Item {
-                    path: pf.clone(),
-                    ok: false,
-                    text: e,
-                    fixed: Vec::new(),
-                });
-                continue;
+                out.items.push(failed(pf, e));
+                return out;
             }
         };
         if patch::Format::of(&patch_bytes).is_none() {
-            out.items.push(Item {
-                path: pf.clone(),
-                ok: false,
-                text: "patchUnknown".into(),
-                fixed: Vec::new(),
-            });
-            continue;
+            out.items.push(failed(pf, "patchUnknown"));
+            return out;
         }
-        let mut used = false;
-        for rom in &roms {
-            let bytes = match read(rom) {
-                Ok(b) => b,
-                Err(e) => {
-                    out.items.push(Item {
-                        path: rom.clone(),
-                        ok: false,
-                        text: e,
-                        fixed: Vec::new(),
-                    });
-                    continue;
-                }
-            };
-            // A patch that can tell is only used on the ROMs it is for.
-            if patch::fits(&bytes, &patch_bytes) == Some(false) {
-                continue;
-            }
-            used = true;
-            let to = target(rom, pf, out_dir);
-            let mut fixed = Vec::new();
-            let made = patch::apply(&bytes, &patch_bytes).and_then(|mut data| {
-                if fix_sums {
-                    fixed = renome_core::rom::fixsum::fix(&bytes, &mut data)
-                        .into_iter()
-                        .map(|f| format!("{}: {}", f.system, f.field))
-                        .collect();
-                }
-                if to.exists() {
-                    return Err("patchExists".to_string());
-                }
-                if let Some(dir) = to.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| format!("patchWrite: {e}"))?;
-                }
-                let mut tmp = to.clone().into_os_string();
-                tmp.push(".renome-new");
-                let tmp = PathBuf::from(tmp);
-                std::fs::write(&tmp, data).map_err(|e| format!("patchWrite: {e}"))?;
-                std::fs::rename(&tmp, &to).map_err(|e| {
-                    let _ = std::fs::remove_file(&tmp);
-                    format!("patchWrite: {e}")
-                })
-            });
-            match made {
-                Ok(()) => {
-                    created.push(to.clone());
-                    out.items.push(Item {
-                        path: to,
-                        ok: true,
-                        text: String::new(),
-                        fixed,
-                    });
-                }
-                Err(e) => out.items.push(Item {
-                    path: to,
-                    ok: false,
-                    text: e,
-                    fixed: Vec::new(),
-                }),
-            }
+        // A patch that can tell is only used on what it is for.
+        if patch::fits(&data, &patch_bytes) == Some(false) {
+            out.items.push(failed(pf, "patchNotFor"));
+            return out;
         }
-        if !used {
-            out.items.push(Item {
-                path: pf.clone(),
-                ok: false,
-                text: "patchNoRom".into(),
-                fixed: Vec::new(),
-            });
+        match patch::apply(&data, &patch_bytes) {
+            Ok(d) => data = d,
+            Err(e) => {
+                out.items.push(failed(pf, e));
+                return out;
+            }
         }
     }
-    out.made = created.len();
-    if !created.is_empty() {
-        out.history_id = history.record_packs(Vec::new()).ok();
-        if let Some(id) = &out.history_id {
-            let _ = history.add_created(id, &created);
+    let to = target(rom, patches, out_dir);
+    let fixed: Vec<String> = if fix_sums {
+        renome_core::rom::fixsum::fix(&original, &mut data)
+            .into_iter()
+            .map(|f| format!("{}: {}", f.system, f.field))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let made = (|| {
+        if to.exists() {
+            return Err("patchExists".to_string());
         }
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("patchWrite: {e}"))?;
+        }
+        let mut tmp = to.clone().into_os_string();
+        tmp.push(".renome-new");
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, &data).map_err(|e| format!("patchWrite: {e}"))?;
+        std::fs::rename(&tmp, &to).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("patchWrite: {e}")
+        })
+    })();
+    match made {
+        Ok(()) => {
+            out.items.push(Item {
+                path: to.clone(),
+                ok: true,
+                text: String::new(),
+                fixed,
+            });
+            out.made = 1;
+            out.history_id = history.record_packs(Vec::new()).ok();
+            if let Some(id) = &out.history_id {
+                let _ = history.add_created(id, std::slice::from_ref(&to));
+            }
+        }
+        Err(e) => out.items.push(failed(&to, e)),
     }
     out
 }
@@ -205,13 +182,7 @@ mod tests {
         p.extend_from_slice(b"EOF");
         std::fs::write(&ips, p).unwrap();
         let h = History::new(d.path().join("hist"));
-        let r = run(
-            std::slice::from_ref(&rom),
-            std::slice::from_ref(&ips),
-            None,
-            true,
-            &h,
-        );
+        let r = run(&rom, std::slice::from_ref(&ips), None, true, &h);
         assert_eq!(r.made, 1, "{:?}", r.items);
         let made = d.path().join("game (fix).bin");
         assert_eq!(&std::fs::read(&made).unwrap()[..5], &[0, 0, 7, 7, 0]);
@@ -220,16 +191,37 @@ mod tests {
             [0u8; 16],
             "the original stays"
         );
-        let again = run(
-            std::slice::from_ref(&rom),
-            std::slice::from_ref(&ips),
-            None,
-            true,
-            &h,
-        );
+        let again = run(&rom, std::slice::from_ref(&ips), None, true, &h);
         assert_eq!(again.made, 0);
         assert_eq!(again.items[0].text, "patchExists");
         h.undo(r.history_id.as_deref().unwrap()).unwrap();
         assert!(!made.exists());
+    }
+
+    #[test]
+    fn patches_are_applied_one_after_the_other_into_one_file() {
+        let d = tempfile::tempdir().unwrap();
+        let rom = d.path().join("game.bin");
+        std::fs::write(&rom, [0u8; 16]).unwrap();
+        let ips = |name: &str, at: u8, v: u8| {
+            let p = d.path().join(name);
+            let mut b = b"PATCH".to_vec();
+            b.extend_from_slice(&[0, 0, at, 0, 1, v]);
+            b.extend_from_slice(b"EOF");
+            std::fs::write(&p, b).unwrap();
+            p
+        };
+        let first = ips("tr.ips", 1, 5);
+        let second = ips("fix.ips", 3, 9);
+        let h = History::new(d.path().join("hist"));
+        let r = run(&rom, &[first, second], None, false, &h);
+        assert_eq!(r.made, 1, "{:?}", r.items);
+        let made = d.path().join("game (tr) (fix).bin");
+        assert_eq!(&std::fs::read(&made).unwrap()[..4], &[0, 5, 0, 9]);
+        // A folder is not one ROM.
+        assert_eq!(
+            run(d.path(), &[], None, false, &h).items[0].text,
+            "patchOneRom"
+        );
     }
 }

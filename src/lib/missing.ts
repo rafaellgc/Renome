@@ -7,7 +7,7 @@ import type { PreviewItem } from "./types";
 export interface Ghost {
   ghost: true;
   key: string;
-  kind: "episode" | "issue" | "track" | "movie" | "book";
+  kind: "episode" | "issue" | "track" | "movie" | "book" | "game";
   /** The show, series, album or collection, with its year. */
   group: string;
   /** An episode's season, a track's disc; 0 for the others. */
@@ -44,4 +44,38 @@ export function interleave(items: PreviewItem[], ghosts: Ghost[], descending: bo
   const rows: Row[] = [];
   for (const i of items) rows.push(...order(before.get(i.path)), i, ...order(after.get(i.path)));
   return rows;
+}
+
+/** The games no file of the list is of (the ROM rule), each beside the
+ *  file whose name comes after it, as the list is sorted by name: the
+ *  last ones after the last file. Only the files of the rule count. */
+export function gameGhosts(items: PreviewItem[], missing: [string, string][]): Ghost[] {
+  const files = items.filter((i) => i.rom && !i.isDir);
+  if (!files.length || !missing.length) return [];
+  const names = files.map((i) => i.newName.toLocaleLowerCase());
+  return missing.map(([dat, game], n) => {
+    const key = game.toLocaleLowerCase();
+    // The first file named after the game (the list is in name order).
+    let lo = 0;
+    let hi = names.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (names[mid].localeCompare(key) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    const after = lo >= files.length;
+    return {
+      ghost: true,
+      key: `game:${n}:${game}`,
+      kind: "game",
+      group: dat,
+      season: 0,
+      number: n,
+      code: "",
+      title: game,
+      date: "",
+      anchor: files[after ? files.length - 1 : lo].path,
+      after,
+    };
+  });
 }

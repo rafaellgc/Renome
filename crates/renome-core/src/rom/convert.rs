@@ -78,6 +78,18 @@ pub fn plan(
         .filter(|p| !skip.iter().any(|s| p.starts_with(s)))
         .filter(|p| kind_of(p).is_some())
         .collect();
+    plan_files(&files, o, progress, cancelled)
+}
+
+/// Works out the conversion of these archives (the files that are not an
+/// archive are passed over) to the format of `o`, each where it is: the
+/// Game rule does this after renaming, for the format of its collection.
+pub fn plan_files(
+    files: &[PathBuf],
+    o: &Options,
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Plan>, String> {
     let mut plan = Plan::default();
     let mut taken: HashSet<PathBuf> = HashSet::new();
     let total = files.len() as u64;
@@ -189,8 +201,16 @@ pub fn inside_options(
     fixes: &[(PathBuf, Vec<(String, String)>)],
     originals: Option<PathBuf>,
 ) -> Options {
+    let files: Vec<PathBuf> = fixes.iter().map(|(p, _)| p.clone()).collect();
+    files_options(&files, Output::Zip, originals)
+}
+
+/// The options a conversion of these files runs with: the folder they
+/// all are in is the base (the old files go to `originals`, default
+/// `_replaced` in it).
+pub fn files_options(files: &[PathBuf], output: Output, originals: Option<PathBuf>) -> Options {
     let mut base: Option<PathBuf> = None;
-    for (p, _) in fixes {
+    for p in files {
         let dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
         base = Some(match base {
             None => dir,
@@ -201,7 +221,7 @@ pub fn inside_options(
                 .unwrap_or_default(),
         });
     }
-    options(&base.unwrap_or_default(), Output::Zip, originals)
+    options(&base.unwrap_or_default(), output, originals)
 }
 
 /// Works out the rewriting of archives whose files have other names than

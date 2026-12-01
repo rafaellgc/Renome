@@ -2717,7 +2717,11 @@ impl<'a> Batch<'a> {
                 && !view.episodes.contains_key(&file.path)
                 || self.rom_rule
                     && view.send_to.is_some()
-                    && rom.as_ref().is_some_and(|r| r.fate.unidentified()),
+                    && rom.as_ref().is_some_and(|r| {
+                        // Outside the one-game-per-title choice: it stays
+                        // where it is, as one not identified does.
+                        r.fate.unidentified() || r.pick == Some(crate::rom::select::Pick::Outside)
+                    }),
             unidentified_ok: false,
             rom,
             extra,
@@ -5196,6 +5200,53 @@ mod tests {
                 video_tags: false,
             },
         }]
+    }
+
+    #[test]
+    fn a_version_outside_one_rom_per_game_stays_where_it_is() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("baixando");
+        let library = d.path().join("Jogos");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(&old, &["Jogo (Brazil).md", "Jogo (USA).md"]);
+        let steps = vec![Step {
+            enabled: true,
+            only: String::new(),
+            rule: serde_json::from_value(serde_json::json!({ "type": "rom" })).unwrap(),
+        }];
+        let mut view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        let result = |pick| crate::rom::FileResult {
+            fate: crate::rom::Fate::Identified,
+            dat: "Sistema".into(),
+            game: "Jogo".into(),
+            pick,
+            ..Default::default()
+        };
+        view.roms.insert(
+            files[0].path.clone(),
+            result(Some(crate::rom::select::Pick::Keep)),
+        );
+        view.roms.insert(
+            files[1].path.clone(),
+            result(Some(crate::rom::select::Pick::Outside)),
+        );
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        let (kept, outside) = (&p.items[0], &p.items[1]);
+        assert!(kept.dest.is_some() && !kept.unidentified);
+        assert!(outside.unidentified && outside.dest.is_none());
+        assert_eq!(outside.target(), files[1].path);
+
+        // Said yes for it: it goes too.
+        view.move_unidentified.insert(files[1].path.clone());
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert!(p.items[1].unidentified_ok && p.items[1].dest.is_some());
     }
 
     #[test]

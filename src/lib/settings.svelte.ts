@@ -60,6 +60,12 @@ export interface Settings {
   showMissing: boolean;
   /** Days the catalogues' answers are kept on disk; 0: not kept. */
   cacheDays: number;
+  /** The DAT library: DAT files and folders of them (the Game rule uses
+   *  one of them at a time). */
+  romLibrary: string[];
+  /** The choice of one ROM per game kept per DAT (system, project and
+   *  kind), and the default one under "*". */
+  romChoices: Record<string, import("./page/roms.svelte").RomChoice>;
 }
 
 /** Filled by {@link loadSettings} before the page shows (see

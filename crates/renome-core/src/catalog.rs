@@ -170,6 +170,13 @@ const TARGET: Kind = Kind::Choice(&[
     c("ext", "targetExt"),
     c("full", "targetFull"),
 ]);
+/// The format of a ROM collection's games (see `rom::rebuild::Output`).
+const PACK_AS: Kind = Kind::Choice(&[
+    c("zip", "romRebuildZip"),
+    c("zipZstd", "romRebuildZipZstd"),
+    c("sevenZ", "romRebuildSevenZ"),
+    c("folders", "romRebuildFolders"),
+]);
 const KEEP_DELETE_BOOK: Kind = Kind::Choice(&[
     c("keep", "bookOriginalKeep"),
     c("delete", "comicOriginalDelete"),
@@ -1248,7 +1255,6 @@ pub const RULES: &[RuleSpec] = &[
         whole_name: true,
         options: &[
             o("dats", Kind::Lines, EMPTY, "romDats", Some("romDatsHint")),
-            o("system", Kind::Text, EMPTY, "romSystem", None),
             o(
                 "looseName",
                 Kind::Template,
@@ -1287,16 +1293,40 @@ pub const RULES: &[RuleSpec] = &[
                 "romFolders",
                 Some("romFoldersHint"),
             ),
-            o("fresh", Kind::Bool, NO, "romFresh", None),
+            o("fresh", Kind::Bool, NO, "romFresh", Some("romFreshHint")),
             o("gentle", Kind::Bool, NO, "romGentle", Some("romGentleHint")),
-            o(
-                "frontend",
-                Kind::Text,
-                EMPTY,
-                "romFrontend",
-                Some("romFrontendHint"),
-            ),
             o("pack", Kind::Bool, NO, "romPack", Some("romPackHint")),
+            o(
+                "packAs",
+                PACK_AS,
+                Default::Text("zip"),
+                "romPackAs",
+                Some("romPackAsHint"),
+            ),
+            o(
+                "oneGame",
+                Kind::Bool,
+                NO,
+                "romOneGame",
+                Some("romOneGameHint"),
+            ),
+            o(
+                "regions",
+                Kind::Lines,
+                EMPTY,
+                "romRegions",
+                Some("romRegionsHint"),
+            ),
+            o("outsideRegions", Kind::Bool, NO, "romOutsideRegions", None),
+            o(
+                "languages",
+                Kind::Lines,
+                EMPTY,
+                "romLanguages",
+                Some("romLanguagesHint"),
+            ),
+            o("kinds", Kind::Lines, EMPTY, "romKinds", None),
+            o("criteria", Kind::Text, EMPTY, "romCriteria", None),
         ],
     },
     RuleSpec {
@@ -1465,6 +1495,7 @@ pub fn hidden(rule: &Value) -> Vec<&'static str> {
             unless(on("folders"), &["folderTemplate"]);
         }
         "photo" => unless(on("folders"), &["folderTemplate"]),
+        "rom" => unless(on("pack"), &["packAs"]),
         "subtitle" => {
             unless(on("toSrt"), &["original"]);
             unless(on("extract"), &["extractLangs"]);

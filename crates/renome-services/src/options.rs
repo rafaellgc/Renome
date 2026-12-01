@@ -177,9 +177,11 @@ pub fn defaults() -> Map<String, Value> {
     for k in crate::secrets::FIELDS {
         out.insert(k.to_string(), Value::from(""));
     }
-    for k in ["servers", "rules", "ruleSets", "columns"] {
+    for k in ["servers", "rules", "ruleSets", "columns", "romLibrary"] {
         out.insert(k.to_string(), Value::Array(Vec::new()));
     }
+    // The Game rule's choice of one ROM per game, kept per DAT.
+    out.insert("romChoices".to_string(), Value::Object(Map::new()));
     out
 }
 

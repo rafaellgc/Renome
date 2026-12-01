@@ -1137,6 +1137,9 @@ impl HashStore {
 
 // --------------------------------------------------------------- the pool
 
+/// A file damaged silently: the file, and the file inside the archive.
+pub type Damaged = (PathBuf, Option<String>);
+
 /// How the files are examined.
 pub struct Reading<'a> {
     pub wanted: &'a (dyn Fn(u64) -> bool + Sync),
@@ -1148,6 +1151,32 @@ pub struct Reading<'a> {
     pub rules: &'a super::headers::Rules,
     /// Spare the computer: one file at a time, at a lower priority.
     pub gentle: bool,
+    /// Read fresh, a file whose size and date are as they were kept but
+    /// whose content hashes otherwise has been damaged silently: it goes
+    /// here, as (file, file inside the archive).
+    pub changed: Option<&'a Mutex<Vec<Damaged>>>,
+}
+
+/// Whether two readings of one file differ in what both have.
+fn differ(a: &Hashes, b: &Hashes) -> bool {
+    a.size != b.size
+        || a.crc32 != b.crc32
+        || matches!((a.md5, b.md5), (Some(x), Some(y)) if x != y)
+        || matches!((a.sha1, b.sha1), (Some(x), Some(y)) if x != y)
+}
+
+/// What changed in `now` against what was `kept` of the same file (same
+/// size and date): the files inside whose content is not the same.
+fn damaged(kept: &Container, now: &Container) -> Vec<Damaged> {
+    let archive = is_archive(&now.path);
+    now.inners
+        .iter()
+        .filter(|i| {
+            let old = kept.inners.iter().find(|o| o.name == i.name);
+            matches!((old.and_then(|o| o.hashes), i.hashes), (Some(a), Some(b)) if differ(&a, &b))
+        })
+        .map(|i| (now.path.clone(), archive.then(|| i.name.clone())))
+        .collect()
 }
 
 /// Asks the system to give the calling thread less of the processor than
@@ -1211,8 +1240,14 @@ pub fn examine_all(
                             Some(c)
                         }
                         None => {
+                            let before = how.changed.and_then(|_| store.recorded(p));
                             let c = examine_with(p, how.wanted, how.strong, how.rules, &tick);
                             if let Some(c) = &c {
+                                if let (Some(list), Some(k)) = (how.changed, &before)
+                                    && !c.broken
+                                {
+                                    list.locked().extend(damaged(k, c));
+                                }
                                 store.put(c);
                             }
                             c
@@ -1295,6 +1330,7 @@ mod tests {
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
             gentle: false,
+            changed: None,
         };
         let got = examine_all(&[a, b], &how, &store, &mut |_, _| {}, &|| false).unwrap();
         assert_eq!(got[0].inners[0].hashes.unwrap().crc32, 0x3524_41C2);
@@ -1380,6 +1416,7 @@ mod tests {
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
             gentle: false,
+            changed: None,
         };
         let store = HashStore::open(&file);
         examine_all(
@@ -1414,6 +1451,7 @@ mod tests {
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
             gentle: false,
+            changed: None,
         };
         examine_all(
             std::slice::from_ref(&a),
@@ -1468,6 +1506,7 @@ mod tests {
             fresh: false,
             rules: &crate::rom::headers::Rules::default(),
             gentle: false,
+            changed: None,
         };
         let r = examine_all(&[a], &how, &HashStore::memory(), &mut |_, _| {}, &|| true);
         assert!(r.is_none());

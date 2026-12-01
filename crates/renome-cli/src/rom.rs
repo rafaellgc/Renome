@@ -18,7 +18,6 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("rename", m)) => rename(m),
         Some(("fixdat", m)) => fixdat(m),
         Some(("rebuild", m)) => rebuild(m),
-        Some(("verify", m)) => verify(m),
         Some(("empty-quarantine", m)) => empty_quarantine(m),
         Some(("batch", m)) => batch(m),
         Some(("convert", m)) => convert(m),
@@ -40,7 +39,6 @@ fn many<'a>(m: &'a ArgMatches, name: &str) -> Vec<&'a String> {
 
 fn options(m: &ArgMatches) -> Result<Options, String> {
     let mut o = Options {
-        system: m.get_one::<String>("system").cloned().unwrap_or_default(),
         ignore: many(m, "ignore").into_iter().cloned().collect(),
         extensions: many(m, "ext").into_iter().cloned().collect(),
         threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
@@ -48,7 +46,6 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
         show_nodump: !m.get_flag("no-nodump"),
         header_rules: header_rules(m)?,
         gentle: m.get_flag("gentle"),
-        frontend: m.get_one::<String>("frontend").cloned().unwrap_or_default(),
         ..Options::default()
     };
     if let Some(n) = m.get_one::<String>("name") {
@@ -532,13 +529,7 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
         header_rules: header_rules(m)?,
         gentle: m.get_flag("gentle"),
     };
-    let system = m
-        .get_one::<String>("system")
-        .cloned()
-        .unwrap_or_default()
-        .to_lowercase();
-    let mut dats = load(m)?;
-    dats.retain(|d| system.is_empty() || d.name.to_lowercase().contains(&system));
+    let dats = load(m)?;
     let roots: Vec<PathBuf> = m
         .get_many::<PathBuf>("paths")
         .map(|v| v.cloned().collect())
@@ -680,7 +671,6 @@ fn profile_args(p: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<St
                 "rename",
                 "rebuild",
                 "fixdat",
-                "verify",
                 "convert",
                 "empty-quarantine",
             ]
@@ -802,12 +792,15 @@ fn patch(m: &ArgMatches) -> Result<Exit, String> {
         .get_many::<PathBuf>("patch")
         .map(|v| v.cloned().collect())
         .unwrap_or_default();
-    let patches = renome_services::patch::patches_in(&patches);
+    // One ROM: the patches go on it one after the other.
+    let [rom] = roms.as_slice() else {
+        return Err(t("patchOneRom", &[]));
+    };
     let out_dir = m.get_one::<PathBuf>("out-dir").cloned();
     let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
     let history = renome_core::History::new(renome_services::history_dir());
     let fix = !m.get_flag("no-fix");
-    let done = renome_services::patch::run(&roms, &patches, out_dir.as_deref(), fix, &history);
+    let done = renome_services::patch::run(rom, &patches, out_dir.as_deref(), fix, &history);
     if out::json() {
         println!(
             "{}",
@@ -900,6 +893,12 @@ fn chd(m: &ArgMatches) -> Result<Exit, String> {
             Some("dvd") => Some(rom::chdtool::Kind::Dvd),
             _ => None,
         },
+        put_away: a
+            .try_get_one::<bool>("put-away")
+            .ok()
+            .flatten()
+            .copied()
+            .unwrap_or(false),
     };
     let _lock = if action.writes() {
         Some(renome_services::RenameLock::take(|| {
@@ -1193,63 +1192,6 @@ fn empty_quarantine(m: &ArgMatches) -> Result<Exit, String> {
         ));
     }
     Ok(if r.errors.is_empty() {
-        Exit::Done
-    } else {
-        Exit::Failed
-    })
-}
-
-fn verify(m: &ArgMatches) -> Result<Exit, String> {
-    let roots: Vec<PathBuf> = m
-        .get_many::<PathBuf>("paths")
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
-    let store = renome_services::rom_hashes();
-    let mut progress = |done: u64, total: u64| {
-        if out::live() && total > 0 {
-            eprint!("\r{}   ", t("romScanning", &[("p", &(done * 100 / total))]));
-            if done == total {
-                eprintln!();
-            }
-        }
-    };
-    let Some(check) =
-        rom::integrity::verify(&roots, &store, &mut progress, &crate::stop::requested)
-    else {
-        store.save();
-        out::note(&t("romStopped", &[]));
-        return Ok(Exit::Stopped);
-    };
-    store.save();
-    if out::json() {
-        println!(
-            "{}",
-            serde_json::to_string(&check).map_err(|e| e.to_string())?
-        );
-    } else {
-        for c in &check.changed {
-            let inner = c
-                .inner
-                .as_deref()
-                .map(|i| format!(" ({i})"))
-                .unwrap_or_default();
-            println!(
-                "{}{inner}: {}",
-                out::path(&c.path),
-                out::red(&t("romVerifyChanged", &[]))
-            );
-        }
-        out::note(&t(
-            "romVerifySummary",
-            &[
-                ("compared", &check.compared),
-                ("recorded", &check.recorded),
-                ("changed", &check.changed.len()),
-                ("unreadable", &check.unreadable.len()),
-            ],
-        ));
-    }
-    Ok(if check.changed.is_empty() {
         Exit::Done
     } else {
         Exit::Failed

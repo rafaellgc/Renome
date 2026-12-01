@@ -784,3 +784,259 @@ no chdman. Os avisos vão em `THIRD-PARTY-NOTICES.md`.
   saída.
 - Fora: laserdisc, ARM no Windows/Linux, baixar DATs (o manual só lista os
   endereços dos projetos).
+
+## 21. Revisão do modelo do card Jogo (2026-11-30) — especificação
+
+Nada desta seção está feito. Ela registra as decisões tomadas com o usuário
+depois de ele apontar que o card, as janelas e os textos não correspondiam ao
+modo como coleções de ROMs são mantidas. A base foi a documentação pública e
+as capturas de tela de um gerenciador de referência e de dois tutoriais,
+lidas como descrição de comportamento (§0); as notas ficam fora do
+repositório.
+
+### 21.1 O que está errado hoje (verificado)
+
+- **Todos os DATs valem ao mesmo tempo.** Com uma pasta de centenas de DATs,
+  dois DATs do mesmo sistema (um com pai/clone e um comum) disputam os mesmos
+  arquivos, o nome dado depende de qual "ganhou", os faltantes de DATs sem
+  nenhum arquivo viram ruído e opções que só fazem sentido para um DAT (1G1R,
+  regiões, arranjo) não têm dono.
+- **Não existe "coleção".** A lista é ao mesmo tempo a coleção e a origem de
+  arquivos novos; "sobra" não tem sentido claro e o Reconstruir pede um
+  destino solto.
+- **O exame conta itens achados em qualquer lugar, não sets.** Testado com
+  um DAT sintético (pai e clone): um zip mesclado correto sai com os arquivos
+  do clone como "sobrando" e com "repetidos"; uma coleção não mesclada
+  correta sai com "repetidos". O exame não pergunta como a coleção está
+  guardada.
+- **O 1G1R está escondido** em linhas de texto (`single`, `prefer:`) no campo
+  "Jogos a olhar": sem lista ordenável; sem `prefer:` vence o primeiro jogo
+  na ordem do DAT; "World" e jogos sem região valem zero; a escolha olha só o
+  DAT (quem tem só a versão de um país vê o seu arquivo virar "desconhecido"
+  se preferir outro país); jogos sem pai/clone são agrupados por adivinhação
+  do título.
+- **Textos que enganam**: "Sistema (parte do nome do DAT)", "Arquivo solto",
+  "Compactado com um jogo inteiro", "Arranjo" só no Reconstruir,
+  "identificados/não identificados" em vez de "tenho/falta".
+
+### 21.2 Conceitos
+
+- **Biblioteca de DATs**: todos os DATs que a pessoa adicionou (arquivos ou
+  pastas, quantos quiser). Lida e indexada uma vez; não é usada inteira para
+  dar nomes.
+- **Coleção**: um sistema, **um DAT em uso**, a pasta onde a coleção mora e
+  as escolhas dela (seleção de jogos, arranjo, nomes, pastas). Um sistema com
+  mais de um DAT legítimo (por exemplo uma variante cifrada e uma decifrada,
+  ou um DAT só de BIOS) vira **coleções separadas**; uma coleção não junta
+  DATs.
+- **Pasta da coleção** (fixa, guardada com a coleção) e **origens**: os
+  arquivos da lista que estão dentro da pasta da coleção são a coleção (são
+  examinados e consertados no lugar); os que estão fora são origens (só
+  entram pela ação "completar a partir de outras pastas"). Sem pasta
+  definida, o card sugere a pasta comum dos arquivos da lista.
+- **Triagem** (ferramenta separada): uma pasta misturada passa pela
+  biblioteca inteira só para dizer de que sistema é cada arquivo e mandá-lo
+  para a pasta da coleção daquele sistema. Não aplica 1G1R, não audita, não
+  conta faltantes.
+
+### 21.3 Biblioteca de DATs
+
+- De cada DAT: nome do cabeçalho, **sistema** (o nome sem sufixos como
+  "(Parent-Clone)", versão e data), projeto (do cabeçalho, do autor ou do
+  endereço), versão, data, número de jogos, se tem **pai/clone** (algum
+  `cloneof`) e se o arranjo importa (§21.6).
+- Avisos: **dois DATs do mesmo sistema** e **um DAT mais novo que outro**
+  do mesmo sistema e projeto.
+- Guardada nas opções do programa (caminhos e o índice); um DAT que mudou de
+  data ou tamanho é lido de novo; um que sumiu aparece como não encontrado.
+- Janela própria: busca, agrupada por sistema; cada DAT mostra projeto, tipo
+  (com ou sem pai/clone), versão, data e **quantos arquivos da lista atual
+  ele reconhece**. Os que reconhecem vêm primeiro; os que não reconhecem
+  nada ficam em "Mostrar todos".
+
+### 21.4 DAT em uso e sugestão automática
+
+- O que cada DAT reconhece é medido pelo conteúdo: o CRC32 que zip e 7z
+  guardam no cabeçalho (sem descompactar) e, para arquivos soltos, os
+  códigos calculados em segundo plano com o cache que já existe. Pasta e
+  extensão só ordenam a busca; nunca decidem.
+- Estados no card (cor **sempre** com ícone e texto):
+
+  | Situação | Cor | Card |
+  |---|---|---|
+  | um DAT reconhece | verde | "Em uso: … · reconhece N de M", escolhido sozinho |
+  | vários DATs do mesmo sistema | âmbar | "Escolha um", com as diferenças (pai/clone ou não, data, quantos reconhece) |
+  | sistemas misturados | azul | "A lista tem jogos de K sistemas", oferece a Triagem ou ficar com os de um sistema |
+  | nenhum | cinza | "Nenhum DAT da biblioteca reconhece", com Adicionar DATs |
+
+- **Nada muda sozinho** depois de escolhido: a sugestão automática só age
+  quando não há DAT em uso; se a lista mudar e o DAT em uso reconhecer
+  poucos arquivos, o card avisa e a troca é da pessoa.
+- Preferência por sistema (opcional): "neste sistema, use sempre o DAT com
+  pai/clone"; com ela, o desempate passa a ser automático.
+- **Sem DAT em uso, o card fica inativo**: só o quadro do DAT funciona, com
+  uma linha dizendo por quê. As ferramentas que não dependem de DAT (CHD,
+  patches, converter compactados avulsos) saem do card (§21.8).
+
+### 21.5 Seleção de jogos (um por jogo, 1G1R)
+
+- **Só com DAT com pai/clone.** Sem ele, a opção aparece desligada com o
+  motivo. Nenhuma família é adivinhada pelo título.
+- **Modos**: todos os jogos, ou um por jogo. Para ligar o um por jogo, a
+  única lista obrigatória é a de **regiões**; a de idiomas é opcional.
+- **Tipos de versão em três estados**, cada um: *aceitar*, *só se não houver
+  outra* (entra apenas quando a família não tem versão melhor desse ponto de
+  vista) ou *nunca*. Tipos: beta, protótipo, demo, amostra, sem licença,
+  pirata, aftermarket/homebrew, programa, BIOS, dump ruim, relançamentos e
+  coletâneas (etiquetas de relançamento digital, coletânea, edição mini).
+- **Critérios em ordem, comparados um a um** (o primeiro que diferencia duas
+  versões decide). Ordem padrão, que a pessoa pode reordenar:
+  1. dump bom antes de dump ruim;
+  2. oficial antes de sem licença/aftermarket, antes de beta, antes de
+     protótipo, antes de demo;
+  3. **região**, pela lista ordenada da pessoa. A lista é **lida do DAT**
+     (todas as regiões que aparecem nos nomes, em ordem alfabética, porque
+     cada projeto tem o seu padrão): a pessoa tira as que não quer e sobe ou
+     desce as que ficam. Uma versão de várias regiões vale pela melhor
+     delas; "World" é uma entrada como as outras. Uma família que só tem
+     versões de regiões tiradas da lista fica de fora, a menos que a pessoa
+     ligue "aceitar, por último, jogos que só existem em regiões fora da
+     lista";
+  4. **idioma**, **opcional**: a lista também é **lida do DAT** (os
+     códigos de idioma das etiquetas), com **todos desmarcados**; a pessoa
+     marca só os que quer e os ordena. Nenhum marcado = o critério é pulado
+     (muitos DATs nem trazem essa informação). Os idiomas de uma versão:
+     a **etiqueta explícita** vale sempre (`(Japan) (En)` conta como
+     inglês); sem ela, o idioma vem da região quando a região tem um idioma
+     só (`(USA)` inglês, `(Japan)` japonês, `(Brazil)` português; tabela
+     própria a partir das convenções públicas de nomes); uma região de
+     vários idiomas sem etiqueta (`(Europe)`) fica sem idioma conhecido e
+     não ganha nem perde neste critério;
+  5. revisão mais alta (Rev, v1.x);
+  6. lançamento original antes de relançamento ou coletânea;
+  7. verificado pelo DAT antes de não verificado;
+  8. o pai antes do clone;
+  9. a ordem do DAT (para a escolha ser sempre a mesma).
+- **Por quê**: cada família guarda o critério que decidiu ("Região: 1ª da
+  sua lista", "Rev 1 é mais nova"), mostrado no relatório e na dica da
+  linha.
+- **Pelo que você tem**, sem esconder o melhor: para cada família, a versão
+  **ideal** (a melhor do DAT) e a melhor **que você tem**:
+  - tem a ideal → completo;
+  - tem uma pior → ela fica, marcada **"existe versão melhor"**, e entra na
+    lista de **melhorias possíveis** (exportável como DAT do que falta);
+  - não tem nenhuma → falta a ideal;
+  - versões a mais da mesma família → **fora do 1G1R**, continuam
+    conhecidas (não viram sobra); podem ir para a pasta de backup se a
+    pessoa pedir.
+- O filtro em texto continua como "avançado" (é o `--filter` do CLI); as
+  linhas antigas `single` e `prefer:` são convertidas para a seleção nova ao
+  abrir uma regra salva.
+
+### 21.6 Arranjo só onde faz sentido; exame por set
+
+- O campo pai/clone serve a duas coisas: em consoles, "outra versão do mesmo
+  jogo" (cada arquivo é completo e funciona sozinho; serve só ao 1G1R); em
+  arcade, "este set usa arquivos do pai ou de uma BIOS" (aí o arranjo
+  importa).
+- **O arranjo importa num DAT** quando algum item tem `merge`, algum jogo
+  depende de outro (`romof`, BIOS, dispositivos) ou o mesmo conteúdo aparece
+  em mais de um jogo da família. Decidido por DAT, sem perguntar. Fora
+  disso, a opção nem aparece e cada arquivo (ou compactado) é um set
+  completo.
+- Onde importa, a coleção diz **como os sets estão guardados** (não
+  mesclado, dividido, mesclado) e o exame passa a ser **por set**: o set é o
+  compactado ou pasta com o nome do jogo e deve ter exatamente o que o
+  arranjo pede.
+- Estados de set: completo; incompleto; faltando; nome errado; só
+  maiúsculas; **sobra** (arquivo que o set não pede); **fora do lugar**
+  (arquivo do clone no pai, ou o contrário, para o arranjo declarado); set
+  repetido (o mesmo set em dois lugares). Arquivos compartilhados de
+  propósito no arranjo não mesclado não são "repetidos".
+
+### 21.7 Na lista: estado e faltantes
+
+- Depois do exame, cada linha tem um ícone com texto: completo (✓ verde),
+  incompleto (◐ âmbar, "faltam N"), nome errado (✎, a prévia já mostra o
+  nome novo), existe versão melhor (↑), fora do 1G1R (○), sobra (+),
+  desconhecido para este DAT (?).
+- **Jogos faltantes aparecem na lista como linhas apagadas**, pelo mesmo
+  mecanismo dos episódios faltantes das séries. Com 1G1R, só a versão ideal
+  de cada jogo. É uma opção ("Mostrar faltantes na lista"), respeita os
+  filtros da lista (só incompletos, só faltantes, busca) e a contagem fica na
+  barra de baixo; a lista precisa continuar rápida com dezenas de milhares de
+  faltantes.
+
+### 21.8 O card, nesta ordem
+
+1. **DAT em uso** (uma linha: nome, cor, quantos reconhece, **Trocar…**).
+   Sem ele, o resto fica inativo.
+2. **Coleção**: pasta; como os sets estão guardados (só se o arranjo
+   importa); formato (zip, 7z, pasta).
+3. **Seleção de jogos** (§21.5).
+4. **Examinar**, e os consertos do resultado: renomear (prévia na lista,
+   Renomear e Histórico, como hoje); tirar sobras e versões fora do 1G1R
+   para a **pasta de backup** (substitui quarentena e `_replaced`, um nome
+   só); corrigir nomes dentro dos compactados; **completar a partir de
+   outras pastas** (o Reconstruir apontado para a coleção); DAT do que falta,
+   das melhorias e listas tenho/falta.
+5. **Nomes e pastas**: modelos de nome, pastas e modelo de frontend,
+   empacotar em zip, playlists `.m3u` para jogos de vários discos (como a
+   regra de música cria playlists).
+6. **Ferramentas da coleção**: converter a coleção (arranjo e formato juntos,
+   no lugar); conferir corrupção silenciosa como opção do exame (ler tudo e
+   comparar).
+7. **Avançado** (recolhido): cabeçalhos de outros sistemas, ler tudo de
+   novo, poupar o computador.
+
+Os utilitários que não dependem de DAT (imagens CHD, patches, converter
+compactados avulsos) ficam num menu **Utilitários ▾** no próprio card,
+sempre ativo, mesmo sem DAT em uso: escolher um abre a janela dele, com as
+suas opções (ninguém usa dois ao mesmo tempo). Criar DAT de uma pasta e comparar
+DATs ficam na janela da biblioteca.
+
+### 21.9 Perfis ("Minhas coleções") e DAT novo — por último
+
+- Uma tela com as coleções da pessoa (DAT, pasta, escolhas e o estado do
+  último exame: "tenho N de M", data), para abrir, examinar de novo e ver o
+  que falta.
+- **DAT novo do mesmo sistema**: o Renome reconhece a atualização, mantém as
+  escolhas, mostra o que mudou (a comparação de DATs que já existe: jogos
+  novos, removidos, renomeados) e oferece renomear a coleção para os nomes
+  novos, com prévia e desfazer.
+
+### 21.10 Textos
+
+Um glossário único em pt, en e es com os termos da comunidade (set, pai,
+clone, não mesclado, dividido, mesclado, tenho/falta, sobra, fora do lugar,
+DAT do que falta) e revisão de cada rótulo do card, das janelas e do manual,
+que é reescrito pela ordem do ciclo, com as limitações ditas com clareza.
+
+### 21.11 Linha de comando
+
+Mesma lógica no núcleo. A escolher na implementação: a coleção como perfil
+salvo (`rom --collection NOME`) ao lado do `--dat` atual; a seleção de jogos
+em opções próprias (`--1g1r`, `--region`, `--lang`, `--prefer`, tipos em
+três estados) além do `--filter`; `rom triage` para a triagem; `--arrangement`
+só aceito para DATs em que o arranjo importa.
+
+### 21.12 Ordem de implementação
+
+1. Biblioteca de DATs, coleção com um DAT em uso, sugestão automática e card
+   inativo sem DAT.
+2. Motor do 1G1R (§21.5), com testes sintéticos.
+3. Exame por set com arranjo (§21.6), com testes sintéticos nos três arranjos.
+4. Card refeito (§21.8), ícones e faltantes na lista (§21.7).
+5. Triagem.
+6. Textos e manual (§21.10).
+7. Perfis e DAT novo (§21.9).
+8. Validação com a pasta de teste do usuário (consoles com pai/clone, arcade
+   nos três arranjos, discos com CHD) antes de qualquer commit.
+
+### 21.13 Decididas depois (2026-11-30)
+
+- Utilitários: menu **Utilitários ▾** no card (§21.8).
+- Regiões e idiomas lidos do DAT, ordenáveis; idiomas opcionais (§21.5).
+- Regras salvas com vários DATs: todos vão para a biblioteca e o DAT em uso
+  passa a ser o que a sugestão automática escolher (ou a pessoa, quando houver
+  mais de um candidato); **um único DAT ativo** por coleção é a regra.

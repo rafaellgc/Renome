@@ -54,6 +54,23 @@
     }
   }
 
+  /** Writes a DAT of what is missing (for each DAT with something missing). */
+  async function fixdat() {
+    try {
+      const said = await roms.fixdat();
+      if (said) told(true, said);
+    } catch (e) {
+      told(false, tError(e));
+    }
+  }
+
+  /** The mark of a game in the choice of one per family (none for the kept one). */
+  const pickText = (p: import("./types").RomPick): { text: string; tip: string } | null =>
+    typeof p === "object"
+      ? { text: `↑ ${t("romRowBetter")}`, tip: t("romRowBetterTip", { ideal: p.better }) }
+      : p === "outside"
+        ? { text: `○ ${t("romRowOutside")}`, tip: t("romRowOutsideTip") }
+        : null;
   const verdictText = (v: RomVerdict) => t(`romVerdict${v[0].toUpperCase()}${v.slice(1)}` as Key);
   const stateText = (s: RomState) => t(`romState${s[0].toUpperCase()}${s.slice(1)}` as Key);
   const hintText = (h: string | null) => (h === "otherSize" ? t("romHintOtherSize") : h === "otherContent" ? t("romHintOtherContent") : "");
@@ -129,7 +146,7 @@
 
   type ListState = { groups: RomGroup[]; sets: RomGroup[][]; total: number; loaded: number; loading: boolean; started: boolean };
   const empty = (): ListState => ({ groups: [], sets: [], total: 0, loaded: 0, loading: false, started: false });
-  let lists = $state<Record<RomListKind, ListState>>({ unknown: empty(), repeated: empty(), ambiguous: empty(), unreadable: empty(), ignored: empty(), left: empty() });
+  let lists = $state<Record<RomListKind, ListState>>({ unknown: empty(), repeated: empty(), ambiguous: empty(), unreadable: empty(), ignored: empty(), left: empty(), changed: empty() });
 
   /** Adds the next page of a list. */
   async function more(kind: RomListKind) {
@@ -160,16 +177,16 @@
 
   // A list opens with its first page.
   $effect(() => {
-    const kinds: RomListKind[] = tab === "unknown" ? ["unknown"] : tab === "repeated" ? ["repeated"] : tab === "other" ? ["ambiguous", "unreadable", "left", "ignored"] : [];
+    const kinds: RomListKind[] = tab === "unknown" ? ["unknown"] : tab === "repeated" ? ["repeated"] : tab === "other" ? ["changed", "ambiguous", "unreadable", "left", "ignored"] : [];
     for (const k of kinds) {
       const n = r ? r[k] : 0;
       if (n && !lists[k].started) more(k);
     }
   });
 
-  const otherCount = $derived(r ? r.ambiguous + r.unreadable + r.ignored + r.left : 0);
+  const otherCount = $derived(r ? (r.changed ?? 0) + r.ambiguous + r.unreadable + r.ignored + r.left : 0);
   const idleLine = $derived(sum && sum.idleDats ? t("romIdleDats", { dats: num(sum.idleDats), games: num(sum.idleGames) }) : "");
-  const sectionTitle: Record<string, Key> = { ambiguous: "romAmbiguous", unreadable: "romUnreadable", left: "romCountLeft", ignored: "romIgnoredTitle" };
+  const sectionTitle: Record<string, Key> = { changed: "romChangedTitle", ambiguous: "romAmbiguous", unreadable: "romUnreadable", left: "romCountLeft", ignored: "romIgnoredTitle" };
 </script>
 
 {#snippet folders(groups: RomGroup[])}
@@ -200,7 +217,7 @@
 {#snippet game(e: RomEntry)}
   {@const dirs = dirsOf(e)}
   <details class="game" open={e.verdict === "partial"}>
-    <summary><span class="badge {e.verdict}">{verdictText(e.verdict)}</span> {e.name}{#if e.description && e.description !== e.name}<small class="muted">{" — " + e.description}</small>{/if}{#if e.verdict === "absent" && e.files}<small class="muted">{" · " + t("romFilesInGame", { n: num(e.files) })}</small>{/if}</summary>
+    <summary><span class="badge {e.verdict}">{verdictText(e.verdict)}</span>{#if e.pick}{@const p = pickText(e.pick)}{#if p}<span class="badge pick" title={p.tip}>{p.text}</span>{/if}{/if} {e.name}{#if e.description && e.description !== e.name}<small class="muted">{" — " + e.description}</small>{/if}{#if e.verdict === "absent" && e.files}<small class="muted">{" · " + t("romFilesInGame", { n: num(e.files) })}</small>{/if}</summary>
     {#if dirs.length}<div class="where muted" title={dirs.join("\n")}>{t("romPlaceIn", { dir: dirs.join(" · ") })}</div>{/if}
     <ul class="items">
       {#each e.items as it, ii (ii)}
@@ -236,16 +253,31 @@
           <span class="chip">{t("romCountUnknown", { n: num(sum.unknown) })}</span>
           <span class="chip">{t("romCountRepeated", { n: num(sum.repeated) })}</span>
           <span class="chip">{t("romCountFiles", { n: num(sum.files) })}</span>
+          {#if r.changed}<span class="chip bad" title={t("romChangedTip")}>⚠ {t("romCountChanged", { n: num(r.changed) })}</span>{/if}
           {#if sum.badDumps}<span class="chip warn">{t("romCountBad", { n: num(sum.badDumps) })}</span>{/if}
+          {#if sum.oneGame}
+            <span class="chip" title={t("romCountOneGameTip")}>{t("romCountOneGame")}</span>
+            {#if sum.upgrades}<span class="chip warn">↑ {t("romCountUpgrades", { n: num(sum.upgrades) })}</span>{/if}
+            {#if sum.outside}<span class="chip">○ {t("romCountOutside", { n: num(sum.outside) })}</span>{/if}
+          {/if}
         </div>
         {#if idleLine}<p class="muted small">{idleLine}</p>{/if}
-        <div class="row">
-          <span class="muted">{t("romExportReport")}</span>
-          <button disabled={!!roms.exporting} onclick={() => exportReport("txt")}>TXT</button>
-          <button disabled={!!roms.exporting} onclick={() => exportReport("csv")}>CSV</button>
-          <button disabled={!!roms.exporting} onclick={() => exportReport("json")}>JSON</button>
-          {#if roms.exporting}<span class="muted" role="status">{t("romExporting", { done: num(roms.exporting.done), total: num(roms.exporting.total) })}</span>{/if}
-          {#if message}<span class:error={failed} role="status">{message}</span>{/if}
+        <div class="exports">
+          <div class="row">
+            <span class="muted label">{t("romExportReportLabel")}</span>
+            <button disabled={!!roms.exporting} onclick={() => exportReport("txt")}>TXT</button>
+            <button disabled={!!roms.exporting} onclick={() => exportReport("csv")}>CSV</button>
+            <button disabled={!!roms.exporting} onclick={() => exportReport("json")}>JSON</button>
+          </div>
+          <div class="row">
+            <span class="muted label">{t("romExportLists")}</span>
+            <button onclick={() => exportList("present")}>{t("romExportPresent")}</button>
+            <button onclick={() => exportList("missing")}>{t("romExportMissing")}</button>
+            <label class="check"><input type="checkbox" bind:checked={withDescription} />{t("romExportDesc")}</label>
+            <button onclick={fixdat} title={t("romFixdatHint")}>{t("romFixdat")}</button>
+          </div>
+          {#if roms.exporting}<p class="muted small" role="status">{t("romExporting", { done: num(roms.exporting.done), total: num(roms.exporting.total) })}</p>{/if}
+          {#if message}<p class="small" class:error={failed} role="status">{message}</p>{/if}
         </div>
 
         <nav class="tabs" aria-label={t("romReportTitle")}>
@@ -256,13 +288,10 @@
 
         {#if tab === "games"}
           <div class="row">
+            <span class="muted small">{t("romShowLabel")}</span>
             <label class="check"><input type="checkbox" checked={roms.show.complete} onchange={(e) => setShow("complete", e.currentTarget.checked)} />{t("romShowComplete")}</label>
             <label class="check"><input type="checkbox" checked={roms.show.partial} onchange={(e) => setShow("partial", e.currentTarget.checked)} />{t("romShowPartial")}</label>
             <label class="check"><input type="checkbox" checked={roms.show.absent} onchange={(e) => setShow("absent", e.currentTarget.checked)} />{t("romShowAbsent")}</label>
-            <span class="spacer"></span>
-            <label class="check"><input type="checkbox" bind:checked={withDescription} />{t("romExportDesc")}</label>
-            <button onclick={() => exportList("present")}>{t("romExportPresent")}</button>
-            <button onclick={() => exportList("missing")}>{t("romExportMissing")}</button>
           </div>
           {#if !r.dats.length}<p class="muted">{t("romNoDatWithFiles")}</p>{/if}
           {#each r.dats as d (d.index)}
@@ -304,7 +333,7 @@
           {/each}
           {@render moreButton("repeated")}
         {:else}
-          {#each ["ambiguous", "unreadable", "left", "ignored"] as const as kind (kind)}
+          {#each ["changed", "ambiguous", "unreadable", "left", "ignored"] as const as kind (kind)}
             {#if r[kind]}
               <h4>{t(sectionTitle[kind], { n: num(r[kind]) })}{kind === "ignored" ? ` (${num(r[kind])})` : ""}</h4>
               {@render folders(lists[kind].groups)}
@@ -331,9 +360,12 @@
   .spacer { flex: 1; }
   .check { display: inline-flex; align-items: center; gap: 6px; }
   .summary { display: flex; flex-wrap: wrap; gap: 6px; }
+  .exports { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--row-line); border-radius: 6px; }
+  .exports .label { min-width: 9em; font-size: var(--fs-sm); }
   .chip { padding: 1px 9px; border-radius: 10px; font-size: var(--fs-sm); background: var(--surface-2); color: var(--muted); }
   .chip.ok { background: var(--success-soft); color: var(--success); }
   .chip.warn { background: var(--accent-soft); color: var(--accent); }
+  .chip.bad { background: var(--danger-soft, var(--surface-2)); color: var(--danger); font-weight: 600; }
   .folder { margin-bottom: 8px; }
   .dir { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; border-bottom: 1px solid var(--row-line); padding-bottom: 2px; }
   .names { list-style: none; margin: 2px 0 0 14px; padding: 0; }
@@ -354,6 +386,7 @@
   .badge { display: inline-block; min-width: 72px; padding: 0 6px; border-radius: 9px; font-size: var(--fs-xs); text-align: center; background: var(--surface-2); color: var(--muted); }
   .badge.complete { background: var(--success-soft); color: var(--success); }
   .badge.partial { background: var(--accent-soft); color: var(--accent); }
+  .badge.pick { margin-left: 4px; min-width: 0; }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--row-line); }
   .tabs button { border: none; background: none; color: var(--muted); border-radius: 6px 6px 0 0; }
   .tabs button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }

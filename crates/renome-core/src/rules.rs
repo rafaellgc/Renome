@@ -529,9 +529,6 @@ pub enum Rule {
         /// The DAT files (or folders of them), one path per line.
         #[serde(default)]
         dats: String,
-        /// Only the DATs whose name has this text.
-        #[serde(default)]
-        system: String,
         /// A loose file's name, from the DAT's fields (`{game}`, `{file}`…).
         #[serde(default = "rom_loose")]
         loose_name: String,
@@ -550,7 +547,7 @@ pub enum Rule {
         #[serde(default)]
         by_dat: bool,
         /// Instead of the DAT's folder: the folders this pattern says, apart
-        /// by `/` (`{folder}/{letter}`; fields `{folder}` `{system}` `{game}`
+        /// by `/` (`{region}/{letter}`; fields `{system}` `{game}`
         /// `{title}` `{letter}` `{region}` `{languages}`).
         #[serde(default)]
         folders: String,
@@ -561,6 +558,10 @@ pub enum Rule {
         /// renames; the files go into it, and the undo takes them out).
         #[serde(default)]
         pack: bool,
+        /// The format each game is packed in, and the archives of the list
+        /// are converted to: `zip`, `zipZstd`, `sevenZ` or `folders`.
+        #[serde(default = "rom_pack_as")]
+        pack_as: String,
         /// Which games are looked at: one term per line (text, `/regex/`,
         /// `region:Europe`, a leading `-` leaves out); see
         /// [`crate::rom::Filter`]. Empty: all.
@@ -575,11 +576,30 @@ pub enum Rule {
         /// priority (slower, and the computer stays free for other uses).
         #[serde(default)]
         gentle: bool,
-        /// A front end or device whose folders `{folder}` gives (the id of
-        /// a model, or the path of a JSON file of the person's); see
-        /// [`crate::rom::frontend`]. Empty: none.
+        /// One game per family (only for DATs that say which games are
+        /// versions of one another); see [`crate::rom::select`].
         #[serde(default)]
-        frontend: String,
+        one_game: bool,
+        /// The regions in the order liked, one per line (as the DAT
+        /// writes them).
+        #[serde(default)]
+        regions: String,
+        /// Families with versions only of regions not in the list are
+        /// taken too, after every other.
+        #[serde(default)]
+        outside_regions: bool,
+        /// The language codes in the order liked, one per line (empty:
+        /// not a criterion).
+        #[serde(default)]
+        languages: String,
+        /// What is done with each kind of version, `kind=yes|fallback|never`
+        /// one per line (a kind not named: its default).
+        #[serde(default)]
+        kinds: String,
+        /// The criteria's order, words separated by commas (empty: the
+        /// default order).
+        #[serde(default)]
+        criteria: String,
     },
     /// Subtitle tools (see [`crate::subtext`], [`crate::mkvsubs`]): other
     /// text formats named `.srt` (the app then makes them SubRip); the
@@ -609,6 +629,10 @@ pub enum Rule {
         #[serde(default)]
         extract_langs: String,
     },
+}
+
+fn rom_pack_as() -> String {
+    "zip".into()
 }
 
 fn rom_loose() -> String {
@@ -773,6 +797,9 @@ impl Places {
     }
 }
 
+// A rename has a handful of steps: the size of the plain rule (the ROM
+// rule holds many fields) costs nothing worth a box in every match.
+#[allow(clippy::large_enum_variant)]
 enum Compiled {
     /// Replace text: what was typed, in any of its forms (see
     /// [`text::find_typed`]).
@@ -1210,17 +1237,14 @@ fn rule_move(rule: &Rule, ctx: &Ctx, stem: &str) -> Option<Move> {
     }
     if !ctx.file.is_dir
         && let Rule::Rom {
-            by_dat,
-            folders,
-            frontend,
-            ..
+            by_dat, folders, ..
         } = rule
         && let Some(r) = ctx.rom
         && r.fate != crate::rom::Fate::Ignored
         && !r.dat.is_empty()
     {
         let levels = if !folders.trim().is_empty() {
-            crate::rom::folder_levels(folders, frontend, &r.dat, &r.game)
+            crate::rom::folder_levels(folders, &r.dat, &r.game)
         } else if *by_dat {
             vec![crate::rom::folder_name(&r.dat)]
         } else {
@@ -1311,18 +1335,9 @@ fn compile(rule: &Rule) -> Result<Option<Compiled>, (&'static str, String)> {
             archive_name,
             filter,
             header_rules,
-            frontend,
             folders,
             ..
         } => {
-            if let Err(e) = crate::rom::frontend::check(frontend) {
-                let key = match e.as_str() {
-                    "romFrontendFile" => "romFrontendFile",
-                    "romFrontendUnknown" => "romFrontendUnknown",
-                    _ => "romFrontendBad",
-                };
-                return Err((key, frontend.clone()));
-            }
             if crate::rom::check_folders(folders).is_err() {
                 return Err(("romTemplateField", folders.clone()));
             }

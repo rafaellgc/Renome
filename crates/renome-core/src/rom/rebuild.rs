@@ -536,6 +536,7 @@ fn read_sources(
         fresh: o.fresh,
         rules: &rules,
         gentle: o.gentle,
+        changed: None,
     };
     let containers: Vec<Container> = examine_all(&paths, &how, store, progress, cancelled)?;
     for c in containers {
@@ -1505,6 +1506,8 @@ pub fn run(
             out.stopped = true;
             break;
         }
+        // The sets written so far, of all (the moves after count bytes).
+        (hooks.progress)(n as u64, todo.len() as u64);
         let temp = new_path(&g.target);
         if g.disk
             && let Some(dir) = temp.parent()
