@@ -94,6 +94,7 @@
         if (r.pick === "outside") return { icon: "○", cls: "faint", tip: t("romMarkOutside") };
         if (r.pick && typeof r.pick === "object") return { icon: "↑", cls: "info", tip: t("romMarkBetter", { ideal: r.pick.better }) };
         if (r.missing) return { icon: "◐", cls: "warn", tip: t("romMarkPartial", { n: r.missing }) };
+        if (r.extra) return { icon: "✓", cls: "ok", tip: t("romRowDroppedTip", { n: r.extra }) };
         return { icon: "✓", cls: "ok", tip: t("romMarkOk") };
       case "partial":
         return { icon: "◐", cls: "warn", tip: t("romMarkPartial", { n: r.missing ?? 0 }) };

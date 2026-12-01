@@ -2165,22 +2165,6 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "argRomHeaderRule",
-        [
-            "Cabeçalho de outro sistema: \"sig HEX TAMANHO\" ou \"size MÓDULO RESTO TAMANHO\"; repita para vários",
-            "Header of another system: \"sig HEX LENGTH\" or \"size MODULUS REMAINDER LENGTH\"; repeat for several",
-            "Cabecera de otro sistema: \"sig HEX LARGO\" o \"size MÓDULO RESTO LARGO\"; repite para varias",
-        ],
-    ),
-    (
-        "romBadHeaderRule",
-        [
-            "Regra de cabeçalho inválida: use \"sig HEX TAMANHO\" ou \"size MÓDULO RESTO TAMANHO\"",
-            "Invalid header rule: use \"sig HEX LENGTH\" or \"size MODULUS REMAINDER LENGTH\"",
-            "Regla de cabecera no válida: usa \"sig HEX LARGO\" o \"size MÓDULO RESTO LARGO\"",
-        ],
-    ),
-    (
         "argRomFixOut",
         [
             "Pasta onde gravar os DATs (padrão: a pasta atual)",

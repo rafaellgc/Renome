@@ -44,8 +44,6 @@ pub struct Options {
     pub threads: usize,
     /// Read everything again, not trusting what was kept.
     pub fresh: bool,
-    /// Headers of other systems the person added (see [`super::headers`]).
-    pub header_rules: String,
     /// Spare the computer: one file at a time, at a lower priority.
     pub gentle: bool,
     /// List the items nobody has dumped.
@@ -64,7 +62,6 @@ impl Default for Options {
             extensions: Vec::new(),
             threads: 0,
             fresh: false,
-            header_rules: String::new(),
             gentle: false,
             show_nodump: true,
             loose_name: "{file}".into(),
@@ -362,10 +359,11 @@ pub struct FileResult {
     /// loose or whole file, in the archive for one left alone.
     pub missing: usize,
     /// How many files in an archive the DAT does not know (or that are
-    /// not the game's).
+    /// not the game's); for one identified, those it is written without.
     pub extra: usize,
     /// For an archive that holds a whole game: the files inside whose
-    /// names are not the DAT's, as (name now, name in the DAT).
+    /// names are not the DAT's, as (name now, name in the DAT), and the
+    /// files no DAT knows, which are left out (name now, empty).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inside: Vec<(String, String)>,
     /// With one game per family: what became of its game in the choice.
@@ -684,7 +682,9 @@ pub fn check_folders(t: &str) -> Result<(), String> {
 
 /// The folders of a game's file by a pattern (`{region}/{letter}`): the
 /// levels are apart by `/` in the pattern, each filled in and made fit for a
-/// folder name; a level that comes out empty is left out.
+/// folder name; a level that comes out empty is left out. `{region}` is
+/// one region here (see [`super::filter::folder_region`]), so a game of
+/// several does not make a folder of its own.
 pub fn folder_levels(pattern: &str, dat: &str, game: &str) -> Vec<String> {
     pattern
         .split(['/', '\\'])
@@ -699,7 +699,7 @@ pub fn folder_levels(pattern: &str, dat: &str, game: &str) -> Vec<String> {
                     "game" => out.push_str(game),
                     "title" => out.push_str(super::filter::title(game)),
                     "letter" => out.push_str(&super::filter::letter(game)),
-                    "region" => out.push_str(&super::filter::region(game)),
+                    "region" => out.push_str(&super::filter::folder_region(game)),
                     "languages" => {
                         out.push_str(&super::filter::languages(game).collect::<Vec<_>>().join(","))
                     }
@@ -864,14 +864,12 @@ pub fn scan(
         opts.threads
     };
     let wanted = |s: u64| index.wanted(s);
-    let rules = super::headers::Rules::parse(&opts.header_rules)?;
     let changed = std::sync::Mutex::new(Vec::new());
     let how = Reading {
         wanted: &wanted,
         strong: index.needs_strong,
         threads,
         fresh: opts.fresh,
-        rules: &rules,
         gentle: opts.gentle,
         changed: opts.fresh.then_some(&changed),
     };
@@ -1250,39 +1248,29 @@ fn plan(
     let mut taken_content: HashSet<(u64, u32)> = HashSet::new();
     for (path, parts) in &by_path {
         let archive = parts.iter().any(|f| f.place.inner.is_some());
+        // An archive with a whole game and files no DAT knows: it is named
+        // for the game, and those files are left out when it is written
+        // again (the old one is kept, as for the names inside).
+        let (known, unknown): (Vec<&Found>, Vec<&Found>) =
+            parts.iter().copied().partition(|f| !f.refs.is_empty());
+        let trimmed = archive && !unknown.is_empty() && !known.is_empty();
+        let parts: &Vec<&Found> = if trimmed { &known } else { parts };
         let target = if archive {
             archive_name(index, parts, opts)
         } else {
             loose_name(index, parts[0], opts, report)
         };
-        let Some((new_stem_or_name, dat, game)) = target else {
-            // Nothing a DAT names it by: unknown, or an archive that holds
-            // only part of a game (or more than one), or a file that fits
-            // several.
-            let mut result = FileResult::default();
-            if report.ambiguous.iter().any(|p| p.path == *path) {
-                result.fate = Fate::Ambiguous;
-            } else if parts.iter().all(|f| f.refs.is_empty()) {
-                result.fate = Fate::Unknown;
-            } else if let Some(c) = closest(index, parts) {
-                result.fate = if c.extra > 0 {
-                    Fate::Extras
-                } else {
-                    Fate::Partial
-                };
-                result.dat = index.dats[c.key.0 as usize].name.clone();
-                result.game = index.dats[c.key.0 as usize].entries[c.key.1 as usize]
-                    .name
-                    .clone();
-                result.missing = c.missing;
-                result.extra = c.extra;
-                if !c.leftovers.is_empty() {
-                    extras.entry(c.key).or_default().extend(c.leftovers);
-                }
-            } else {
-                result.fate = Fate::Partial;
+        let target = match target {
+            None if trimmed => {
+                // Not a whole game without them either: as it was.
+                let all: Vec<&Found> = known.iter().chain(&unknown).copied().collect();
+                plan_left_alone(index, &all, path, report, &mut extras);
+                continue;
             }
-            report.files.insert(path.to_path_buf(), result);
+            t => t,
+        };
+        let Some((new_stem_or_name, dat, game)) = target else {
+            plan_left_alone(index, parts, path, report, &mut extras);
             continue;
         };
         let current = path
@@ -1321,13 +1309,26 @@ fn plan(
             ),
             _ => (String::new(), 0, String::new(), 0),
         };
-        let inside = if archive {
+        let mut inside = if archive {
             locate(index, parts[0], &dat, &game)
                 .map(|r| inner_renames(index, parts, r.dat, r.entry))
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
+        if trimmed {
+            // Left out: an empty new name.
+            for f in &unknown {
+                inside.push((f.place.inner.clone().unwrap_or_default(), String::new()));
+            }
+            inside.sort();
+            if let Some(r) = locate(index, parts[0], &dat, &game) {
+                extras
+                    .entry((r.dat, r.entry))
+                    .or_default()
+                    .extend(unknown.iter().map(|f| f.place.clone()));
+            }
+        }
         let mut result = FileResult {
             fate: Fate::Identified,
             name: rename.then(|| new_name.clone()),
@@ -1337,7 +1338,7 @@ fn plan(
             pack,
             game_files,
             missing,
-            extra: 0,
+            extra: if trimmed { unknown.len() } else { 0 },
             inside,
             pick: None,
         };
@@ -1432,6 +1433,42 @@ fn plan(
         }
     }
     extras
+}
+
+/// An archive or file no DAT names: unknown, an archive that holds only
+/// part of a game (or more than one, or another game's files beside it),
+/// or a file that fits several. Its leftovers go to `extras`.
+fn plan_left_alone(
+    index: &Index,
+    parts: &[&Found],
+    path: &Path,
+    report: &mut Report,
+    extras: &mut HashMap<(u32, u32), Vec<Place>>,
+) {
+    let mut result = FileResult::default();
+    if report.ambiguous.iter().any(|p| p.path == *path) {
+        result.fate = Fate::Ambiguous;
+    } else if parts.iter().all(|f| f.refs.is_empty()) {
+        result.fate = Fate::Unknown;
+    } else if let Some(c) = closest(index, parts) {
+        result.fate = if c.extra > 0 {
+            Fate::Extras
+        } else {
+            Fate::Partial
+        };
+        result.dat = index.dats[c.key.0 as usize].name.clone();
+        result.game = index.dats[c.key.0 as usize].entries[c.key.1 as usize]
+            .name
+            .clone();
+        result.missing = c.missing;
+        result.extra = c.extra;
+        if !c.leftovers.is_empty() {
+            extras.entry(c.key).or_default().extend(c.leftovers);
+        }
+    } else {
+        result.fate = Fate::Partial;
+    }
+    report.files.insert(path.to_path_buf(), result);
 }
 
 /// The reference of the DAT and game named, among what `f` was found to be.
@@ -1912,6 +1949,10 @@ mod tests {
         assert_eq!(
             folder_levels("{region}//{title}", dat_name, "Pac (USA)"),
             ["USA", "Pac"]
+        );
+        assert_eq!(
+            folder_levels("{region}/{letter}", dat_name, "Pac (Japan, USA)"),
+            ["USA", "P"]
         );
         assert!(check_folders("{system}/{letter}").is_ok());
         assert!(check_folders("{file}").is_err());

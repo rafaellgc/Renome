@@ -193,6 +193,9 @@ pub struct Jobs {
     /// (where each is after the renames) to bring to it (ROM rule).
     pub rom_format: Option<renome_core::rom::rebuild::Output>,
     pub rom_convert: Vec<PathBuf>,
+    /// Where the archives the two above replace go: `_replaced` in the
+    /// folder the games came from (none: beside them, where they are).
+    pub rom_originals: Option<PathBuf>,
 }
 
 /// The format the Game rule packs its games in, when it packs them.
@@ -250,6 +253,23 @@ fn rom_inside_jobs(pairs: &[Pair]) -> Vec<(PathBuf, Vec<(String, String)>)> {
             (!r.inside.is_empty()).then(|| (p.to.clone(), r.inside.clone()))
         })
         .collect()
+}
+
+/// `_replaced` in the folder the renamed games came from (the one all of
+/// them were under), so that a rename to another folder leaves the old
+/// archives at the source, not among the new ones; none when nothing was
+/// moved or the games came from places with nothing in common.
+fn rom_originals<'a>(moved_from: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
+    let mut base: Option<PathBuf> = None;
+    for from in moved_from {
+        let dir = from.parent()?;
+        base = Some(match base {
+            None => dir.to_path_buf(),
+            Some(b) => b.ancestors().find(|a| dir.starts_with(a))?.to_path_buf(),
+        });
+    }
+    base.filter(|b| b.parent().is_some())
+        .map(|b| b.join("_replaced"))
 }
 
 /// A game whole, made into a zip: where the zip goes and the files that
@@ -664,6 +684,12 @@ pub fn plan(
         if jobs.rom_format.is_some() {
             jobs.rom_convert = rom_convert_jobs(&pairs);
         }
+        jobs.rom_originals = rom_originals(
+            pairs
+                .iter()
+                .filter(|p| p.renamed && p.item.rom.is_some())
+                .map(|p| p.from.as_path()),
+        );
     }
     jobs
 }
@@ -1278,12 +1304,12 @@ pub async fn run(
     w.sub_tools(jobs.sub_tools).await;
     w.subtitles(jobs.subtitles).await;
     let packed = w.rom_packs(jobs.rom_packs);
-    w.rom_inside(jobs.rom_inside);
+    w.rom_inside(jobs.rom_inside, jobs.rom_originals.clone());
     if let Some(format) = jobs.rom_format {
         // The zips just made too: they are zips, the format may be another.
         let mut files = jobs.rom_convert;
         files.extend(packed);
-        w.rom_convert(files, format);
+        w.rom_convert(files, format, jobs.rom_originals);
     }
     host.report("after-stage", json!({ "stage": Value::Null }));
     w.out.lines = w.out.lines();
@@ -1465,10 +1491,15 @@ impl Work<'_> {
 
     /// The archives whose files inside have other names than the DAT's
     /// are written again with the DAT's names, in their own format, where
-    /// they are; the old ones go to `_replaced` in their folder (one
+    /// they are; the old ones go to `originals` (default `_replaced` in
+    /// their folder; one
     /// History entry of their own: undo puts them back). A RAR cannot be
     /// written and is left as it is.
-    fn rom_inside(&mut self, jobs: Vec<(PathBuf, Vec<(String, String)>)>) {
+    fn rom_inside(
+        &mut self,
+        jobs: Vec<(PathBuf, Vec<(String, String)>)>,
+        originals: Option<PathBuf>,
+    ) {
         if jobs.is_empty() {
             return;
         }
@@ -1509,7 +1540,7 @@ impl Work<'_> {
                 );
             }
         };
-        let options = renome_core::rom::convert::inside_options(&jobs, None);
+        let options = renome_core::rom::convert::inside_options(&jobs, originals);
         let hooks = renome_core::apply::Hooks {
             progress: &progress,
             stop: &*stop,
@@ -1521,7 +1552,7 @@ impl Work<'_> {
                 .map(|(p, e)| (p.display().to_string(), e.clone())),
         );
         if !out.stopped {
-            self.out.rom_inside = out.replaced + out.made;
+            self.out.rom_inside = out.made;
         }
         self.out.trouble("romInside", self.out.rom_inside, errors);
     }
@@ -1594,16 +1625,22 @@ impl Work<'_> {
     }
 
     /// The archives of the list not in the collection's format are
-    /// converted to it, each where it is; the old ones go to `_replaced` in
-    /// their folder (one History entry of their own: undo puts them back).
-    fn rom_convert(&mut self, files: Vec<PathBuf>, format: renome_core::rom::rebuild::Output) {
+    /// converted to it, each where it is; the old ones go to `originals`
+    /// (default `_replaced` in their folder; one History entry of their
+    /// own: undo puts them back).
+    fn rom_convert(
+        &mut self,
+        files: Vec<PathBuf>,
+        format: renome_core::rom::rebuild::Output,
+        originals: Option<PathBuf>,
+    ) {
         let files: Vec<PathBuf> = files.into_iter().filter(|p| p.is_file()).collect();
         if files.is_empty() {
             return;
         }
         let stop = self.host.stop_signal();
         let host = self.host;
-        let options = renome_core::rom::convert::files_options(&files, format, None);
+        let options = renome_core::rom::convert::files_options(&files, format, originals);
         let plan =
             match renome_core::rom::convert::plan_files(&files, &options, &mut |_, _| {}, &*stop) {
                 Ok(Some(p)) => p,
@@ -1652,7 +1689,7 @@ impl Work<'_> {
                     });
                 }
             }
-            self.out.rom_converted = out.replaced + out.made;
+            self.out.rom_converted = out.made;
         }
         self.out
             .trouble("romConvert", self.out.rom_converted, errors);
@@ -1775,6 +1812,22 @@ impl Work<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replaced_archives_stay_where_the_games_came_from() {
+        let o = |v: &[&str]| rom_originals(v.iter().map(Path::new));
+        assert_eq!(
+            o(&["/disk/ROMs/a.zip", "/disk/ROMs/b.zip"]),
+            Some(PathBuf::from("/disk/ROMs/_replaced"))
+        );
+        assert_eq!(
+            o(&["/disk/ROMs/USA/a.zip", "/disk/ROMs/Japan/b.zip"]),
+            Some(PathBuf::from("/disk/ROMs/_replaced"))
+        );
+        // Nothing in common but the root, or nothing moved: beside them.
+        assert_eq!(o(&["/a/x.zip", "/b/y.zip"]), None);
+        assert_eq!(o(&[]), None);
+    }
 
     #[test]
     fn unidentified_files_left_in_place_are_said_before_renaming() {

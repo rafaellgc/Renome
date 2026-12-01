@@ -95,8 +95,6 @@ pub struct Options {
     pub extensions: Vec<String>,
     pub threads: usize,
     pub fresh: bool,
-    /// Headers of other systems the person added (see [`super::headers`]).
-    pub header_rules: String,
     /// Spare the computer: one file at a time, at a lower priority.
     pub gentle: bool,
 }
@@ -116,7 +114,6 @@ impl Default for Options {
             extensions: Vec::new(),
             threads: 0,
             fresh: false,
-            header_rules: String::new(),
             gentle: false,
         }
     }
@@ -528,13 +525,11 @@ fn read_sources(
         .flat_map(|e| e.items.iter())
         .any(|i| i.size.is_none() && i.kind != Kind::Disk && wanted(i));
     let want = |s: u64| any_sizeless || sizes.contains(&s);
-    let rules = super::headers::Rules::parse(&o.header_rules).ok()?;
     let how = Reading {
         wanted: &want,
         strong: true,
         threads: if o.threads == 0 { 4 } else { o.threads },
         fresh: o.fresh,
-        rules: &rules,
         gentle: o.gentle,
         changed: None,
     };

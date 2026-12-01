@@ -412,6 +412,29 @@ pub(super) fn region(name: &str) -> String {
     naming::parse(name).region_text
 }
 
+/// The region a game's folder takes (`{region}` in a folder pattern): the
+/// tag as written when it names one region; with several, the first of
+/// USA, Europe and Japan it has (those three are the ones most often
+/// shared), else the first it names, each as the name writes it, so that
+/// `(Japan, USA)` and `(USA, Europe)` both go to `USA`.
+pub(super) fn folder_region(name: &str) -> String {
+    let p = naming::parse(name);
+    let parts: Vec<&str> = p
+        .region_text
+        .split([',', '-', '^'])
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .collect();
+    if parts.len() < 2 {
+        return p.region_text;
+    }
+    ["usa", "europe", "japan"]
+        .iter()
+        .find_map(|want| parts.iter().find(|w| naming::region_word(w) == *want))
+        .unwrap_or(&parts[0])
+        .to_string()
+}
+
 /// The language codes of a name (see [`naming`]), lowercase.
 pub(super) fn languages(name: &str) -> impl Iterator<Item = String> {
     naming::parse(name).languages.into_iter()
@@ -569,6 +592,13 @@ mod tests {
         assert_eq!(region("Game (En,Fr) (Europe) (Rev 1)"), "Europe");
         assert_eq!(region("Game (Europe) (En,Fr)"), "Europe");
         assert_eq!(region("Game"), "");
+        assert_eq!(folder_region("Game (Japan, USA, Korea)"), "USA");
+        assert_eq!(folder_region("Game (Europe, Brazil)"), "Europe");
+        assert_eq!(folder_region("Game (Japan, Korea)"), "Japan");
+        assert_eq!(folder_region("Game (Brazil, Korea)"), "Brazil");
+        assert_eq!(folder_region("Game (World)"), "World");
+        assert_eq!(folder_region("Game (Taiwan)"), "Taiwan");
+        assert_eq!(folder_region("Game"), "");
         assert_eq!(title("Game Name (USA) [!]"), "Game Name");
     }
 

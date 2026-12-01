@@ -641,6 +641,17 @@ pub fn tags(i: &PreviewItem, warn_windows: bool) -> Vec<Tag> {
             ),
         ));
     }
+    // A whole game with files no DAT knows: written again without them.
+    if let Some(r) = &i.rom
+        && r.fate == renome_core::rom::Fate::Identified
+        && r.extra > 0
+    {
+        out.push(tag(
+            "name",
+            line("romRowDropped", r.extra),
+            line("romRowDroppedTip", r.extra),
+        ));
+    }
     // One game per family: a version kept with a better one in the DAT,
     // or a version outside the choice.
     if let Some(r) = &i.rom

@@ -2659,10 +2659,11 @@ are preferred to archived ones.
     whole file. `Totals.disks` now counts the disks no file was found for.
   - **Headers**: `Origin.skip` bytes; a loose file found through its
     headerless hashes is staged as a copy of what follows the header
-    before it is written. `headers::Rules` (`sig HEX LEN`,
-    `size MODULUS REMAINDER LEN`) is the person's table, carried by
-    `Reading.rules` and `Options.header_rules`; the kept hashes carry its
-    fingerprint (`SavedContainer.rules`), so other rules read again.
+    before it is written. Only the built-in rules exist
+    (`headers::header_len`, `headers::may_have_header`); the person's
+    table (`sig`/`size` lines, `--header-rule`) was removed on
+    2026-12-01, and a kept reading made under it
+    (`SavedContainer.rules` not 0) is read again.
   - **Standalone**: the BIOS chain (`romof` of a BIOS) and the
     `device_ref` machines, transitively, each once; `Entry.devices`.
     The `<mame>` listing root is read as a DAT.
@@ -2673,7 +2674,7 @@ are preferred to archived ones.
   (`rom::quarantine`, to the Trash); `rom batch FILE.json [--only NAME]
   [--stop-on-error]` (a list of profiles `{action, name, <long option
   names>, paths}`; each runs as the same `rom` command would);
-  `--header-rule`, `--gentle`, `--format zip-zstd|7z`. The window has the
+  `--gentle`, `--format zip-zstd|7z`. The window has the
   Verify integrity button (`rom_verify`).
   - **Track sheets** (`rom::sheets`): a `.cue`/`.gdi` the DAT lists and
     no source matches is made from a loose sheet of the person's by
@@ -2691,7 +2692,18 @@ are preferred to archived ones.
     `rom_rebuild_run`).
   - **Names inside archives**: `FileResult.inside` lists, for an archive
     that holds a whole game, (name now, name in the DAT) of each file
-    that differs (`scan::inner_renames`, one-to-one, plain paths only);
+    that differs (`scan::inner_renames`, one-to-one, plain paths only).
+    Since 2026-12-01 an archive whose files no DAT knows sit beside a
+    whole game (and nothing of another game) is `Identified` too: it is
+    named for the game, `FileResult.extra` counts those files and
+    `inside` lists each as (name now, empty), which `plan_inside` leaves
+    out (tag `romRowDropped`; the old archive goes to `_replaced`).
+    Since 2026-12-01 the archives these after-rename rewrites replace
+    (inside names, leftovers, format) go to `_replaced` in the folder all
+    the renamed games came from (`Jobs.rom_originals`), not to the
+    destination: a rename to another folder leaves the destination with
+    only the new collection. Sources with nothing in common but the root
+    keep the old place (`_replaced` beside them, at the destination).
     `convert::plan_inside` makes the plan (`GamePlan.output` keeps the
     archive's own format: zip, zip with Zstandard, 7z) and
     `rebuild::run` rewrites each in place. CLI `rom rename-inside`; the
@@ -2732,7 +2744,11 @@ are preferred to archived ones.
   is a pattern whose levels are apart by `/`, each filled in (`{folder}
   {system} {game} {title} {letter} {region} {languages}`) and made a fit
   folder name; it replaces `by_dat` when not empty (`romTemplateField` for
-  another field). In a *name* pattern the `/` is still made `_`, and
+  another field). In a folder `{region}` is one region
+  (`filter::folder_region`, 2026-12-01): a tag of one region as written; of
+  several, the first of USA, Europe, Japan it has (as the name writes it,
+  `US` in `EU-US`), else the first it names, so `(Japan, USA)` and
+  `(USA, Europe, Korea)` share `USA/` instead of a folder per combination. In a *name* pattern the `/` is still made `_`, and
   `{folder}` there is only the folder's name. `{folder}` is the folder a
   model gives the DAT's system: the rule field `frontend` (`--frontend`) is
   `batocera`, `esde`, `minui` or the path of a JSON `{"extends"?:

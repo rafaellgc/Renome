@@ -1176,10 +1176,10 @@ fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
     let mut one = b"NES\x1a".to_vec();
     one.extend_from_slice(&[0u8; 12]);
     one.extend_from_slice(&body);
-    // A system the program does not know, told by a rule the person adds.
+    // An Atari Lynx image: a 64-byte header.
     let other = bytes(6, 900);
-    let mut two = b"TSTHDR!!".to_vec();
-    two.extend_from_slice(&[0u8; 24]);
+    let mut two = b"LYNX".to_vec();
+    two.extend_from_slice(&[0u8; 60]);
     two.extend_from_slice(&other);
     let src = d.path().join("src");
     std::fs::create_dir_all(&src).unwrap();
@@ -1193,7 +1193,6 @@ fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
         crc32fast::hash(&other)
     );
     let dats = vec![dat::parse(&xml).unwrap()];
-    renome_core::rom::headers::validate("sig 545354484452212 32").unwrap_err();
     for output in [Output::Zip, Output::Folders] {
         let out = d.path().join(format!("out-{output:?}"));
         let history = History::new(d.path().join(format!("hist-{output:?}")));
@@ -1201,7 +1200,6 @@ fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
             dest: out.clone(),
             output,
             fresh: true,
-            header_rules: "sig 5453544844522121 32".into(),
             ..Rb::default()
         };
         let plan = rebuild::plan(
@@ -1709,4 +1707,80 @@ fn real_xdelta3_patches_give_the_target() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn an_archive_with_a_whole_game_and_unknown_files_is_named_and_written_without_them() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb};
+    use renome_core::rom::{Fate, convert, scan};
+    let d = tempfile::tempdir().unwrap();
+    let (a, junk, other) = (bytes(1, 800), bytes(9, 333), bytes(3, 700));
+    let col = d.path().join("col");
+    std::fs::create_dir_all(&col).unwrap();
+    let zip_of = |name: &str, files: &[(&str, &Vec<u8>)]| {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(col.join(name)).unwrap());
+        for (n, b) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut z, b).unwrap();
+        }
+        z.finish().unwrap();
+    };
+    zip_of("wrong.zip", &[("notes.pdf", &junk), ("Game.rom", &a)]);
+    // Another game's file beside it: left as it is.
+    zip_of("mixed.zip", &[("Game.rom", &a), ("Other.rom", &other)]);
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game"><rom name="Game.rom" size="800" crc="{:08x}"/></game>
+<game name="Other"><rom name="Other.rom" size="700" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&other)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let run_scan = || {
+        scan(
+            &dats,
+            std::slice::from_ref(&col),
+            &Options::default(),
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let rep = run_scan();
+    let r = &rep.files[&col.join("wrong.zip")];
+    assert_eq!(r.fate, Fate::Identified);
+    assert_eq!(r.name.as_deref(), Some("Game.zip"));
+    assert_eq!(r.extra, 1);
+    assert_eq!(r.inside, [("notes.pdf".to_string(), String::new())]);
+    assert_eq!(rep.files[&col.join("mixed.zip")].fate, Fate::Extras);
+    assert_eq!(rep.files[&col.join("mixed.zip")].name, None);
+
+    std::fs::rename(col.join("wrong.zip"), col.join("Game.zip")).unwrap();
+    let fixes = vec![(col.join("Game.zip"), r.inside.clone())];
+    let o: Rb = convert::inside_options(&fixes, None);
+    let plan = convert::plan_inside(&fixes, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
+    let history = History::new(d.path().join("hist"));
+    let out = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let z = zip::ZipArchive::new(std::fs::File::open(col.join("Game.zip")).unwrap()).unwrap();
+    let names: Vec<String> = z.file_names().map(|n| n.unwrap().to_string()).collect();
+    assert_eq!(names, ["Game.rom"]);
+    // The old one is kept, with what was left out.
+    assert!(col.join("_replaced/Game.zip").exists());
+    let rep = run_scan();
+    let r = &rep.files[&col.join("Game.zip")];
+    assert_eq!(
+        (r.fate, r.extra, r.name.clone()),
+        (Fate::Identified, 0, None)
+    );
+    assert!(r.inside.is_empty());
+    history.undo(out.history_id.as_deref().unwrap()).unwrap();
+    let z = zip::ZipArchive::new(std::fs::File::open(col.join("Game.zip")).unwrap()).unwrap();
+    assert!(z.file_names().any(|n| n.is_ok_and(|n| n == "notes.pdf")));
 }

@@ -227,7 +227,7 @@ pub fn files_options(files: &[PathBuf], output: Output, originals: Option<PathBu
 /// Works out the rewriting of archives whose files have other names than
 /// the DAT's: for each `(archive, [(name now, name in the DAT)])` the
 /// archive is made again, in its own format, with the new names, in the
-/// same place. The old one goes to the folder `o` names. A RAR cannot be
+/// same place (an empty new name leaves that file out). The old one goes to the folder `o` names. A RAR cannot be
 /// written: it is listed (`rar`) and left as it is.
 pub fn plan_inside(
     fixes: &[(PathBuf, Vec<(String, String)>)],
@@ -280,6 +280,10 @@ pub fn plan_inside(
         let mut bad = false;
         for i in &c.inners {
             let name = map.get(i.name.as_str()).copied().unwrap_or(&i.name);
+            // A file no DAT knows: left out.
+            if name.is_empty() {
+                continue;
+            }
             let (Some(h), Some(rel)) = (i.hashes, inside(name)) else {
                 bad = true;
                 break;

@@ -72,8 +72,6 @@ pub struct Container {
     pub inners: Vec<Inner>,
     /// The archive could not be opened (its inside is unknown).
     pub broken: bool,
-    /// Which header rules the person added were used (0: none).
-    pub rules: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -286,7 +284,6 @@ fn hash_split(
     r: &mut dyn Read,
     size: u64,
     strong: bool,
-    rules: &super::headers::Rules,
     wanted: &dyn Fn(u64) -> bool,
     tick: &dyn Fn(u64) -> bool,
 ) -> std::io::Result<Option<Split>> {
@@ -309,8 +306,7 @@ fn hash_split(
         have += n;
     }
     if have > 0 {
-        let header = rules
-            .header_len(&buf[..have], size)
+        let header = super::headers::header_len(&buf[..have], size)
             .filter(|n| (*n as u64) < size && *n <= have);
         found = header.unwrap_or(0);
         if header.is_none()
@@ -385,23 +381,6 @@ pub fn examine(
     strong: bool,
     tick: &dyn Fn(u64) -> bool,
 ) -> Option<Container> {
-    examine_with(
-        path,
-        wanted,
-        strong,
-        &super::headers::Rules::default(),
-        tick,
-    )
-}
-
-/// [`examine`], with the header rules the person added.
-pub fn examine_with(
-    path: &Path,
-    wanted: &dyn Fn(u64) -> bool,
-    strong: bool,
-    rules: &super::headers::Rules,
-    tick: &dyn Fn(u64) -> bool,
-) -> Option<Container> {
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let mut c = Container {
         path: path.to_path_buf(),
@@ -409,14 +388,13 @@ pub fn examine_with(
         archive: false,
         inners: Vec::new(),
         broken: false,
-        rules: rules.fingerprint(),
     };
     if let Some(kind) = archive_of(path) {
         c.archive = true;
         let done = match kind {
-            Archive::Zip => zip_inners(path, wanted, strong, rules, tick, &mut c),
-            Archive::SevenZ => sevenz_inners(path, wanted, strong, rules, tick, &mut c),
-            Archive::Rar => rar_inners(path, wanted, strong, rules, tick, &mut c),
+            Archive::Zip => zip_inners(path, wanted, strong, tick, &mut c),
+            Archive::SevenZ => sevenz_inners(path, wanted, strong, tick, &mut c),
+            Archive::Rar => rar_inners(path, wanted, strong, tick, &mut c),
         };
         match done {
             Ok(true) => return Some(c),
@@ -469,7 +447,7 @@ pub fn examine_with(
         }
     }
     // A header the DATs do not count: the file may be what follows it.
-    if let Some(skip) = loose_header(path, size, rules)
+    if let Some(skip) = loose_header(path, size)
         && wanted(size - skip as u64)
     {
         match File::open(path).and_then(|mut f| {
@@ -554,12 +532,12 @@ fn hash_swapped(
 }
 
 /// The length of the header the file at `path` starts with, if any.
-fn loose_header(path: &Path, size: u64, rules: &super::headers::Rules) -> Option<usize> {
+fn loose_header(path: &Path, size: u64) -> Option<usize> {
     let mut head = vec![0u8; super::headers::PEEK.min(size as usize)];
     File::open(path)
         .and_then(|mut f| f.read_exact(&mut head))
         .ok()?;
-    rules.header_len(&head, size).filter(|n| (*n as u64) < size)
+    super::headers::header_len(&head, size).filter(|n| (*n as u64) < size)
 }
 
 /// An inner file read through `r` (or only listed).
@@ -568,7 +546,6 @@ fn inner_of(
     size: u64,
     r: Option<&mut dyn Read>,
     strong: bool,
-    rules: &super::headers::Rules,
     wanted: &dyn Fn(u64) -> bool,
     tick: &dyn Fn(u64) -> bool,
 ) -> Result<Option<Inner>, ()> {
@@ -583,7 +560,7 @@ fn inner_of(
         unreadable: false,
     };
     if let Some(r) = r {
-        match hash_split(r, size, strong, rules, wanted, tick) {
+        match hash_split(r, size, strong, wanted, tick) {
             Ok(Some(sp)) => {
                 inner.hashes = sp.hashes;
                 inner.headerless = sp.headerless;
@@ -602,7 +579,6 @@ fn zip_inners(
     path: &Path,
     wanted: &dyn Fn(u64) -> bool,
     strong: bool,
-    rules: &super::headers::Rules,
     tick: &dyn Fn(u64) -> bool,
     c: &mut Container,
 ) -> Result<bool, String> {
@@ -636,7 +612,7 @@ fn zip_inners(
         // strong sums are asked; a header the DATs do not count is found by
         // reading the entry's start.
         let crc_only = !strong && wanted(size);
-        let header = rules.may_have_header(size, wanted);
+        let header = super::headers::may_have_header(size, wanted);
         if crc_only {
             inner.hashes = Some(Hashes {
                 size,
@@ -659,7 +635,7 @@ fn zip_inners(
         if (wanted(size) && strong) || header || swap_seen || pad {
             let w = |s: u64| !(crc_only && !swap_seen && s == size) && wanted(s);
             match z.by_index(i) {
-                Ok(mut e) => match hash_split(&mut e, size, strong, rules, &w, tick) {
+                Ok(mut e) => match hash_split(&mut e, size, strong, &w, tick) {
                     Ok(Some(sp)) => {
                         if sp.hashes.is_some() {
                             inner.hashes = sp.hashes;
@@ -687,7 +663,6 @@ fn sevenz_inners(
     path: &Path,
     wanted: &dyn Fn(u64) -> bool,
     strong: bool,
-    rules: &super::headers::Rules,
     tick: &dyn Fn(u64) -> bool,
     c: &mut Container,
 ) -> Result<bool, String> {
@@ -701,18 +676,10 @@ fn sevenz_inners(
             }
             let size = entry.size();
             let r: Option<&mut dyn Read> = (wanted(size)
-                || rules.may_have_header(size, wanted)
+                || super::headers::may_have_header(size, wanted)
                 || !pad_targets(size, wanted).is_empty())
             .then_some(data);
-            match inner_of(
-                entry.name().to_string(),
-                size,
-                r,
-                strong,
-                rules,
-                wanted,
-                tick,
-            ) {
+            match inner_of(entry.name().to_string(), size, r, strong, wanted, tick) {
                 Ok(Some(i)) => {
                     c.inners.push(i);
                     Ok(true)
@@ -731,7 +698,6 @@ fn rar_inners(
     path: &Path,
     wanted: &dyn Fn(u64) -> bool,
     strong: bool,
-    rules: &super::headers::Rules,
     tick: &dyn Fn(u64) -> bool,
     c: &mut Container,
 ) -> Result<bool, String> {
@@ -742,11 +708,11 @@ fn rar_inners(
         }
         let size = e.size.unwrap_or(0);
         let r: Option<&mut dyn Read> = ((wanted(size)
-            || rules.may_have_header(size, wanted)
+            || super::headers::may_have_header(size, wanted)
             || !pad_targets(size, wanted).is_empty())
             && !e.encrypted)
             .then_some(data);
-        match inner_of(e.name.clone(), size, r, strong, rules, wanted, tick) {
+        match inner_of(e.name.clone(), size, r, strong, wanted, tick) {
             Ok(Some(mut i)) => {
                 i.unreadable |= e.encrypted;
                 c.inners.push(i);
@@ -818,7 +784,8 @@ struct SavedContainer {
     /// another order of bytes.
     #[serde(default)]
     swaps: bool,
-    /// Which header rules the person had added then (0: none).
+    /// Header rules the person once could add (0: none); a reading made
+    /// under some is read again, as those rules are gone.
     #[serde(default)]
     rules: u64,
     stamp: Stamp,
@@ -906,24 +873,16 @@ impl HashStore {
     /// What was kept for a file whose size and date are still as they were,
     /// whatever was wanted when it was kept.
     pub fn recorded(&self, path: &Path) -> Option<Container> {
-        self.get(path, &|_| false, false, None)
+        self.get(path, &|_| false, false)
     }
 
-    /// What was kept, when it was kept under the same added header rules
-    /// as `rules` (`None`: whichever).
-    fn get(
-        &self,
-        path: &Path,
-        wanted: &dyn Fn(u64) -> bool,
-        strong: bool,
-        rules: Option<&super::headers::Rules>,
-    ) -> Option<Container> {
+    /// What was kept for `path`, when it is still good for what is
+    /// wanted now.
+    fn get(&self, path: &Path, wanted: &dyn Fn(u64) -> bool, strong: bool) -> Option<Container> {
         let stamp = stamp_of(path)?;
         let map = self.map.locked();
         let s = map.get(path.to_str()?)?;
-        if s.stamp != stamp
-            || (s.archive && !s.deep)
-            || ((!s.archive && !s.headers) || rules.is_some_and(|r| s.rules != r.fingerprint()))
+        if s.stamp != stamp || (s.archive && !s.deep) || (!s.archive && !s.headers) || s.rules != 0
         {
             return None;
         }
@@ -963,19 +922,13 @@ impl HashStore {
             // A header whose rest is wanted now, and was not looked at before.
             if headerless.is_none()
                 && !s.archive
-                && loose_header(
-                    path,
-                    i.size,
-                    rules.unwrap_or(&super::headers::Rules::default()),
-                )
-                .is_some_and(|n| wanted(i.size - n as u64))
+                && loose_header(path, i.size).is_some_and(|n| wanted(i.size - n as u64))
             {
                 return None;
             }
             if s.archive && headerless.is_none() && !i.unreadable {
-                let r = rules.cloned().unwrap_or_default();
                 let again = match i.peeked {
-                    None => r.may_have_header(i.size, wanted),
+                    None => super::headers::may_have_header(i.size, wanted),
                     Some(0) => false,
                     Some(n) => wanted(i.size - n as u64),
                 };
@@ -1056,7 +1009,6 @@ impl HashStore {
             archive: s.archive,
             inners,
             broken: s.broken,
-            rules: s.rules,
         })
     }
 
@@ -1124,7 +1076,7 @@ impl HashStore {
                 headers: true,
                 deep: true,
                 swaps: true,
-                rules: c.rules,
+                rules: 0,
                 stamp,
                 archive: c.archive,
                 broken: c.broken,
@@ -1147,8 +1099,6 @@ pub struct Reading<'a> {
     pub threads: usize,
     /// Ignore what the store has kept (it is written anew).
     pub fresh: bool,
-    /// The header rules the person added.
-    pub rules: &'a super::headers::Rules,
     /// Spare the computer: one file at a time, at a lower priority.
     pub gentle: bool,
     /// Read fresh, a file whose size and date are as they were kept but
@@ -1232,7 +1182,7 @@ pub fn examine_all(
                     }
                     let p = &paths[i];
                     let kept = (!how.fresh)
-                        .then(|| store.get(p, how.wanted, how.strong, Some(how.rules)))
+                        .then(|| store.get(p, how.wanted, how.strong))
                         .flatten();
                     let c = match kept {
                         Some(c) => {
@@ -1241,7 +1191,7 @@ pub fn examine_all(
                         }
                         None => {
                             let before = how.changed.and_then(|_| store.recorded(p));
-                            let c = examine_with(p, how.wanted, how.strong, how.rules, &tick);
+                            let c = examine(p, how.wanted, how.strong, &tick);
                             if let Some(c) = &c {
                                 if let (Some(list), Some(k)) = (how.changed, &before)
                                     && !c.broken
@@ -1328,7 +1278,6 @@ mod tests {
             strong: false,
             threads: 2,
             fresh: false,
-            rules: &crate::rom::headers::Rules::default(),
             gentle: false,
             changed: None,
         };
@@ -1383,24 +1332,23 @@ mod tests {
         z.write_all(&file).unwrap();
         z.finish().unwrap();
         let tick = |_: u64| true;
-        let rules = crate::rom::headers::Rules::default();
         let mut want = crc32fast::Hasher::new();
         want.update(&body);
         let want = want.finalize();
         for strong in [false, true] {
             // Only the size without the header is in the DATs.
-            let c = examine_with(&p, &|s| s == 300, strong, &rules, &tick).unwrap();
+            let c = examine(&p, &|s| s == 300, strong, &tick).unwrap();
             let i = &c.inners[0];
             assert!(i.hashes.is_none(), "the whole file matches nothing");
             let (skip, h) = i.headerless.unwrap();
             assert_eq!((skip, h.size, h.crc32), (16, 300, want));
             // Both sizes wanted: both sums.
-            let c = examine_with(&p, &|_| true, strong, &rules, &tick).unwrap();
+            let c = examine(&p, &|_| true, strong, &tick).unwrap();
             assert_eq!(c.inners[0].hashes.unwrap().size, 316);
             assert_eq!(c.inners[0].headerless.unwrap().1.crc32, want);
         }
         // No size matches: nothing is read, nothing is kept.
-        let c = examine_with(&p, &|s| s == 5, false, &rules, &tick).unwrap();
+        let c = examine(&p, &|s| s == 5, false, &tick).unwrap();
         assert!(c.inners[0].hashes.is_none() && c.inners[0].headerless.is_none());
     }
 
@@ -1414,7 +1362,6 @@ mod tests {
             strong: false,
             threads: 1,
             fresh: false,
-            rules: &crate::rom::headers::Rules::default(),
             gentle: false,
             changed: None,
         };
@@ -1430,12 +1377,12 @@ mod tests {
         assert!(file.exists());
         let again = HashStore::open(&file);
         assert_eq!(again.len(), 1);
-        assert!(again.get(&a, &|_| true, false, None).is_some());
+        assert!(again.get(&a, &|_| true, false).is_some());
         // Needing MD5 and SHA-1 now, what was kept is not enough.
-        assert!(again.get(&a, &|_| true, true, None).is_none());
+        assert!(again.get(&a, &|_| true, true).is_none());
         // The file changed: nothing kept for it.
         std::fs::write(&a, b"abcd").unwrap();
-        assert!(again.get(&a, &|_| true, false, None).is_none());
+        assert!(again.get(&a, &|_| true, false).is_none());
     }
 
     #[test]
@@ -1449,7 +1396,6 @@ mod tests {
             strong: false,
             threads: 1,
             fresh: false,
-            rules: &crate::rom::headers::Rules::default(),
             gentle: false,
             changed: None,
         };
@@ -1462,7 +1408,7 @@ mod tests {
         )
         .unwrap();
         std::fs::rename(&a, &b).unwrap();
-        assert!(store.get(&b, &|_| true, false, None).is_none());
+        assert!(store.get(&b, &|_| true, false).is_none());
         let op = crate::apply::Operation {
             from: a.clone(),
             to: b.clone(),
@@ -1470,7 +1416,7 @@ mod tests {
             within: None,
         };
         store.follow(&[op]);
-        assert!(store.get(&b, &|_| true, false, None).is_some());
+        assert!(store.get(&b, &|_| true, false).is_some());
         assert_eq!(store.len(), 1, "the old name is gone");
         // A file changed since is not followed.
         let c = tempfile(d.path(), "c.bin", b"abcd");
@@ -1492,7 +1438,7 @@ mod tests {
             copy: false,
             within: None,
         }]);
-        assert!(store.get(&e, &|_| true, false, None).is_none());
+        assert!(store.get(&e, &|_| true, false).is_none());
     }
 
     #[test]
@@ -1504,7 +1450,6 @@ mod tests {
             strong: false,
             threads: 1,
             fresh: false,
-            rules: &crate::rom::headers::Rules::default(),
             gentle: false,
             changed: None,
         };

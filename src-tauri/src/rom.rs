@@ -379,13 +379,7 @@ pub(crate) async fn rom_rebuild_plan(
     let stop = stop_signal(&app);
     let emitter = app.clone();
     let mut options = options;
-    if let renome_core::rules::Rule::Rom {
-        header_rules,
-        gentle,
-        ..
-    } = &rule
-    {
-        options.header_rules = header_rules.clone();
+    if let renome_core::rules::Rule::Rom { gentle, .. } = &rule {
         options.gentle = *gentle;
     }
     in_background(app, move |state| {

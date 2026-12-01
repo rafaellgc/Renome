@@ -25,7 +25,6 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         ignore,
         extensions,
         fresh,
-        header_rules,
         gentle,
         ..
     } = rule
@@ -51,7 +50,6 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         loose_name: loose_name.clone(),
         archive_name: archive_name.clone(),
         fresh: *fresh,
-        header_rules: header_rules.clone(),
         gentle: *gentle,
         ..Options::default()
     };

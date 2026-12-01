@@ -567,11 +567,6 @@ pub enum Rule {
         /// [`crate::rom::Filter`]. Empty: all.
         #[serde(default)]
         filter: String,
-        /// Headers of other systems, one rule per line (`sig HEX LEN`,
-        /// `size MODULUS REMAINDER LEN`), added to the ones known; see
-        /// [`crate::rom::headers`].
-        #[serde(default)]
-        header_rules: String,
         /// Spare the computer: files are read one at a time, at a lower
         /// priority (slower, and the computer stays free for other uses).
         #[serde(default)]
@@ -1335,15 +1330,11 @@ fn compile(rule: &Rule) -> Result<Option<Compiled>, (&'static str, String)> {
             loose_name,
             archive_name,
             filter,
-            header_rules,
             folders,
             ..
         } => {
             if crate::rom::check_folders(folders).is_err() {
                 return Err(("romTemplateField", folders.clone()));
-            }
-            if crate::rom::headers::validate(header_rules).is_err() {
-                return Err(("romBadHeaderRule", header_rules.clone()));
             }
             if crate::rom::Filter::parse(filter).is_err() {
                 return Err(("romBadFilter", filter.clone()));

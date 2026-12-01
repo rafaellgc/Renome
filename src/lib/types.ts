@@ -90,7 +90,7 @@ export type Rule =
   | {
       /** ROMs and disc images named by the DATs (one path per line in `dats`). */
       type: "rom"; dats: string; looseName: string; archiveName: string;
-      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; headerRules: string; gentle: boolean; packAs: string;
+      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string;
       /** One game per family, and how it is chosen (see Rust's `rom::select`). */
       oneGame: boolean; regions: string; outsideRegions: boolean; languages: string; kinds: string; criteria: string;
     }

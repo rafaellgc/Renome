@@ -604,15 +604,13 @@ fn an_archive_that_falls_short_stays_where_it_is_unless_told() {
     let p = two_files("held");
     let files = p.files();
     let library = p.root.join("library");
-    let (a, b) = (bytes(5, 400), bytes(6, 60));
+    let a = bytes(5, 400);
     zip_with(&files.join("half.zip"), &[("delta.rom", a.clone())]);
+    // Part of the game and a file no DAT knows (a whole game with one is
+    // named and written without it).
     zip_with(
         &files.join("extra.zip"),
-        &[
-            ("delta.rom", a),
-            ("delta.dat", b),
-            ("notes.txt", b"hi".to_vec()),
-        ],
+        &[("delta.rom", a), ("notes.txt", b"hi".to_vec())],
     );
     let run = |extra: &[&str]| {
         let rule = format!("rom:dats={}", p.dat());

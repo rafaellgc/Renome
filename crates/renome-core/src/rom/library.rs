@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 
 use super::dat::{DatFile, Signatures, inspect, signatures};
 use super::hash::{self, Container, HashStore, Reading};
-use super::headers::Rules;
 
 /// A DAT that knows some of the files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,7 +108,6 @@ pub fn recognize(
         .map(|(p, _)| p)
         .collect();
     let wanted = |size: u64| signed.iter().any(|(_, s)| s.has_size(size));
-    let rules = Rules::default();
     let how = Reading {
         wanted: &wanted,
         strong: false,
@@ -117,7 +115,6 @@ pub fn recognize(
             .map_or(2, |n| n.get())
             .min(4),
         fresh: false,
-        rules: &rules,
         gentle: false,
         changed: None,
     };

@@ -44,7 +44,6 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
         threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
         fresh: m.get_flag("fresh"),
         show_nodump: !m.get_flag("no-nodump"),
-        header_rules: header_rules(m)?,
         gentle: m.get_flag("gentle"),
         ..Options::default()
     };
@@ -69,17 +68,6 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
     Ok(o)
 }
 
-/// The header rules given with `--header-rule`, one per line.
-fn header_rules(m: &ArgMatches) -> Result<String, String> {
-    let text = many(m, "header-rule")
-        .into_iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join("\n");
-    rom::headers::validate(&text).map_err(|e| t(&e, &[]))?;
-    Ok(text)
-}
-
 fn load(m: &ArgMatches) -> Result<Vec<Dat>, String> {
     let paths: Vec<PathBuf> = m
         .get_many::<PathBuf>("dat")
@@ -88,7 +76,6 @@ fn load(m: &ArgMatches) -> Result<Vec<Dat>, String> {
     if paths.is_empty() {
         return Err(t("romNeedDat", &[]));
     }
-    header_rules(m)?;
     let mut loaded = rom::load(&paths);
     let terms = many(m, "filter")
         .into_iter()
@@ -526,7 +513,6 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
         extensions: many(m, "ext").into_iter().cloned().collect(),
         threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
         fresh: m.get_flag("fresh"),
-        header_rules: header_rules(m)?,
         gentle: m.get_flag("gentle"),
     };
     let dats = load(m)?;

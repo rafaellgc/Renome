@@ -349,7 +349,6 @@ pub fn from_folder(
         strong: true,
         threads: if o.threads == 0 { 4 } else { o.threads },
         fresh: false,
-        rules: &super::headers::Rules::default(),
         gentle: false,
         changed: None,
     };

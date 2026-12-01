@@ -641,13 +641,11 @@
         <p class="hint">{optHint("filter")}</p>
         <label>{label("extensions")} <input class="mono" bind:value={r.extensions} placeholder="nes, sfc, zip" spellcheck="false" /></label>
         <label>{label("ignore")} <textarea rows="3" class="list fixed" bind:value={r.ignore} placeholder={"*.nfo\n*.txt"} spellcheck="false"></textarea></label>
-        <details class="more" open={!!r.headerRules.trim() || r.fresh || r.gentle}>
+        <details class="more" open={r.fresh || r.gentle}>
           <summary><span class="chev"><Icon name="chevron-down" size={13} /></span>{t("romReadOptions")}</summary>
           <div class="more-body">
             <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}<small>{optHint("fresh")}</small></span></label>
             <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
-            <label>{label("headerRules")} <textarea rows="3" class="list fixed" bind:value={r.headerRules} placeholder="sig 4e45531a 16" spellcheck="false"></textarea></label>
-            <p class="hint">{optHint("headerRules")}</p>
           </div>
         </details>
         {#if rom}
