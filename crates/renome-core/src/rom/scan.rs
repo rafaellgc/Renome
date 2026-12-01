@@ -287,6 +287,10 @@ pub struct Totals {
     /// the chosen ones.
     #[serde(default)]
     pub one_game: bool,
+    /// The game selection left kinds or languages out: the counts of
+    /// games above are without them.
+    #[serde(default)]
+    pub narrowed: bool,
     /// Kept versions with a better one in the DAT.
     #[serde(default)]
     pub upgrades: usize,

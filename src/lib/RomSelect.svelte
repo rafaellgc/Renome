@@ -1,8 +1,11 @@
 <script lang="ts">
-  // One game per family (1G1R): the regions of the DAT in use, in the
-  // order liked; the languages, if the person wants them; what is done
-  // with each kind of version; the order of the criteria. It only edits
-  // the rule; the choice is Rust's (`rom::select`), made at the scan.
+  // The game selection of the DAT in use. Left, for any DAT: the kinds of
+  // version kept (unticked ones are left out) and the languages wanted.
+  // Right, one game per family (1G1R): the regions in the order liked and
+  // the order of the criteria; only for a DAT that says which games are
+  // versions of one another (shown, but off, for any other). It only
+  // edits the rule; the selection is Rust's (`rom::select`), made at the
+  // scan from each game's name in the DAT.
   import { untrack } from "svelte";
   import RomDialog from "./RomDialog.svelte";
   import { api } from "./api";
@@ -65,21 +68,21 @@
     rule[field] = [...list, v].join("\n");
   }
 
-  // What is done with each kind of version: the rule's lines over the defaults.
-  const accept = $derived.by(() => {
-    const m = new Map<string, string>((choices?.kinds ?? []).map(([k, v]) => [k, v]));
-    for (const l of lines(rule?.kinds ?? "")) {
-      const [k, v] = l.split("=").map((x) => x.trim());
-      if (k && v) m.set(k, v);
-    }
-    return m;
-  });
-  function setKind(kind: string, v: string) {
+  /** The kinds left out (`kind=never` lines; any other line keeps it). */
+  const leftOut = $derived(
+    new Set(
+      lines(rule?.kinds ?? "")
+        .map((l) => l.split("=").map((x) => x.trim()))
+        .filter(([k, v]) => k && v === "never")
+        .map(([k]) => k),
+    ),
+  );
+  function setKept(kind: string, kept: boolean) {
     if (!rule) return;
-    const m = new Map(accept);
-    m.set(kind, v);
-    const defaults = new Map((choices?.kinds ?? []).map(([k, v]) => [k, v]));
-    rule.kinds = [...m].filter(([k, x]) => defaults.get(k) !== x).map(([k, x]) => `${k}=${x}`).join("\n");
+    const out = new Set(leftOut);
+    if (kept) out.delete(kind);
+    else out.add(kind);
+    rule.kinds = [...out].map((k) => `${k}=never`).join("\n");
   }
 
   const criteria = $derived.by(() => {
@@ -109,6 +112,7 @@
    *  room as it passes; near the list's edges, the list scrolls. */
   function grab(e: PointerEvent, i: number, list: () => string[], put: (l: string[]) => void) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    if ((e.currentTarget as HTMLElement).closest("fieldset:disabled")) return;
     const ol = (e.currentTarget as HTMLElement).parentElement;
     if (!ol) return;
     e.preventDefault();
@@ -157,21 +161,24 @@
 
   const kindLabel = (k: string) => t(`romKind_${k}` as Key);
   const criterionLabel = (c: string) => t(`romCriterion_${c}` as Key);
+  const num = (n: number) => n.toLocaleString(LOCALES[settings.lang]);
 </script>
 
 {#snippet ordered(field: "regions" | "languages", list: string[], left: string[], name: (s: string) => string, addLabel: string)}
-  <ol class="order">
-    {#each list as v, i (v)}
-      <li class:lifted={dragged === v} title={t("romDragHint")} onpointerdown={(e) => grab(e, i, () => (field === "regions" ? regions : languages), putLines(field))}>
-        <span class="grip" aria-hidden="true">⠿</span>
-        <span class="pos">{i + 1}</span>
-        <span class="v">{name(v)}</span>
-        <button class="icon" disabled={i === 0} title={t("up")} aria-label={t("up")} onclick={() => move(field, list, i, -1)}>↑</button>
-        <button class="icon" disabled={i === list.length - 1} title={t("down")} aria-label={t("down")} onclick={() => move(field, list, i, 1)}>↓</button>
-        <button class="icon" title={t("romRemoveItem")} aria-label={t("romRemoveItem")} onclick={() => drop(field, list, i)}>✕</button>
-      </li>
-    {/each}
-  </ol>
+  {#if list.length}
+    <ol class="order">
+      {#each list as v, i (v)}
+        <li class:lifted={dragged === v} title={t("romDragHint")} onpointerdown={(e) => grab(e, i, () => (field === "regions" ? regions : languages), putLines(field))}>
+          <span class="grip" aria-hidden="true">⠿</span>
+          <span class="pos">{i + 1}</span>
+          <span class="v">{name(v)}</span>
+          <button class="icon" disabled={i === 0} title={t("up")} aria-label={t("up")} onclick={() => move(field, list, i, -1)}>↑</button>
+          <button class="icon" disabled={i === list.length - 1} title={t("down")} aria-label={t("down")} onclick={() => move(field, list, i, 1)}>↓</button>
+          <button class="icon" title={t("romRemoveItem")} aria-label={t("romRemoveItem")} onclick={() => drop(field, list, i)}>✕</button>
+        </li>
+      {/each}
+    </ol>
+  {/if}
   {#if left.length}
     <select value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; (e.currentTarget as HTMLSelectElement).value = ""; add(field, list, v); }}>
       <option value="" disabled>{addLabel}</option>
@@ -183,84 +190,116 @@
 <RomDialog title={t("romSelectTitle")} hint={t("romSelectHint")} wide {onclose}>
   {#if failed}<p class="error">{failed}</p>{/if}
   {#if rule && choices}
-    {#if !choices.families}
-      <p class="muted">{t("romSelectNoFamilies")}</p>
-    {:else}
-      <label class="check"><input type="checkbox" bind:checked={rule.oneGame} /> <span>{t("romOneGame")}<small>{t("romOneGameHint")}</small></span></label>
-      <div class="cols" class:off={!rule.oneGame}>
-        <section>
-          <h3>{t("romRegions")}</h3>
-          <p class="hint">{t("romRegionsHint")}</p>
-          {@render ordered("regions", regions, regionsLeft, regionName, t("romRegionAdd"))}
-          <label class="check"><input type="checkbox" bind:checked={rule.outsideRegions} /> <span>{t("romOutsideRegions")}</span></label>
-        </section>
-        <section>
-          <h3>{t("romLanguages")}</h3>
-          <p class="hint">{t("romLanguagesHint")}</p>
-          {#if !choices.languages.length}<p class="muted small">{t("romLanguagesNone")}</p>{/if}
-          {@render ordered("languages", languages, languagesLeft, langName, t("romLanguageAdd"))}
-        </section>
-        <section>
+    <div class="grid">
+      <!-- For any DAT. -->
+      <div class="col">
+        <section class="panel">
           <h3>{t("romKinds")}</h3>
           <p class="hint">{t("romKindsHint")}</p>
-          <div class="kinds">
-            {#if !choices.kinds.length}<p class="muted small">{t("romKindsNone")}</p>{/if}
-            {#each choices.kinds as [k, , n, example] (k)}
-              <label class="kind" title={t("romKindExample", { example })}><span>{kindLabel(k)} <small class="muted">{t("romKindCount", { n: n.toLocaleString(LOCALES[settings.lang]) })}</small></span>
-                <select value={accept.get(k)} onchange={(e) => setKind(k, (e.currentTarget as HTMLSelectElement).value)}>
-                  <option value="yes">{t("romAcceptYes")}</option>
-                  <option value="fallback">{t("romAcceptFallback")}</option>
-                  <option value="never">{t("romAcceptNever")}</option>
-                </select>
-              </label>
-            {/each}
+          {#if !choices.kinds.length}
+            <p class="muted small">{t("romKindsNone")}</p>
+          {:else}
+            <div class="kinds">
+              {#each choices.kinds as [k, , n, example] (k)}
+                <label class="kind" title={t("romKindExample", { example })}>
+                  <input type="checkbox" checked={!leftOut.has(k)} onchange={(e) => setKept(k, (e.currentTarget as HTMLInputElement).checked)} />
+                  <span class="name">{kindLabel(k)}</span>
+                  <span class="count">{num(n)}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
+        </section>
+        <section class="panel">
+          <h3>{t("romLanguages")}</h3>
+          <p class="hint">{t("romLanguagesHint")}</p>
+          {#if !choices.languages.length && !languages.length}
+            <p class="muted small">{t("romLanguagesNone")}</p>
+          {:else}
+            {#if !languages.length}<p class="all small">{t("romLanguagesAll")}</p>{/if}
+            {@render ordered("languages", languages, languagesLeft, langName, t("romLanguageAdd"))}
+          {/if}
+        </section>
+      </div>
+
+      <!-- One game per family: only for a DAT with families. -->
+      <section class="panel onegame" class:unavailable={!choices.families}>
+        <label class="check head">
+          <!-- Without families it shows off, whatever the rule keeps for a parent/clone DAT. -->
+          <input type="checkbox" checked={rule.oneGame && choices.families} disabled={!choices.families} onchange={(e) => rule && (rule.oneGame = (e.currentTarget as HTMLInputElement).checked)} />
+          <span>{t("romOneGame")}</span>
+        </label>
+        <p class="hint">{t("romOneGameHint")}</p>
+        {#if !choices.families}
+          <p class="note">{t("romSelectNoFamilies")}</p>
+        {/if}
+        <fieldset disabled={!choices.families || !rule.oneGame}>
+          <div class="part">
+            <h4>{t("romRegions")}</h4>
+            <p class="hint">{t("romRegionsHint")}</p>
+            {@render ordered("regions", regions, regionsLeft, regionName, t("romRegionAdd"))}
+            <label class="check"><input type="checkbox" bind:checked={rule.outsideRegions} /> <span>{t("romOutsideRegions")}</span></label>
           </div>
-        </section>
-        <section>
-          <h3>{t("romCriteria")}</h3>
-          <p class="hint">{t("romCriteriaHint")}</p>
-          <ol class="order">
-            {#each criteria as c, i (c)}
-              <li class:lifted={dragged === c} title={t("romDragHint")} onpointerdown={(e) => grab(e, i, () => criteria, putCriteria)}>
-                <span class="grip" aria-hidden="true">⠿</span>
-                <span class="pos">{i + 1}</span>
-                <span class="v">{criterionLabel(c)}</span>
-                <button class="icon" disabled={i === 0} title={t("up")} aria-label={t("up")} onclick={() => moveCriterion(i, -1)}>↑</button>
-                <button class="icon" disabled={i === criteria.length - 1} title={t("down")} aria-label={t("down")} onclick={() => moveCriterion(i, 1)}>↓</button>
-              </li>
-            {/each}
-          </ol>
-          <button class="link" onclick={() => rule && (rule.criteria = "")}>{t("romCriteriaDefault")}</button>
-        </section>
-      </div>
-      <div class="row defaults">
-        <p class="muted small grow">{t("romSelectAfter")}</p>
-        <button onclick={() => roms.saveDefaultChoice()}>{t("romChoiceSaveDefault")}</button>
-        <button disabled={!roms.hasDefaultChoice} onclick={() => roms.loadDefaultChoice(choices?.regions ?? [])}>{t("romChoiceLoadDefault")}</button>
-      </div>
-    {/if}
+          <div class="part">
+            <h4>{t("romCriteria")}</h4>
+            <p class="hint">{t("romCriteriaHint")}</p>
+            <ol class="order">
+              {#each criteria as c, i (c)}
+                <li class:lifted={dragged === c} title={t("romDragHint")} onpointerdown={(e) => grab(e, i, () => criteria, putCriteria)}>
+                  <span class="grip" aria-hidden="true">⠿</span>
+                  <span class="pos">{i + 1}</span>
+                  <span class="v">{criterionLabel(c)}</span>
+                  <button class="icon" disabled={i === 0} title={t("up")} aria-label={t("up")} onclick={() => moveCriterion(i, -1)}>↑</button>
+                  <button class="icon" disabled={i === criteria.length - 1} title={t("down")} aria-label={t("down")} onclick={() => moveCriterion(i, 1)}>↓</button>
+                </li>
+              {/each}
+            </ol>
+            <button class="link" onclick={() => rule && (rule.criteria = "")}>{t("romCriteriaDefault")}</button>
+          </div>
+        </fieldset>
+      </section>
+    </div>
+    <div class="row defaults">
+      <p class="muted small grow">{t("romSelectAfter")}</p>
+      <button onclick={() => roms.saveDefaultChoice()}>{t("romChoiceSaveDefault")}</button>
+      <button disabled={!roms.hasDefaultChoice} onclick={() => roms.loadDefaultChoice(choices?.regions ?? [])}>{t("romChoiceLoadDefault")}</button>
+    </div>
   {:else if !failed}
     <p class="muted">{t("romLoading")}</p>
   {/if}
 </RomDialog>
 
 <style>
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-  .cols.off { opacity: 0.5; pointer-events: none; }
-  section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-  .order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 16rem; overflow-y: auto; }
-  .order li { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 6px; background: var(--surface-2); cursor: grab; touch-action: none; user-select: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+  .panel .hint { margin: 0; }
+  h3, h4 { margin: 0; font-weight: 600; }
+  h3 { font-size: var(--fs-md, 1rem); }
+  h4 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .onegame .head { font-size: var(--fs-md, 1rem); font-weight: 600; color: var(--text); }
+  .onegame.unavailable .head { color: var(--muted); }
+  .note { margin: 0; padding: 8px 10px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface); font-size: var(--fs-sm); }
+  fieldset { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; border: none; min-width: 0; }
+  fieldset:disabled { opacity: 0.5; }
+  fieldset:disabled .order li { cursor: default; }
+  .part { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); min-width: 0; }
+  .all { margin: 0; color: var(--muted); font-style: italic; }
+  .order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 15rem; overflow-y: auto; }
+  .order li { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 6px; background: var(--surface); cursor: grab; touch-action: none; user-select: none; }
   .order li.lifted { cursor: grabbing; outline: 2px solid var(--accent); background: var(--hover); }
   .order .grip { color: var(--muted); font-size: var(--fs-xs); }
-  .defaults { align-items: center; gap: 8px; }
-  .defaults p { margin: 0; }
   .order .pos { width: 1.6em; text-align: right; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
   .order .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
   .order button.icon { width: 24px; height: 24px; border-color: transparent; background: transparent; }
-  .kinds { display: flex; flex-direction: column; gap: 4px; }
-  label.kind { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; color: var(--text); }
-  label.kind select { width: 14rem; flex: none; }
+  .kinds { display: flex; flex-direction: column; gap: 1px; max-height: 20rem; overflow-y: auto; }
+  label.kind { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; color: var(--text); font-size: var(--fs-sm); cursor: pointer; }
+  label.kind:hover { background: var(--hover); }
+  label.kind .name { flex: 1; min-width: 0; }
+  label.kind .count { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+  label.kind:has(input:not(:checked)) .name { color: var(--muted); text-decoration: line-through; }
+  .defaults { align-items: center; gap: 8px; }
+  .defaults p { margin: 0; }
   .link { align-self: flex-start; height: auto; padding: 0; border: none; background: none; color: var(--accent); font-size: var(--fs-sm); }
   .link:hover:not(:disabled) { background: none; text-decoration: underline; }
 </style>

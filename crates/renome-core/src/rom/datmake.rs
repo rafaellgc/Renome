@@ -169,7 +169,8 @@ pub fn fixdats(dats: &[Dat], report: &Report) -> Vec<Dat> {
         };
         // With one game per family, only the games of the choice are asked
         // for (the others are not in the report).
-        let chosen_only = report.totals.one_game && rep.is_some_and(|r| !r.idle);
+        let chosen_only =
+            (report.totals.one_game || report.totals.narrowed) && rep.is_some_and(|r| !r.idle);
         for e in &dat.entries {
             if complete.contains(e.name.as_str()) {
                 continue;

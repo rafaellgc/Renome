@@ -1,8 +1,16 @@
-//! One game per family (1G1R): of each parent and its clones, the version
-//! the person likes best, by criteria compared one after another (the
-//! first that tells two versions apart decides). Only for DATs that say
-//! which games are versions of one another (`cloneof`); families are never
-//! guessed from names.
+//! The game selection: which games of the DAT in use the person wants.
+//! Two parts:
+//!
+//! - for any DAT, kinds of version left out (demos, betas…) and the
+//!   languages wanted; a game left out is outside the selection: not
+//!   missing when absent, held back when owned. Everything is read from
+//!   the game's name in the DAT (the name the file gets), never from the
+//!   file's own name;
+//! - one game per family (1G1R): of each parent and its clones, the
+//!   version the person likes best, by criteria compared one after
+//!   another (the first that tells two versions apart decides). Only for
+//!   DATs that say which games are versions of one another (`cloneof`);
+//!   families are never guessed from names.
 //!
 //! The choice looks at what the person has: the best version of the DAT
 //! is the ideal; the best version they own is kept even when it is not
@@ -18,14 +26,14 @@ use super::dat::{Dat, Entry, Status};
 use super::filter::{Category, Context};
 use super::naming::{self, Parsed};
 
-/// What is done with a kind of version.
+/// What is done with a kind of version: kept, or left out. (Which of the
+/// versions kept is taken in one game per family is the criteria's work:
+/// a regular release ranks over a beta by `official`.)
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Accept {
     #[default]
     Yes,
-    /// Only when the family has no version that is not of this kind.
-    Fallback,
     Never,
 }
 
@@ -67,18 +75,10 @@ impl Sort {
         Sort::Rerelease,
     ];
 
-    /// What is done with it when the person said nothing.
+    /// What is done with it when the person said nothing: kept (nothing
+    /// of the DAT is left out unless asked).
     pub fn default_accept(self) -> Accept {
-        match self {
-            Sort::Beta | Sort::Proto | Sort::Demo | Sort::Sample => Accept::Fallback,
-            Sort::Hack | Sort::Translation => Accept::Fallback,
-            Sort::Pirate | Sort::Program | Sort::Bios => Accept::Never,
-            Sort::Promo
-            | Sort::Unlicensed
-            | Sort::Aftermarket
-            | Sort::BadDump
-            | Sort::Rerelease => Accept::Yes,
-        }
+        Accept::Yes
     }
 
     pub fn word(self) -> &'static str {
@@ -163,7 +163,8 @@ pub struct Selection {
     /// Families whose versions are all of regions not in the list are
     /// taken too (their best version, after every other).
     pub outside_regions: bool,
-    /// Language codes in the order liked; empty: not a criterion.
+    /// Language codes wanted, in the order liked; empty: all. A game
+    /// whose languages are known and none is in the list is left out.
     pub languages: Vec<String>,
     pub accept: HashMap<Sort, Accept>,
     pub order: Vec<Criterion>,
@@ -171,7 +172,8 @@ pub struct Selection {
 
 impl Selection {
     /// From the rule's fields: regions and languages one per line, the
-    /// kinds as `word=yes|fallback|never` lines, the criteria as words
+    /// kinds as `word=yes|never` lines (`fallback`, of earlier rules, is
+    /// `yes`), the criteria as words
     /// separated by commas (empty: the default order; one left out is put
     /// at the end).
     pub fn from_rule(
@@ -194,8 +196,7 @@ impl Selection {
                 && let Some(sort) = Sort::from_word(k.trim())
             {
                 let a = match v.trim() {
-                    "yes" => Accept::Yes,
-                    "fallback" => Accept::Fallback,
+                    "yes" | "fallback" => Accept::Yes,
                     "never" => Accept::Never,
                     _ => continue,
                 };
@@ -219,6 +220,26 @@ impl Selection {
             accept,
             order,
         }
+    }
+
+    /// Whether anything is left out (a kind, a language): the selection
+    /// then counts for every DAT, with families or not.
+    pub fn narrows(&self) -> bool {
+        self.accept.values().any(|a| *a == Accept::Never) || !self.languages.is_empty()
+    }
+
+    /// Whether a game of these kinds and this name is left out.
+    fn leaves_out(&self, sorts: &[Sort], p: &Parsed) -> bool {
+        if sorts.iter().any(|s| self.accept[s] == Accept::Never) {
+            return true;
+        }
+        if self.languages.is_empty() {
+            return false;
+        }
+        // A name that says no language (nor a region of one) is kept:
+        // nothing tells it is in another.
+        let langs = implied_languages(p);
+        !langs.is_empty() && !langs.iter().any(|l| self.languages.contains(l))
     }
 }
 
@@ -595,41 +616,21 @@ pub fn choose(dat: &Dat, sel: &Selection, owned: &HashSet<String>) -> Choice {
                 (i, sorts_of(e, &parsed[&i], &ctx))
             })
             .collect();
-        let accept = |i: usize| -> Accept {
-            sorts[&i]
-                .iter()
-                .map(|s| sel.accept[s])
-                .max_by_key(|a| match a {
-                    Accept::Yes => 0,
-                    Accept::Fallback => 1,
-                    Accept::Never => 2,
-                })
-                .unwrap_or(Accept::Yes)
-        };
         let in_regions = |i: usize| {
             sel.regions.is_empty() || parsed[&i].regions.iter().any(|r| sel.regions.contains(r))
         };
-        // Who may be chosen: never the kinds left out; the kinds taken
-        // only as a fallback when nothing else is left; regions out of the
-        // list only when the person takes them and nothing else is left.
+        // Who may be chosen: never what is left out (kinds, languages);
+        // regions out of the list only when the person takes them and
+        // nothing else is left.
         let allowed: Vec<usize> = members
             .iter()
             .copied()
-            .filter(|&i| accept(i) != Accept::Never)
+            .filter(|&i| !sel.leaves_out(&sorts[&i], &parsed[&i]))
             .collect();
-        let tier = |list: &[usize]| -> Vec<usize> {
-            let firm: Vec<usize> = list
-                .iter()
-                .copied()
-                .filter(|&i| accept(i) == Accept::Yes)
-                .collect();
-            if firm.is_empty() { list.to_vec() } else { firm }
-        };
         let mut pool: Vec<usize> = allowed.iter().copied().filter(|&i| in_regions(i)).collect();
         if pool.is_empty() && sel.outside_regions {
             pool = allowed.clone();
         }
-        let pool = tier(&pool);
         let mut ranked: Vec<(Vec<i64>, usize)> = pool
             .iter()
             .map(|&i| (key(&dat.entries[i], &parsed[&i], i, sel, &sorts[&i]), i))
@@ -671,18 +672,38 @@ pub fn choose(dat: &Dat, sel: &Selection, owned: &HashSet<String>) -> Choice {
     out
 }
 
+/// The games of `dat` the selection leaves out (kinds, languages), as
+/// picks outside it; the rest have no pick (all of a DAT without
+/// families, or with one game per family off).
+pub fn leave_out(dat: &Dat, sel: &Selection) -> Choice {
+    let ctx = Context::of(dat);
+    let mut out = Choice::default();
+    for e in &dat.entries {
+        let p = naming::of_entry(&e.name, &e.description);
+        if sel.leaves_out(&sorts_of(e, &p, &ctx), &p) {
+            out.picks.insert(e.name.clone(), Pick::Outside);
+        }
+    }
+    out
+}
+
 /// Chooses one game per family in each DAT of a scan, with what the scan
 /// found as what is owned, and marks the report: each game and file gets
 /// its pick, and the counts of games become those of the choice (a family
 /// counts once: complete when a version is owned, missing when none is).
-/// DATs without families are left as they are.
-pub fn mark(report: &mut super::scan::Report, dats: &[Dat], sel: &Selection) {
+/// With `one_game` off, or for a DAT without families, only what the
+/// selection leaves out is marked (outside it); with nothing left out
+/// either, the DAT is left as it is.
+pub fn mark(report: &mut super::scan::Report, dats: &[Dat], sel: &Selection, one_game: bool) {
     use super::scan::Verdict;
     let mut picks: HashMap<(String, String), Pick> = HashMap::new();
     let t = &mut report.totals;
-    t.one_game = true;
     for (dr, dat) in report.dats.iter_mut().zip(dats) {
-        if dr.idle || !dat.entries.iter().any(|e| e.parent.is_some()) {
+        if dr.idle {
+            continue;
+        }
+        let families = one_game && dat.entries.iter().any(|e| e.parent.is_some());
+        if !families && !sel.narrows() {
             continue;
         }
         let owned: HashSet<String> = dr
@@ -691,7 +712,13 @@ pub fn mark(report: &mut super::scan::Report, dats: &[Dat], sel: &Selection) {
             .filter(|e| matches!(e.verdict, Verdict::Complete | Verdict::Partial))
             .map(|e| e.name.clone())
             .collect();
-        let choice = choose(dat, sel, &owned);
+        let choice = if families {
+            t.one_game = true;
+            choose(dat, sel, &owned)
+        } else {
+            leave_out(dat, sel)
+        };
+        t.narrowed |= sel.narrows();
         for e in &mut dr.entries {
             let Some(p) = choice.picks.get(&e.name) else {
                 continue;
@@ -777,7 +804,8 @@ mod tests {
         let c = choose(&dat(FAMILY), &sel("brazil\nusa\neurope"), &HashSet::new());
         assert_eq!(pick(&c, "Game (Brazil)"), &Pick::Wanted);
         let c = choose(&dat(FAMILY), &sel("usa\neurope"), &HashSet::new());
-        // Two from the USA: the higher revision; the beta is only a fallback.
+        // Two from the USA: the higher revision; the beta ranks below a
+        // regular release (`official`).
         assert_eq!(pick(&c, "Game (USA) (Rev 1)"), &Pick::Wanted);
         assert_eq!(pick(&c, "Game (USA) (Beta)"), &Pick::Outside);
         assert_eq!(
@@ -810,7 +838,7 @@ mod tests {
             ("Only (USA) (Proto)", Some("Only (USA) (Beta)")),
         ]);
         let c = choose(&d, &sel("usa"), &HashSet::new());
-        // Both are fallbacks: the beta ranks over the prototype.
+        // Nothing regular: the beta ranks over the prototype.
         assert_eq!(pick(&c, "Only (USA) (Beta)"), &Pick::Wanted);
         let never = Selection::from_rule("usa", false, "", "beta=never\nproto=never", "");
         let c = choose(&d, &never, &HashSet::new());
@@ -915,6 +943,7 @@ mod tests {
             &mut r,
             &[d],
             &Selection::from_rule("brazil\nusa\neurope", false, "", "", ""),
+            true,
         );
         let pick = |n: &str| {
             r.dats[0]
@@ -945,6 +974,76 @@ mod tests {
         let fix = crate::rom::fixdats(&[d2], &r);
         let names: Vec<&str> = fix[0].entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["W (USA)"]);
+    }
+
+    #[test]
+    fn kinds_and_languages_leave_games_out_of_any_dat() {
+        // No families: nothing chosen, but what is left out is marked.
+        let d = dat(&[
+            ("A (USA)", None),
+            ("A (USA) (Demo)", None),
+            ("B (Japan)", None),
+            ("C (Europe)", None),
+            ("D (Japan) (En)", None),
+        ]);
+        let none = Selection::from_rule("", false, "", "", "");
+        assert!(!none.narrows());
+        let s = Selection::from_rule("", false, "en\npt", "demo=never", "");
+        assert!(s.narrows());
+        let out = leave_out(&d, &s);
+        let mut names: Vec<&str> = out.picks.keys().map(String::as_str).collect();
+        names.sort();
+        // The demo, and the Japanese game; Europe says no language: kept.
+        assert_eq!(names, ["A (USA) (Demo)", "B (Japan)"]);
+        assert!(out.picks.values().all(|p| *p == Pick::Outside));
+        // A rule of before, with `fallback`, keeps the kind.
+        let old = Selection::from_rule("", false, "", "beta=fallback", "");
+        assert!(!old.narrows());
+    }
+
+    #[test]
+    fn a_scan_without_one_game_is_narrowed_by_kinds() {
+        use crate::rom::hash::HashStore;
+        use crate::rom::scan::{Options, scan};
+        let t = tempfile::tempdir().unwrap();
+        let demo = b"a demo someone owns".to_vec();
+        let xml = format!(
+            r#"<?xml version="1.0"?><datafile><header><name>Sys</name></header>
+<game name="G (USA) (Demo)"><rom name="d.bin" size="{}" crc="{:08x}"/></game>
+<game name="H (USA) (Demo)"><rom name="h.bin" size="5" crc="12345678"/></game>
+<game name="K (USA)"><rom name="k.bin" size="6" crc="12345679"/></game></datafile>"#,
+            demo.len(),
+            crc32fast::hash(&demo)
+        );
+        let d = crate::rom::dat::parse(&xml).unwrap();
+        // The file's own name says nothing: the DAT's name decides.
+        std::fs::write(t.path().join("junk 123.bin"), &demo).unwrap();
+        let mut r = scan(
+            std::slice::from_ref(&d),
+            &[t.path().to_path_buf()],
+            &Options::default(),
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        mark(
+            &mut r,
+            &[d],
+            &Selection::from_rule("", false, "", "demo=never", ""),
+            false,
+        );
+        assert!(!r.totals.one_game);
+        assert!(r.totals.narrowed);
+        // The owned demo is outside; the absent demo is gone; one missing.
+        assert_eq!(
+            (r.totals.games, r.totals.absent, r.totals.outside),
+            (1, 1, 1)
+        );
+        let file = r.files.values().next().unwrap();
+        assert_eq!(file.pick, Some(Pick::Outside));
+        assert!(r.dats[0].entries.iter().all(|e| e.name != "H (USA) (Demo)"));
     }
 
     #[test]

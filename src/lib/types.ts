@@ -1009,6 +1009,8 @@ export interface RomTotals {
   idleGames: number;
   /** One game per family was chosen: the counts of games are of the chosen ones. */
   oneGame: boolean;
+  /** The game selection left kinds or languages out (not in the counts). */
+  narrowed: boolean;
   /** Kept versions with a better one in the DAT. */
   upgrades: number;
   /** Versions owned outside the choice. */

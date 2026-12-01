@@ -429,6 +429,14 @@ const RERELEASE: &[&[&str]] = &[
     &["gamecube"],
     &["e", "gc"],
     &["j", "gc"],
+    // Budget and magazine editions of a game already out.
+    &["covermount"],
+    &["the", "best"],
+    &["greatest", "hits"],
+    &["platinum", "edition"],
+    &["best", "price"],
+    &["best", "choice"],
+    &["players", "choice"],
 ];
 
 /// The words of a tag, lowercase, split at everything that is not a
@@ -454,8 +462,16 @@ fn has_phrase(ws: &[String], phrase: &[&str]) -> bool {
 /// The statuses the words of one tag say.
 fn flags_of_words(ws: &[String], style: Style, out: &mut Parsed) {
     let any = |bases: &[&str]| ws.iter().any(|w| bases.iter().any(|b| is_word(w, b)));
-    if any(&["demo", "demos", "kiosk", "trial", "taikenban", "sampler"])
-        || ws.iter().any(|w| w.ends_with("trial") && w.len() > 5)
+    if any(&[
+        "demo",
+        "demos",
+        "kiosk",
+        "trial",
+        "taikenban",
+        "cheheompan",
+        "sampler",
+        "evaluation",
+    ]) || ws.iter().any(|w| w.ends_with("trial") && w.len() > 5)
         || (style == Style::Words && any(&["preview"]))
     {
         out.add(Flag::Demo);
@@ -469,6 +485,10 @@ fn flags_of_words(ws: &[String], style: Style, out: &mut Parsed) {
         || (style == Style::Dated && any(&["alpha"]))
         || has_phrase(ws, &["pre", "release"])
         || has_phrase(ws, &["pre", "version"])
+        || has_phrase(ws, &["pre", "alpha"])
+        || has_phrase(ws, &["location", "test"])
+        || has_phrase(ws, &["review", "build"])
+        || has_phrase(ws, &["test", "version"])
         || (style == Style::Dated && any(&["preview"]))
     {
         out.add(Flag::Beta);
@@ -479,7 +499,15 @@ fn flags_of_words(ws: &[String], style: Style, out: &mut Parsed) {
     if any(&["sample"]) {
         out.add(Flag::Sample);
     }
-    if any(&["promo", "promotional"]) || has_phrase(ws, &["not", "for", "resale"]) {
+    // Press kits and discs for the press, and `Hibaihin` (not for sale).
+    let press = ["kit", "disc", "cd", "dvd", "materials"]
+        .iter()
+        .any(|w| has_phrase(ws, &["press", w]));
+    if any(&["promo", "promotional", "hibaihin"])
+        || press
+        || has_phrase(ws, &["not", "for", "resale"])
+        || has_phrase(ws, &["not", "for", "sale"])
+    {
         out.add(Flag::Promo);
     }
     if any(&["debug"]) {
@@ -494,10 +522,20 @@ fn flags_of_words(ws: &[String], style: Style, out: &mut Parsed) {
     if any(&["aftermarket"]) {
         out.add(Flag::Aftermarket);
     }
-    if any(&["homebrew"]) || (ws.len() == 1 && ws[0] == "pd") {
+    // `(HB, v1.23)`: an emulator's DAT marks homebrew so.
+    if any(&["homebrew"])
+        || (ws.len() == 1 && ws[0] == "pd")
+        || ws.first().is_some_and(|w| w == "hb")
+    {
         out.add(Flag::Homebrew);
     }
-    if any(&["hack", "romhack", "hacked"]) {
+    // `GlobalHack`, `ColorHack`: one word ending in "hack" (not a
+    // shop: `Radio Shack`, `8-Bit-Shack`).
+    if any(&["hack", "romhack", "hacked"])
+        || ws
+            .iter()
+            .any(|w| w.len() > 4 && w.ends_with("hack") && !w.ends_with("shack"))
+    {
         out.add(Flag::Hack);
     }
     if any(&["bios"]) {
@@ -875,6 +913,40 @@ mod tests {
             "Game (USA) (Rev 1)",
         ] {
             assert!(!parse(n).has(Flag::Demo), "{n}");
+        }
+    }
+
+    #[test]
+    fn disc_and_emulator_dat_spellings() {
+        for (n, f) in [
+            ("Game (Korea) (Cheheompan)", Flag::Demo),
+            ("Game (Evaluation Software For Show, Germany)", Flag::Demo),
+            ("Game (Europe) (Press Kit)", Flag::Promo),
+            ("Game (USA) (Electronic Press Kit)", Flag::Promo),
+            ("Game (Europe) (Press Disc)", Flag::Promo),
+            ("Game (Japan) (Hibaihin)", Flag::Promo),
+            ("Game (Japan, location test)", Flag::Beta),
+            ("Game (Gamest review build)", Flag::Beta),
+            ("Game (early test version)", Flag::Beta),
+            ("Game (HB, pre-alpha v0.4.19)", Flag::Beta),
+            ("Game (HB, v1.23)", Flag::Homebrew),
+            ("Game (GlobalHack, Portuguese v1.2)", Flag::Hack),
+            ("Game (UK) (Covermount)", Flag::Rerelease),
+            ("Game (Japan) (PlayStation the Best)", Flag::Rerelease),
+            ("Game (USA) (Greatest Hits)", Flag::Rerelease),
+            ("Game (USA) (Platinum Edition)", Flag::Rerelease),
+        ] {
+            assert!(parse(n).has(f), "{n}");
+        }
+        for n in [
+            "Game (Poland) (Disc 1) (Demon)",
+            "Test Program 240p (v1.0)",
+            "Game (Europe) (Press Start Edition)",
+            "Game (1978)(Radio Shack)(US)",
+            "Apple IIe (Platinum)",
+        ] {
+            let p = parse(n);
+            assert!(p.flags.is_empty(), "{n}");
         }
     }
 

@@ -263,6 +263,19 @@
     const l = text.split("\n").map((x) => x.trim()).filter(Boolean).map((x) => x.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bUsa\b/, "USA"));
     return l.length > 4 ? `${l.slice(0, 4).join(" > ")} > …` : l.join(" > ");
   };
+  /** The game selection in one line: kinds left out, languages, 1G1R. */
+  const selectionBrief = (r: { kinds: string; languages: string; oneGame: boolean; regions: string }, families: boolean) => {
+    const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+    // Each kind by its first word ("Demo, trial…" is "demo").
+    const short = (k: string) => t(`romKind_${k}` as Key).split(/,| \(| e | y | and | ou | or | o /)[0].trim().toLowerCase();
+    const out = lines(r.kinds).filter((l) => l.endsWith("=never")).map((l) => short(l.slice(0, -6)));
+    const langs = lines(r.languages);
+    const parts: string[] = [];
+    if (out.length) parts.push(t("romSelectOut", { kinds: out.join(", ") }));
+    if (langs.length) parts.push(t("romSelectLangs", { langs: langs.join(", ") }));
+    if (r.oneGame && families) parts.push(r.regions.trim() ? t("romSelectOne", { regions: regionsBrief(r.regions) }) : "1G1R");
+    return parts.length ? parts.join(" · ") : t("romSelectAll");
+  };
   /** What each state of the DAT in use shows: its icon (with the text, never alone) and words. */
   const DAT_ICON: Record<RomDatState["state"], string> = { inUse: "✓", weak: "!", working: "…", choose: "?", mixed: "≠", none: "∅", empty: "+", noFiles: "·", unknown: "?" };
   const DAT_TEXT: Record<RomDatState["state"], Key> = {
@@ -620,12 +633,8 @@
         <p class="hint">{optHint("folders")}</p>
         {#if rom}
           <h4 class="sect">{t("romSectSelect")}</h4>
-          {#if !rom.families}
-            <p class="hint top">{t("romSelectNeedsFamilies")}</p>
-          {:else}
-            <p class="select-sum">{r.oneGame ? t("romSelectOne", { regions: regionsBrief(r.regions) }) : t("romSelectAll")}</p>
-            <div class="movie-actions"><button onclick={() => rom.ontool("select")}>{t("romSelectButton")}</button></div>
-          {/if}
+          <p class="select-sum">{selectionBrief(r, rom.families)}</p>
+          <div class="movie-actions"><button onclick={() => rom.ontool("select")}>{t("romSelectButton")}</button></div>
         {/if}
         <h4 class="sect">{t("romFilters")}</h4>
         <label>{label("filter")} <textarea rows="4" class="list fixed" bind:value={r.filter} placeholder={"region:Europe\n-beta"} spellcheck="false"></textarea></label>

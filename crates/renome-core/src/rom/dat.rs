@@ -338,7 +338,21 @@ fn project_of(d: &Dat) -> String {
         let s = s.strip_prefix("www.").unwrap_or(s).trim_end_matches('/');
         (!s.is_empty() && s.chars().count() <= 32).then(|| s.to_string())
     };
+    // An author line that names the site among people (`Jackal |
+    // redump.org`, `MESS & redump.org`) gives the site.
+    let site = d
+        .author
+        .split(|c: char| c.is_whitespace() || matches!(c, '|' | ',' | '&' | ';'))
+        .find(|w| {
+            w.rsplit_once('.').is_some_and(|(head, tld)| {
+                !head.is_empty()
+                    && (2..=6).contains(&tld.len())
+                    && tld.chars().all(|c| c.is_ascii_alphabetic())
+            })
+        })
+        .map(|w| w.to_lowercase());
     short(&d.url)
+        .or(site)
         .or_else(|| short(&d.author))
         .unwrap_or_default()
 }
@@ -634,6 +648,21 @@ mod tests {
   </game>
   <machine name="beta" cloneof="alpha" romof="bios"><rom name="b.rom" size="3" crc="00ff" status="baddump"/><rom name="gone.rom" status="nodump" size="2"/><rom name="x"/></machine>
 </datafile>"#;
+
+    #[test]
+    fn the_site_in_an_author_line_is_the_project() {
+        let mut d = Dat {
+            author: "ElBarto, Jackal, Extrems | redump.org".into(),
+            ..Dat::default()
+        };
+        assert_eq!(project_of(&d), "redump.org");
+        d.author = "MESS & redump.org".into();
+        assert_eq!(project_of(&d), "redump.org");
+        d.author = "Someone".into();
+        assert_eq!(project_of(&d), "Someone");
+        d.url = "https://www.example.org/".into();
+        assert_eq!(project_of(&d), "example.org");
+    }
 
     #[test]
     fn a_dat_is_read() {

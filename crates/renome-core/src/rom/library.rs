@@ -249,7 +249,6 @@ pub fn choices(dat: &Path) -> Result<Choices, String> {
             .map(|(s, n, example)| {
                 let a = match s.default_accept() {
                     super::select::Accept::Yes => "yes",
-                    super::select::Accept::Fallback => "fallback",
                     super::select::Accept::Never => "never",
                 };
                 (s.word().to_string(), a.to_string(), n, example)

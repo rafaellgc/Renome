@@ -588,12 +588,13 @@ pub enum Rule {
         /// taken too, after every other.
         #[serde(default)]
         outside_regions: bool,
-        /// The language codes in the order liked, one per line (empty:
-        /// not a criterion).
+        /// The language codes wanted, in the order liked, one per line
+        /// (empty: all). Games in none of them are outside the selection
+        /// for any DAT; with one game per family, the order is a criterion.
         #[serde(default)]
         languages: String,
-        /// What is done with each kind of version, `kind=yes|fallback|never`
-        /// one per line (a kind not named: its default).
+        /// Kinds of version left out, `kind=never` one per line (`yes`, and
+        /// `fallback` of earlier rules: kept); for any DAT.
         #[serde(default)]
         kinds: String,
         /// The criteria's order, words separated by commas (empty: the

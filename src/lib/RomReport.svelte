@@ -258,8 +258,10 @@
           {#if sum.oneGame}
             <span class="chip" title={t("romCountOneGameTip")}>{t("romCountOneGame")}</span>
             {#if sum.upgrades}<span class="chip warn">↑ {t("romCountUpgrades", { n: num(sum.upgrades) })}</span>{/if}
-            {#if sum.outside}<span class="chip">○ {t("romCountOutside", { n: num(sum.outside) })}</span>{/if}
+          {:else if sum.narrowed}
+            <span class="chip" title={t("romCountNarrowedTip")}>{t("romCountNarrowed")}</span>
           {/if}
+          {#if (sum.oneGame || sum.narrowed) && sum.outside}<span class="chip">○ {t("romCountOutside", { n: num(sum.outside) })}</span>{/if}
         </div>
         {#if idleLine}<p class="muted small">{idleLine}</p>{/if}
         <div class="exports">

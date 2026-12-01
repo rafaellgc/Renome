@@ -2535,6 +2535,27 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   (`Rev N`, `Rev A`, `vX.Y` in the name; none is 0), `verified`, `good`,
   `retail`, `parent`, `/regex/`; a tie keeps the first in the DAT.
   `romBadFilter` also for an unknown category or preference.
+- **Game selection** (`rom::select`, the card's "Game selection" window,
+  rule fields `kinds`, `languages`, `oneGame`, `regions`,
+  `outsideRegions`, `criteria`), made at each scan from the game's name
+  in the DAT (the name the file gets), never from the file's own name.
+  Two parts. For **any DAT**: kinds of version left out (`kind=never`
+  lines; `yes` and the `fallback` of earlier rules keep it; every kind is
+  kept by default) and the languages wanted (empty: all; a game whose
+  languages are known, from a language tag or a region of one language,
+  and none is in the list is left out; a name that says none is kept).
+  **One game per family** (1G1R), only for a DAT with `cloneof` (shown
+  disabled for any other): the regions in the order liked, the families
+  only of other regions taken last when `outsideRegions`, and the order
+  of the criteria (`goodDump, official, region, language, revision,
+  primary, original, verified, parent`; the language criterion uses the
+  order of the language list). `select::mark` marks the report: a game
+  left out (or another version of a family) is `Pick::Outside`: not
+  missing when absent (dropped from the report and the counts), held back
+  from moving when owned (`romHeldOutside`, a click sends it); the totals
+  say `oneGame`, `narrowed`, `upgrades`, `outside`; the fixDAT asks only
+  for games of the selection. The choice is kept per DAT
+  (`romChoices`), with a default to save and load.
 - **DAT of what is missing** (`rom::fixdats`, `rom fixdat`): one DAT per
   scanned DAT with something missing, named `fix_<name>`; games complete
   or *nothing to find* are left out, a partial game keeps only its missing

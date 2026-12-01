@@ -87,7 +87,7 @@ pub fn scan_files(
     let mut report = scan(&loaded.dats, files, &opts, store, progress, cancelled);
     if let (
         Rule::Rom {
-            one_game: true,
+            one_game,
             regions,
             outside_regions,
             languages,
@@ -105,7 +105,7 @@ pub fn scan_files(
             kinds,
             criteria,
         );
-        super::select::mark(r, &loaded.dats, &sel);
+        super::select::mark(r, &loaded.dats, &sel, *one_game);
     }
     // The DATs were the biggest part of what the scan held: give the
     // memory back, what stays is the report.

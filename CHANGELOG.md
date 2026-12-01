@@ -7,6 +7,26 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
+- ROMs, **game selection** (user's request of 2026-12-01): the card's
+  "Game selection" section is always there (off until a DAT is in use) and
+  its window has two parts. Left, for any DAT: the kinds of version, each
+  ticked to keep or unticked to leave out (the "only if nothing else"
+  choice is gone: the `official` criterion already ranks a beta under a
+  regular release), and the languages wanted, which now leave out games
+  only in other languages. Right, one ROM per game (1G1R): regions and
+  the order of the criteria, enabled only for a parent/clone DAT and
+  otherwise shown off with a note on why. Everything is read from the
+  game's name in the DAT, never from the file's name. A game left out is
+  "outside the selection": not missing, held back when moving. Nothing is
+  left out by default any more (BIOS, programs and pirate versions were).
+- ROMs, DATs: names of the current Redump and FinalBurn Neo DATs read
+  right (`(Press Kit)`, `(Press Disc)`, `(Hibaihin)` are promotional;
+  `(Cheheompan)`, `(Evaluation …)` demos; `location test`, `review build`,
+  `test version`, `pre-alpha` betas; `(HB, …)` homebrew; `GlobalHack` a
+  hack, but not `Radio Shack`; `(Covermount)`, `(… the Best)`, `(Greatest
+  Hits)`, `(Platinum Edition)`, `(Best Price)`, `(Players Choice)`
+  re-releases). A DAT whose author line names its site (`Jackal |
+  redump.org`) has that site as its project.
 - ROMs: **names read by the naming conventions** (`rom::naming`). One reader
   of game names for the filter, the one-game choice and the name fields,
   for the three public conventions (full names, dated names, short codes)
