@@ -5,13 +5,13 @@ export const es: Section[] = [
     id: "start",
     title: "Primeros pasos",
     html: `
-<p>Renome renombra muchos archivos a la vez, en tres pasos:</p>
+<p>Renome renombra muchos archivos de una sola vez. El trabajo tiene tres pasos:</p>
 <ol>
-  <li><b>Añada los archivos</b>: arrastre archivos o carpetas a la ventana, o use <b>+ Añadir</b>.</li>
-  <li><b>Arme las reglas</b>: en <b>+ Regla</b>, elija qué hacer con los nombres (reemplazar texto, numerar, insertar una fecha…). La columna <b>Nuevo nombre</b> muestra el resultado al instante, antes de cambiar nada en el disco.</li>
-  <li><b>Renombre</b>: haga clic en <b>Renombrar</b> (o <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). Si algo sale mal, deshágalo en el <b>Historial</b>.</li>
+  <li><b>Añada los archivos</b>: arrastre archivos o carpetas a la ventana, o use el botón <b>+ Añadir</b>.</li>
+  <li><b>Arme las reglas</b>: en <b>+ Regla</b>, elija qué hacer con los nombres (sustituir un texto, numerar, insertar una fecha…). La columna <b>Nuevo nombre</b> muestra el resultado al instante, antes de cualquier cambio en el disco.</li>
+  <li><b>Renombre</b>: haga clic en <b>Renombrar</b> (o pulse <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). Si algo sale mal, puede deshacerlo todo desde el <b>Historial</b>.</li>
 </ol>
-<p>Nada cambia en el disco hasta que haga clic en Renombrar, así que puede experimentar con libertad.</p>`,
+<p>Nada cambia en el disco hasta que haga clic en Renombrar, así que puede experimentar con tranquilidad.</p>`,
   },
   {
     id: "files",
@@ -21,84 +21,84 @@ export const es: Section[] = [
 <p>El botón <b>+ Añadir</b> tiene tres opciones:</p>
 <ul>
   <li><b>Archivos…</b>: elija uno o varios archivos.</li>
-  <li><b>Carpetas (con subcarpetas)…</b>: añade todos los archivos de dentro de las carpetas, incluidas las subcarpetas.</li>
-  <li><b>Carpetas (renombrar las propias carpetas)…</b>: añade las carpetas en sí, para cambiar su nombre. Aparecen con un icono de carpeta.</li>
+  <li><b>Carpetas (con subcarpetas)…</b>: añade todos los archivos que hay dentro de las carpetas elegidas, incluidos los de las subcarpetas.</li>
+  <li><b>Carpetas (renombrar las propias carpetas)…</b>: añade las carpetas en sí, para cambiarles el nombre. Aparecen en la lista con un icono de carpeta.</li>
 </ul>
-<p>Arrastrar a la ventana funciona como "Archivos" y "Carpetas (con subcarpetas)". Los archivos que ya están en la lista se ignoran, y los recién añadidos quedan seleccionados.</p>
-<p>Los archivos ocultos (que empiezan con punto, como <code>.config</code>, y, en Windows, los marcados como ocultos o de sistema, como <code>desktop.ini</code> y <code>Thumbs.db</code>) quedan fuera al añadir carpetas, salvo que active la opción correspondiente. Una carpeta oculta que usted mismo añade entra con todo lo que tiene.</p>
-<p>También puede abrir el programa con archivos: <code>renome foto1.jpg foto2.jpg carpeta/</code>.</p>
+<p>Arrastrar elementos a la ventana tiene el mismo efecto que "Archivos" y "Carpetas (con subcarpetas)". Los archivos que ya están en la lista no se añaden otra vez, y los que acaban de entrar quedan seleccionados.</p>
+<p>Al añadir carpetas, los archivos ocultos quedan fuera: los que empiezan por punto, como <code>.config</code>, y, en Windows, los marcados como ocultos o de sistema, como <code>desktop.ini</code> y <code>Thumbs.db</code>. Para incluirlos, active la opción correspondiente en las Opciones. Una carpeta oculta que usted mismo añade entra con todo lo que contiene.</p>
+<p>También puede abrir el programa con archivos ya en la lista: <code>renome foto1.jpg foto2.jpg carpeta/</code>.</p>
 
 <h4>Filtrar</h4>
-<p>El campo <b>Filtrar</b> muestra solo los archivos que coinciden. <b>Solo se renombran los archivos visibles</b>, y la numeración cuenta solo esos.</p>
+<p>El campo <b>Filtrar</b> muestra solo los archivos que coinciden con lo que escriba. <b>Solo se renombran los archivos visibles</b>, y la numeración también cuenta solo esos.</p>
 <ul>
   <li>Términos separados por comas o espacios: <code>jpg, vacaciones</code> muestra los nombres que contienen "jpg" <i>o</i> "vacaciones".</li>
-  <li><code>*</code> y <code>?</code> son comodines: <code>*.png</code> (termina en .png), <code>IMG_????.jpg</code> (cuatro caracteres cualesquiera).</li>
-  <li>Entre comillas, busca la frase completa: <code>"breaking bad"</code>.</li>
-  <li>Con <code>-</code> delante, oculta lo que coincide: <code>-*.srt</code> oculta los subtítulos; <code>*.mkv -sample</code> muestra los .mkv, salvo las muestras.</li>
-  <li>Mayúsculas y acentos no importan: <code>cancion</code> encuentra "Canción".</li>
-  <li><b>Tamaño</b>: <code>&gt;700MB</code> muestra los archivos de más de 700 MB; <code>&lt;100MB</code>, los menores. Unidades: B, KB, MB, GB y TB, como en la columna Tamaño. Con decimales, use punto: <code>&lt;1.5GB</code>. Los espacios no molestan: <code>&gt; 40 MB</code> vale igual.</li>
-  <li><b>Fecha de modificación</b> (la de la columna Modificado), como año, mes o día, siempre el año primero: <code>=2024</code> (en 2024), <code>&gt;=2024-06</code> (desde junio de 2024), <code>&lt;2024-05-12</code> (antes del 12 de mayo de 2024). <code>&gt;2024</code> quiere decir desde 2025.</li>
-  <li><b>Hace cuánto</b> se modificó: <code>&lt;7d</code> (en los últimos 7 días), <code>&gt;3mes</code> (hace más de 3 meses), <code>&gt;1a</code> (hace más de un año). Unidades: <code>d</code> (días), <code>sem</code> (semanas), <code>mes</code> (meses) y <code>a</code> (años); también escrito entero: <code>&lt; 2 semanas</code>.</li>
-  <li><b>Carpeta</b>: <code>carpeta:</code> delante del texto busca en el nombre de las carpetas donde está el archivo, desde la carpeta que añadió: <code>carpeta:"Temporada 2"</code> (entre comillas si tiene espacios), <code>-carpeta:extras</code> oculta lo que está en una carpeta Extras, <code>carpeta:S0?</code> acepta comodines. Con varias, basta que coincida una.</li>
-  <li>Tamaño y fecha se suman al resto, y todos deben cumplirse: <code>*.mkv &gt;1GB</code> muestra solo los .mkv de más de 1 GB; <code>&gt;=2024-01 &lt;2024-07</code>, el primer semestre de 2024. Con <code>-</code> delante, se invierte: <code>-&lt;100MB</code> oculta los pequeños.</li>
-  <li>Las carpetas de la lista no tienen tamaño: un filtro de tamaño las oculta. La fecha es la del archivo, no la de cuándo se tomó una foto.</li>
+  <li><code>*</code> y <code>?</code> son comodines: <code>*.png</code> abarca los nombres que terminan en .png, e <code>IMG_????.jpg</code> admite cuatro caracteres cualesquiera en lugar de los signos de interrogación.</li>
+  <li>Entre comillas, se busca la frase entera: <code>"breaking bad"</code>.</li>
+  <li>Con un <code>-</code> delante, el término oculta lo que coincide con él: <code>-*.srt</code> oculta los subtítulos, y <code>*.mkv -sample</code> muestra los .mkv excepto las muestras.</li>
+  <li>Las mayúsculas y los acentos no importan: <code>cancion</code> encuentra "Canción".</li>
+  <li><b>Tamaño</b>: <code>&gt;700MB</code> muestra los archivos de más de 700 MB, y <code>&lt;100MB</code>, los de menos de 100 MB. Las unidades son B, KB, MB, GB y TB, las mismas de la columna Tamaño. Para decimales, use punto: <code>&lt;1.5GB</code>. Los espacios no molestan: <code>&gt; 40 MB</code> funciona igual.</li>
+  <li><b>Fecha de modificación</b> (la de la columna Modificado), dada como año, mes o día, siempre con el año primero: <code>=2024</code> (modificados en 2024), <code>&gt;=2024-06</code> (desde junio de 2024), <code>&lt;2024-05-12</code> (antes del 12 de mayo de 2024). Tenga en cuenta que <code>&gt;2024</code> significa "desde 2025".</li>
+  <li><b>Hace cuánto</b> se modificó el archivo: <code>&lt;7d</code> (en los últimos 7 días), <code>&gt;3mes</code> (hace más de 3 meses), <code>&gt;1a</code> (hace más de un año). Las unidades son <code>d</code> (días), <code>sem</code> (semanas), <code>mes</code> (meses) y <code>a</code> (años), y también pueden escribirse completas: <code>&lt; 2 semanas</code>.</li>
+  <li><b>Carpeta</b>: con <code>carpeta:</code> delante del texto, la búsqueda mira el nombre de las carpetas donde está el archivo, a partir de la carpeta que usted añadió. Ejemplos: <code>carpeta:"Temporada 2"</code> (entre comillas cuando el nombre tiene espacios), <code>-carpeta:extras</code> (oculta lo que está en una carpeta Extras) y <code>carpeta:S0?</code> (con comodín). Con varios términos de carpeta, basta con que coincida uno.</li>
+  <li>Los términos de tamaño y de fecha se suman a los demás, y todos deben cumplirse: <code>*.mkv &gt;1GB</code> muestra solo los .mkv de más de 1 GB, y <code>&gt;=2024-01 &lt;2024-07</code>, los archivos del primer semestre de 2024. Con un <code>-</code> delante, el sentido se invierte: <code>-&lt;100MB</code> oculta los archivos pequeños.</li>
+  <li>Las carpetas de la lista no tienen tamaño, así que cualquier filtro de tamaño las oculta. La fecha usada es la de modificación del archivo, no la fecha en que se tomó una foto.</li>
 </ul>
 
 <h4>Ordenar y organizar</h4>
 <ul>
-  <li>Haga clic en el título de una columna para ordenar; otra vez para invertir.</li>
-  <li>Para leer nombres largos, arrastre el borde derecho del título de <b>Nombre actual</b>, <b>Nuevo nombre</b> o <b>Carpeta</b> para ensanchar la columna (la lista se desplaza de lado si no cabe). Nunca queda más estrecha de lo normal; doble clic en el borde la devuelve a lo normal. El ancho dura hasta limpiar la lista o cerrar el programa: no se guarda.</li>
-  <li>El orden predeterminado es por <b>Nuevo nombre</b>: la lista se reordena mientras cambia las reglas.</li>
-  <li>Seleccione con clic, <kbd>Ctrl</kbd>+clic (varios) y <kbd>Mayús</kbd>+clic (un intervalo).</li>
-  <li><b>⤒ ⤓</b> mueven los seleccionados hacia arriba o abajo, útil para ajustar la numeración. No funcionan con el orden por Nuevo nombre.</li>
-  <li><b>Quitar</b> (o <kbd>Supr</kbd>) saca los seleccionados de la lista; <b>Limpiar</b> la vacía. Los archivos del disco no se tocan. Lo que las búsquedas encontraron para ellos también sale, y un archivo añadido de nuevo empieza de cero (<kbd>Ctrl</kbd>+<kbd>Z</kbd> lo trae todo de vuelta).</li>
-  <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace el último cambio en la lista.</li>
+  <li>Haga clic en el título de una columna para ordenar la lista por ella; haga clic de nuevo para invertir el orden.</li>
+  <li>Para leer nombres largos, arrastre el borde derecho del título de las columnas <b>Nombre actual</b>, <b>Nuevo nombre</b> o <b>Carpeta</b> y ensanche la columna (si no cabe, la lista se desplaza hacia el lado). La columna nunca queda más estrecha de lo normal, y un doble clic en el borde le devuelve el ancho estándar. El ancho dura hasta que limpie la lista o cierre el programa; no se guarda.</li>
+  <li>El orden predeterminado es por <b>Nuevo nombre</b>, de modo que la lista se reorganiza mientras usted cambia las reglas.</li>
+  <li>Para seleccionar, use el clic, <kbd>Ctrl</kbd>+clic (para elegir varios) y <kbd>Mayús</kbd>+clic (para elegir un intervalo).</li>
+  <li>Los botones <b>⤒ ⤓</b> mueven los elementos seleccionados hacia arriba o hacia abajo, lo que ayuda a ajustar la numeración. No funcionan mientras la lista está ordenada por Nuevo nombre.</li>
+  <li><b>Quitar</b> (o la tecla <kbd>Supr</kbd>) saca de la lista los elementos seleccionados, y <b>Limpiar</b> vacía la lista entera. Los archivos del disco no se tocan. Lo que las búsquedas en internet encontraron para esos archivos también se descarta, y un archivo añadido de nuevo empieza desde cero (<kbd>Ctrl</kbd>+<kbd>Z</kbd> lo recupera todo).</li>
+  <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace el último cambio hecho en la lista.</li>
 </ul>
 
 <h4>Columnas de información</h4>
-<p>El botón <b>☰</b>, en el extremo izquierdo del encabezado de la lista, aparece según las reglas y activa columnas con lo que guardan los archivos: con la regla de música, <b>Artista</b>, <b>Álbum</b>, <b>Título</b>, <b>Pista</b>, <b>Año</b>, <b>Género</b>, <b>Duración</b> y <b>Formato</b> (como <code>MP3 · 320 kbps</code> o <code>FLAC · 24/96</code>); con la de película o serie, <b>Resolución</b> y <b>Códec</b>; con la regla Insertar usando la fecha en que se tomó la foto, <b>Fecha de la foto</b>. Sin ninguna de estas, el botón no aparece. La elección queda guardada y vuelve con la regla. Haga clic en el título de una para ordenar la lista: al ordenar por artista o año, cada álbum queda en orden de disco y pista. Los archivos sin la información van al final. <b>Exportar lista</b> incluye también las columnas activadas.</p>
-<p><b>Limitaciones:</b> la información se lee del propio archivo, solo mientras la columna está activada; en carpetas grandes o discos lentos, ordenar por una de estas columnas la primera vez tarda un poco, porque hay que leer cada archivo. La resolución y el códec solo salen de los formatos de vídeo que Renome lee (MKV, WebM, MP4, MOV, AVI, MPEG y FLV), y la fecha de la foto solo de fotos con datos EXIF. Con muchas columnas activadas en una ventana estrecha, la lista se desplaza hacia los lados.</p>`,
+<p>El botón <b>☰</b>, en el extremo izquierdo del encabezado de la lista, aparece según las reglas en uso y activa columnas con información guardada en los propios archivos. Con la regla de música, hay <b>Artista</b>, <b>Álbum</b>, <b>Título</b>, <b>Pista</b>, <b>Año</b>, <b>Género</b>, <b>Duración</b> y <b>Formato</b> (como <code>MP3 · 320 kbps</code> o <code>FLAC · 24/96</code>); con la de película o serie, <b>Resolución</b> y <b>Códec</b>; con la regla Insertar usando la fecha en que se tomó la foto, <b>Fecha de la foto</b>. Sin ninguna de estas reglas, el botón no aparece. Su elección se guarda y vuelve junto con la regla. Haga clic en el título de una de estas columnas para ordenar la lista por ella: al ordenar por artista o por año, las pistas de cada álbum quedan en orden de disco y pista. Los archivos sin la información van al final. <b>Exportar lista</b> incluye también las columnas activadas.</p>
+<p><b>Limitaciones:</b> la información se lee del propio archivo, y solo mientras la columna está activada. En carpetas grandes o discos lentos, la primera ordenación por una de estas columnas tarda un poco, porque hay que leer cada archivo. La resolución y el códec solo se obtienen de los formatos de vídeo que Renome sabe leer (MKV, WebM, MP4, MOV, AVI, MPEG y FLV), y la fecha de la foto solo de fotos con datos EXIF. Con muchas columnas activadas en una ventana estrecha, la lista se desplaza hacia los lados.</p>`,
   },
   {
     id: "rules",
     title: "Cómo funcionan las reglas",
     html: `
-<p>Las reglas se aplican <b>de arriba abajo</b>, cada una sobre el resultado de la anterior. El orden importa: numerar y luego cambiar mayúsculas no da lo mismo que al revés.</p>
+<p>Las reglas se aplican <b>de arriba abajo</b>, y cada una actúa sobre el resultado de la anterior. Por eso el orden importa: numerar y después cambiar las mayúsculas no da el mismo resultado que hacerlo al revés.</p>
 <ul>
-  <li>La <b>casilla</b> del título activa y desactiva la regla sin borrarla. Desactivada, queda bloqueada: para cambiar sus opciones o buscar, actívela antes.</li>
-  <li>Las flechas arriba y abajo cambian el orden; la <b>×</b> quita la regla; un clic en el título pliega la tarjeta, que entonces muestra un resumen de lo que hace la regla (el texto reemplazado, la plantilla, cuántos se encontraron).</li>
-  <li>Las reglas largas (película, serie, música, libro, cómic, foto, subtítulo) se dividen en bloques con títulos (<b>Nombre</b>, <b>Búsqueda</b>, <b>Archivos al lado</b>, <b>Dentro del archivo</b>…). Una explicación larga muestra dos líneas; haga clic en ella para leer el resto.</li>
-  <li>Una regla con error (una expresión inválida, por ejemplo) queda con borde rojo y se ignora hasta que se corrija.</li>
-  <li><b>Una regla por tipo de archivo a la vez</b>: película, serie, música, libro, cómic y foto no van juntas, porque cada una hace el nombre entero (la de foto también renombra vídeos por la fecha) y una desharía los nombres de la otra. La regla de subtítulo entra una sola vez y solo combina con película y serie (o con ninguna de ellas, para arreglar subtítulos sueltos); con música, libro, cómic o foto queda desactivada. Con una de ellas en la lista, las demás quedan desactivadas en <b>+ Regla</b> hasta que se quite (desactivarla no basta). Las demás reglas (reemplazar, numerar, insertar…) combinan con cualquiera. Un conjunto de reglas guardado antes con más de una se abre solo con la primera, y un aviso dice cuáles quedaron fuera. Para una carpeta con películas y series mezcladas, renombre en dos pasadas.</li>
-  <li>Una búsqueda en internet (película, serie, música, libro, cómic) se puede detener con <b>Detener</b>, en el cuadro de progreso. Lo encontrado se queda, y buscar de nuevo sigue con el resto. La consulta en curso termina antes, lo que puede tardar unos segundos.</li>
-  <li><b>Pegar un enlace</b>: cuando la búsqueda por nombre no encuentra el correcto, pegue en el campo de búsqueda de la ventana de elección el enlace de la página en el catálogo, y viene exactamente ese elemento. Película: enlace de TMDB o IMDb, o el código <code>tt…</code>. Serie: ID o enlace de TMDB, enlace de IMDb, o ID/enlace de AniList. Libro: un ISBN o el enlace de Open Library. Álbum (en el campo del álbum): enlace del lanzamiento en MusicBrainz o Discogs. Cómic: enlace de la serie en el catálogo elegido en la regla (Comic Vine, también de un número; GCD; MangaDex; AniList; MangaUpdates). Limitaciones: en Metron solo sirve la dirección con el número de la serie (no la del nombre); un enlace de un catálogo distinto al de la regla se rechaza; un número solo se lee como título (solo en la serie vale como ID).</li>
+  <li>La <b>casilla</b> del título de la tarjeta activa y desactiva la regla sin borrarla. Mientras está desactivada, la regla queda bloqueada: para cambiar sus opciones o hacer una búsqueda, actívela primero.</li>
+  <li>Las flechas hacia arriba y hacia abajo cambian la posición de la regla, y la <b>×</b> la elimina. Hacer clic en el título pliega la tarjeta, que pasa a mostrar un resumen de lo que hace la regla (el texto sustituido, el modelo usado, cuántos elementos se encontraron).</li>
+  <li>Las reglas más largas (película, serie, música, libro, cómic, foto y subtítulo) están divididas en bloques con títulos, como <b>Nombre</b>, <b>Búsqueda</b>, <b>Archivos al lado</b> y <b>Dentro del archivo</b>. Una explicación larga muestra solo sus dos primeras líneas; haga clic en ella para leer el resto.</li>
+  <li>Una regla con un error (una expresión no válida, por ejemplo) queda con el borde rojo y se ignora hasta que se corrija.</li>
+  <li><b>Una regla por tipo de archivo a la vez</b>: las reglas de película, serie, música, libro, cómic y foto no pueden usarse juntas, porque cada una arma el nombre entero (la de foto también renombra vídeos por la fecha) y una desharía el trabajo de la otra. La regla de subtítulo solo puede entrar una vez y solo funciona con la de película o la de serie (o sola, para arreglar subtítulos sueltos); junto a música, libro, cómic o foto, queda desactivada. Mientras una de estas reglas esté en la lista, las incompatibles no están disponibles en el menú <b>+ Regla</b> hasta que se quite (no basta con desactivarla). Las demás reglas (sustituir, numerar, insertar…) funcionan con cualquiera. Un conjunto guardado antes de esta restricción, con más de una de estas reglas, se abre solo con la primera, y un aviso dice cuáles quedaron fuera. Para una carpeta con películas y series mezcladas, renombre en dos pasadas.</li>
+  <li>Una búsqueda en internet (película, serie, música, libro o cómic) puede interrumpirse con el botón <b>Detener</b>, en el cuadro de progreso. Lo que ya se encontró se conserva, y una nueva búsqueda sigue desde donde se detuvo. La consulta en curso termina antes de detenerse, lo que puede tardar unos segundos.</li>
+  <li><b>Pegar un enlace</b>: cuando la búsqueda por nombre no encuentra el elemento correcto, pegue el enlace de su página en el catálogo en el campo de búsqueda de la ventana de elección, y Renome trae exactamente ese elemento. Para una película, sirve el enlace de TMDB o de IMDb, o el código <code>tt…</code>; para una serie, el ID o el enlace de TMDB, el enlace de IMDb, o el ID o enlace de AniList; para un libro, un ISBN o el enlace de Open Library; para un álbum (en el campo del álbum), el enlace de la edición en MusicBrainz o en Discogs; para un cómic, el enlace de la serie en el catálogo elegido en la regla (Comic Vine, que también acepta el enlace de un número, GCD, MangaDex, AniList o MangaUpdates). Limitaciones: en Metron, solo sirve la dirección con el número de la serie (no la que lleva el nombre); un enlace de un catálogo distinto del elegido en la regla se rechaza; y un número solo se toma como título (solo en la regla de serie vale como ID).</li>
 </ul>
 <h4>Solo en los archivos</h4>
-<p>Al final de cada regla de texto (reemplazar, numerar, mayúsculas, lista…) está el campo <b>Solo en los archivos</b>. Vacío, la regla vale para todos. Con algo escrito, igual que en el filtro de la lista (<code>srt</code>, <code>*.mkv</code>, <code>vacaciones</code>, <code>-trailer</code>, <code>&gt;700MB</code>, <code>&gt;=2024</code>), solo actúa en los archivos que coinciden; los demás pasan sin cambios. Ejemplo: mayúsculas solo en los subtítulos, con <code>srt</code>. Las reglas por tipo de archivo (película, serie, música…) no tienen el campo, porque ya eligen sus archivos.</p>
+<p>Al final de cada regla de texto (sustituir, numerar, mayúsculas, lista…) está el campo <b>Solo en los archivos</b>. Vacío, la regla vale para todos los archivos. Rellenado igual que el filtro de la lista (<code>srt</code>, <code>*.mkv</code>, <code>vacaciones</code>, <code>-trailer</code>, <code>&gt;700MB</code>, <code>&gt;=2024</code>), hace que la regla actúe solo en los archivos que coinciden; los demás pasan por ella sin cambios. Por ejemplo, para poner en mayúsculas solo los subtítulos, escriba <code>srt</code>. Las reglas de un tipo de archivo (película, serie, música…) no tienen este campo, porque ya eligen por sí mismas los archivos con los que trabajan.</p>
 <h4>Aplicar a</h4>
-<p>Varias reglas preguntan dónde actuar:</p>
+<p>Varias reglas preguntan en qué parte del nombre deben actuar:</p>
 <ul>
-  <li><b>Nombre (sin extensión)</b>: lo predeterminado. En <code>foto.jpg</code>, actúa solo sobre <code>foto</code>.</li>
-  <li><b>Extensión</b>: solo sobre <code>jpg</code>.</li>
-  <li><b>Nombre completo</b>: sobre <code>foto.jpg</code> entero.</li>
+  <li><b>Nombre (sin extensión)</b>: el valor predeterminado. En <code>foto.jpg</code>, actúa solo sobre <code>foto</code>.</li>
+  <li><b>Extensión</b>: actúa solo sobre <code>jpg</code>.</li>
+  <li><b>Nombre completo</b>: actúa sobre <code>foto.jpg</code> entero.</li>
 </ul>
-<p>Las carpetas no tienen extensión: en <code>Serie.2020</code>, el <code>.2020</code> es parte del nombre.</p>
+<p>Las carpetas no tienen extensión: en <code>Serie.2020</code>, el <code>.2020</code> forma parte del nombre.</p>
 <h4>Guardar y abrir reglas</h4>
-<p>El botón <b>Conjuntos</b>, junto a <b>+ Regla</b>, guarda conjuntos de reglas con un nombre dentro del programa. <b>Guardar las reglas actuales…</b> pide un nombre y guarda; los conjuntos guardados aparecen en la lista, en orden alfabético, con cuántas reglas tienen. Un clic en uno lo abre en lugar de las reglas actuales. El lápiz lo renombra y la papelera lo elimina (eliminar no toca las reglas abiertas). Guardar con el nombre de un conjunto que ya existe pregunta antes de reemplazarlo. Para llevar un conjunto a otro equipo, use <b>Exportar a un archivo…</b> e <b>Importar de un archivo…</b> (archivos <code>.json</code>). Por defecto, el programa también recuerda las reglas al cerrarse.</p>
+<p>El botón <b>Conjuntos</b>, junto a <b>+ Regla</b>, guarda conjuntos de reglas con un nombre dentro del propio programa. <b>Guardar las reglas actuales…</b> pide un nombre y guarda el conjunto. Los conjuntos guardados aparecen en la lista por orden alfabético, con el número de reglas de cada uno, y hacer clic en uno lo abre en lugar de las reglas actuales. El lápiz cambia el nombre de un conjunto, y la papelera lo elimina (eliminar no toca las reglas abiertas). Si guarda con el nombre de un conjunto que ya existe, el programa pregunta antes de sustituirlo. Para llevar un conjunto a otro ordenador, use <b>Exportar a un archivo…</b> e <b>Importar de un archivo…</b> (archivos <code>.json</code>). De forma predeterminada, el programa también recuerda las reglas al cerrarse.</p>
 <h4>Posiciones</h4>
-<p>Cuando una regla pide una posición, cuenta caracteres visibles desde 1. Las letras con tilde y los emojis cuentan como un carácter.</p>`,
+<p>Cuando una regla pide una posición, se cuenta en caracteres visibles, empezando por 1. Las letras acentuadas y los emojis cuentan como un carácter cada uno.</p>`,
   },
   {
     id: "r-replace",
     title: "Reemplazar texto",
     sub: true,
     html: `
-<p>Cambia un texto por otro.</p>
+<p>Sustituye un texto por otro.</p>
 ${ex("foto_de_vacaciones.jpg", "foto de vacaciones.jpg")}
 <ul>
-  <li><b>Buscar</b> y <b>Reemplazar por</b>: deje "Reemplazar por" vacío para borrar el texto. Lo que escribe se encuentra en cualquier forma en que esté escrito en el nombre: <code>?</code> encuentra <code>？</code> y las otras formas anchas y parecidas que algunos programas ponen en lugar de los signos que Windows no acepta; <code>ción</code> encuentra también las letras guardadas con el acento aparte (como las guarda macOS); <code>fi</code> encuentra la ligadura <code>ﬁ</code>; <code>'</code> y <code>-</code> encuentran <code>’</code> y <code>–</code>; los caracteres invisibles en medio no estorban. Una forma especial escrita (<code>？</code>, <code>–</code>) encuentra solo a sí misma. Expresión regular busca exactamente lo que está escrito.</li>
-  <li><b>Distinguir mayúsculas</b>: sin marcar, "Foto" también encuentra "foto" y "FOTO".</li>
-  <li><b>Solo la 1ª aparición en cada nombre</b>: cambia solo la primera vez que aparece el texto <i>en cada nombre</i>. En <code>a_b_c</code>, cambiar <code>_</code> por un espacio da <code>a b_c</code>. Si el texto aparece una sola vez, todos los nombres cambian igual.</li>
+  <li><b>Buscar</b> y <b>Reemplazar por</b>: para borrar el texto, deje "Reemplazar por" vacío. El texto escrito se encuentra en cualquier forma en que esté guardado en el nombre: <code>?</code> encuentra <code>？</code> y las demás formas anchas o parecidas que algunos programas usan en lugar de los signos que Windows no acepta; <code>ción</code> encuentra también las letras guardadas con el acento por separado (como hace macOS); <code>fi</code> encuentra la ligadura <code>ﬁ</code>; <code>'</code> y <code>-</code> encuentran <code>’</code> y <code>–</code>; y los caracteres invisibles en medio del texto no molestan. Si escribe una de esas formas especiales (<code>？</code>, <code>–</code>), solo se encuentra esa misma forma. La regla Expresión regular, en cambio, busca exactamente lo que está escrito.</li>
+  <li><b>Distinguir mayúsculas</b>: con esta opción desmarcada, "Foto" también encuentra "foto" y "FOTO".</li>
+  <li><b>Solo la 1ª aparición en cada nombre</b>: sustituye solo la primera vez que el texto aparece <i>en cada nombre</i>. En <code>a_b_c</code>, cambiar <code>_</code> por un espacio da <code>a b_c</code>. Si el texto aparece una sola vez, el resultado es el mismo con o sin la opción.</li>
 </ul>`,
   },
   {
@@ -106,35 +106,35 @@ ${ex("foto_de_vacaciones.jpg", "foto de vacaciones.jpg")}
     title: "Expresión regular",
     sub: true,
     html: `
-<p>Para patrones que "Reemplazar texto" no alcanza. Los grupos entre paréntesis se reutilizan en el reemplazo como <code>$1</code>, <code>$2</code>…</p>
+<p>Sirve para patrones que "Sustituir texto" no alcanza. Los grupos entre paréntesis pueden reutilizarse en la sustitución con <code>$1</code>, <code>$2</code>…</p>
 ${ex("01 - Apertura.mp3", "Apertura (01).mp3")}
-<p>Expresión <code>(\\d+) - (.*)</code>, reemplazar por <code>$2 ($1)</code>.</p>
+<p>Expresión <code>(\\d+) - (.*)</code>, sustituida por <code>$2 ($1)</code>.</p>
 <table>
   <tr><td><code>.</code></td><td>cualquier carácter</td></tr>
-  <tr><td><code>\\d</code> <code>\\s</code> <code>\\w</code></td><td>dígito, espacio, letra/dígito/_</td></tr>
-  <tr><td><code>*</code> <code>+</code> <code>?</code></td><td>cero o más, uno o más, opcional</td></tr>
-  <tr><td><code>{2}</code> <code>{1,3}</code></td><td>exactamente 2, de 1 a 3 veces</td></tr>
-  <tr><td><code>[abc]</code> <code>[^abc]</code></td><td>uno de esos caracteres, cualquiera menos esos</td></tr>
-  <tr><td><code>^</code> <code>$</code></td><td>inicio y fin del texto</td></tr>
-  <tr><td><code>( )</code></td><td>grupo, reutilizado como <code>$1</code>, <code>$2</code>…</td></tr>
-  <tr><td><code>\\.</code> <code>\\(</code></td><td>el propio punto, el propio paréntesis</td></tr>
+  <tr><td><code>\\d</code> <code>\\s</code> <code>\\w</code></td><td>un dígito; un espacio; una letra, un dígito o _</td></tr>
+  <tr><td><code>*</code> <code>+</code> <code>?</code></td><td>cero o más veces; una o más veces; opcional</td></tr>
+  <tr><td><code>{2}</code> <code>{1,3}</code></td><td>exactamente 2 veces; de 1 a 3 veces</td></tr>
+  <tr><td><code>[abc]</code> <code>[^abc]</code></td><td>uno de esos caracteres; cualquier carácter excepto esos</td></tr>
+  <tr><td><code>^</code> <code>$</code></td><td>el inicio y el final del texto</td></tr>
+  <tr><td><code>( )</code></td><td>un grupo, reutilizado como <code>$1</code>, <code>$2</code>…</td></tr>
+  <tr><td><code>\\.</code> <code>\\(</code></td><td>el punto en sí; el paréntesis en sí</td></tr>
 </table>
 <p class="tip">Si un grupo va seguido de letras o dígitos, use llaves: <code>\${1}a</code>. Escrito <code>$1a</code>, el programa busca un grupo llamado "1a", que no existe.</p>
-<p>También funcionan los grupos con nombre: <code>(?P&lt;anio&gt;\\d{4})</code> y luego <code>\${anio}</code>.</p>`,
+<p>Los grupos con nombre también funcionan: <code>(?P&lt;anio&gt;\\d{4})</code> y, en la sustitución, <code>\${anio}</code>.</p>`,
   },
   {
     id: "r-rearrange",
     title: "Reorganizar partes",
     sub: true,
     html: `
-<p>Divide el nombre en un separador y lo arma de nuevo en otro orden. No hacen falta expresiones regulares.</p>
+<p>Divide el nombre en cada separador y vuelve a juntar las partes en otro orden, sin necesidad de expresiones regulares.</p>
 ${ex("Serie - Episodio - S01E02.mkv", "Serie - S01E02 - Episodio.mkv")}
 <ul>
-  <li><b>Separador</b>: el texto entre las partes (aquí, <code> - </code>). Se quitan los espacios alrededor de cada parte y se descartan las partes vacías.</li>
-  <li>La tarjeta muestra las partes del primer archivo de la lista, numeradas. <b>Haga clic en una parte</b> para añadirla al nuevo orden.</li>
-  <li><b>Nuevo orden</b>: los números son las partes; todo lo demás se mantiene como texto. Para el ejemplo: <code>1 - 3 - 2</code>.</li>
-  <li>Las partes que no aparecen en el orden se eliminan. El orden <code>2 (1)</code> en <code>García - Ana</code> da <code>Ana (García)</code>.</li>
-  <li>Si un nombre tiene menos partes de las que pide el orden, queda como está.</li>
+  <li><b>Separador</b>: el texto que divide las partes (en el ejemplo, <code> - </code>). Se quitan los espacios alrededor de cada parte y se descartan las partes vacías.</li>
+  <li>La tarjeta muestra, numeradas, las partes del primer archivo de la lista. <b>Haga clic en una parte</b> para añadirla al nuevo orden.</li>
+  <li><b>Nuevo orden</b>: los números representan las partes, y todo lo demás se conserva como texto. En el ejemplo, el orden es <code>1 - 3 - 2</code>.</li>
+  <li>Las partes que no aparecen en el orden se eliminan. El orden <code>2 (1)</code> aplicado a <code>García - Ana</code> da <code>Ana (García)</code>.</li>
+  <li>Un nombre con menos partes de las que pide el orden se queda como está.</li>
 </ul>`,
   },
   {
@@ -142,16 +142,16 @@ ${ex("Serie - Episodio - S01E02.mkv", "Serie - S01E02 - Episodio.mkv")}
     title: "Nombres de una lista",
     sub: true,
     html: `
-<p>Da a cada archivo un nombre de una lista que usted escribe o pega. Sirve cuando ninguna base de datos tiene la obra, o la tiene mal: copie la lista de episodios o pistas de un sitio web y aplíquela de una vez.</p>
+<p>Da a cada archivo un nombre sacado de una lista que usted escribe o pega. Es útil cuando ninguna base de datos tiene la obra, o cuando la que la tiene está mal: copie de un sitio web la lista de episodios o de pistas y aplíquela toda de una vez.</p>
 <ul>
-  <li>Un nombre por línea: la 1.ª línea va al 1.er archivo de la tabla, la 2.ª al 2.º, y así sucesivamente. Cuenta el orden actual de la tabla (ordénela antes, con clic en las columnas o moviendo los archivos) y solo los archivos que muestra el filtro. Las líneas en blanco no cuentan.</li>
-  <li><b>Mismo nombre con otra extensión cuenta como uno</b> (activado en las reglas nuevas): un video y sus subtítulos, o una foto y su RAW, ocupan una sola línea y reciben el mismo nombre; cada uno conserva su extensión, el subtítulo su idioma (<code>Nombre.es.srt</code>) y la edición la extensión de la foto (<code>Nombre.CR2.xmp</code>).</li>
-  <li><b>Rellenar con los nombres actuales</b> (aparece con el cuadro vacío): pone en el cuadro los nombres de la tabla, en su orden. Luego basta con editar los que deben cambiar; los que quedan iguales no cambian.</li>
+  <li>Un nombre por línea: la 1ª línea va al 1er archivo de la tabla, la 2ª al 2º, y así sucesivamente. Cuenta el orden actual de la tabla (ajústelo antes, haciendo clic en los títulos de las columnas o moviendo los archivos), y solo cuentan los archivos visibles con el filtro. Las líneas en blanco se ignoran.</li>
+  <li><b>Mismo nombre con otra extensión cuenta como uno</b> (activado en las reglas nuevas): un vídeo y sus subtítulos, o una foto y su RAW, ocupan una sola línea y reciben el mismo nombre. Cada archivo conserva su extensión, el subtítulo conserva el idioma (<code>Nombre.es.srt</code>) y el archivo de edición conserva la extensión de la foto (<code>Nombre.CR2.xmp</code>).</li>
+  <li><b>Rellenar con los nombres actuales</b> (aparece cuando el cuadro está vacío): copia al cuadro los nombres que hay en la tabla, en su orden. Después, basta con editar los que deben cambiar; los que queden igual no cambian.</li>
 </ul>
 ${ex("Archivo 01.mkv", "Primer Episodio.mkv")}
-<p>Cada archivo conserva su extensión. Si la línea termina con la misma extensión del archivo (<code>Primer Episodio.mkv</code>), no se repite. Debajo de la tarjeta se ve cuántos nombres hay para cuántos archivos; con menos nombres, los últimos archivos no cambian.</p>
-<p>Con <b>Solo en los archivos</b> rellenado, el orden cuenta solo los archivos que coinciden; entonces el botón de rellenar desaparece y la tarjeta muestra solo cuántos nombres hay.</p>
-<p><b>Limitaciones</b>: un archivo de más o de menos en la tabla desplaza todos los nombres siguientes; revise la vista previa antes de renombrar. Con subtítulos junto a los videos, active <b>Mismo nombre con otra extensión cuenta como uno</b>, o escriba <code>mkv</code> en <b>Solo en los archivos</b>.</p>`,
+<p>Cada archivo conserva su extensión. Si una línea termina con la misma extensión que el archivo (<code>Primer Episodio.mkv</code>), no se repite. Debajo de la tarjeta aparece cuántos nombres hay para cuántos archivos; si hay menos nombres, los últimos archivos se quedan como están.</p>
+<p>Con <b>Solo en los archivos</b> rellenado, el orden cuenta solo los archivos que coinciden. En ese caso, el botón de rellenar desaparece y la tarjeta muestra solo cuántos nombres hay.</p>
+<p><b>Limitaciones</b>: un archivo de más o de menos en la tabla desplaza todos los nombres siguientes, así que revise la vista previa antes de renombrar. Con subtítulos junto a los vídeos, active <b>Mismo nombre con otra extensión cuenta como uno</b> o escriba <code>mkv</code> en <b>Solo en los archivos</b>.</p>`,
   },
   {
     id: "r-case",
@@ -163,11 +163,11 @@ ${ex("Archivo 01.mkv", "Primer Episodio.mkv")}
   <li><b>MAYÚSCULAS</b>: → <code>FOTO DE LA PLAYA</code></li>
   <li><b>Primera letra mayúscula</b>: → <code>Foto de la playa</code></li>
   <li><b>Cada Palabra En Mayúscula</b>: → <code>Foto De La Playa</code></li>
-  <li><b>Cada Palabra, excepto de/la/y/of…</b>: → <code>Foto de la Playa</code>. Las palabras cortas de enlace (de, del, la, los, y, con, of, the, and, da, do…) quedan en minúsculas, salvo al inicio del nombre o de una parte (después de <code> - </code>, <code>:</code> o <code>(</code>).</li>
+  <li><b>Cada Palabra, excepto de/la/y/of…</b>: → <code>Foto de la Playa</code>. Las palabras cortas de enlace (de, la, del, y, en, para, of, the, and, da, do…) quedan en minúsculas, salvo al principio del nombre o de una parte de él (después de <code> - </code>, <code>:</code> o <code>(</code>).</li>
 </ul>
-<p>En los dos modos "Cada Palabra", los números romanos quedan en mayúsculas (<code>Fase III</code>, <code>Parte II</code>) y las palabras con mayúsculas en medio quedan como están (<code>iPhone</code>, <code>McDonald's</code>).</p>
-<p><b>Mantener como está escrito</b> (en cualquier modo): palabras, separadas por comas, que quedan exactamente como están en el nombre. Escríbalas en mayúsculas o minúsculas, da igual: con <code>swat</code>, <b>minúsculas</b> convierte <code>SWAT Kats - S01E01</code> en <code>SWAT kats - s01e01</code>. Solo cuenta la palabra entera (<code>swa</code> no toma <code>SWAT</code>). Empieza vacío.</p>
-<p>Use "Aplicar a: Extensión" para cambiar solo la extensión.</p>`,
+<p>En los dos modos "Cada Palabra", los números romanos quedan en mayúsculas (<code>Fase III</code>, <code>Parte II</code>), y las palabras con mayúsculas en medio se quedan como están (<code>iPhone</code>, <code>McDonald's</code>).</p>
+<p><b>Mantener como está escrito</b> (vale en cualquier modo): palabras, separadas por comas, que quedan exactamente como están en el nombre. Puede escribirlas en mayúsculas o minúsculas: con <code>swat</code>, el modo <b>minúsculas</b> convierte <code>SWAT Kats - S01E01</code> en <code>SWAT kats - s01e01</code>. Solo cuenta la palabra entera (<code>swa</code> no abarca <code>SWAT</code>). El campo empieza vacío.</p>
+<p>Para cambiar solo la extensión, use "Aplicar a: Extensión".</p>`,
   },
   {
     id: "r-insert",
@@ -180,23 +180,23 @@ ${ex("Archivo 01.mkv", "Primer Episodio.mkv")}
   <li><b>Texto</b>: un texto fijo.</li>
   <li><b>Fecha actual</b>: la fecha de hoy.</li>
   <li><b>Fecha de modificación del archivo</b>.</li>
-  <li><b>Fecha en que se tomó la foto</b>: leída de los datos EXIF de la foto (JPEG, HEIC, PNG, WebP, TIFF y formatos RAW). Las fotos sin esa fecha quedan como están, salvo que <b>"Sin esa fecha, usar la de modificación"</b> esté marcado. Los vídeos aún no se leen.</li>
+  <li><b>Fecha en que se tomó la foto</b>: leída de los datos EXIF de la foto (JPEG, HEIC, PNG, WebP, TIFF y formatos RAW). Las fotos sin esa fecha se quedan como están, salvo que la opción <b>"Sin esa fecha, usar la de modificación"</b> esté marcada. Los vídeos todavía no se leen.</li>
   <li><b>Nombre de la carpeta</b>: el nombre de la carpeta donde está el archivo.</li>
 </ul>
 ${ex("IMG_1234.jpg", "2024-07-15 IMG_1234.jpg")}
 <h4>Formato de fecha</h4>
 <table>
-  <tr><td><code>%Y</code> <code>%y</code></td><td>año con 4 o 2 dígitos (2024, 24)</td></tr>
-  <tr><td><code>%m</code> <code>%d</code></td><td>mes y día (07, 15)</td></tr>
-  <tr><td><code>%H</code> <code>%M</code> <code>%S</code></td><td>hora, minuto, segundo</td></tr>
-  <tr><td><code>%j</code></td><td>día del año (001–366)</td></tr>
+  <tr><td><code>%Y</code> <code>%y</code></td><td>el año con 4 o 2 dígitos (2024, 24)</td></tr>
+  <tr><td><code>%m</code> <code>%d</code></td><td>el mes y el día (07, 15)</td></tr>
+  <tr><td><code>%H</code> <code>%M</code> <code>%S</code></td><td>la hora, los minutos y los segundos</td></tr>
+  <tr><td><code>%j</code></td><td>el día del año (001–366)</td></tr>
 </table>
-<p>Ejemplo: <code>%Y-%m-%d %H.%M.%S</code> da <code>2024-07-15 14.32.10</code>. Una <code>/</code> en el formato se convierte en <code>-</code>, porque los nombres de archivo no admiten barras.</p>
+<p>Por ejemplo, <code>%Y-%m-%d %H.%M.%S</code> da <code>2024-07-15 14.32.10</code>. Una <code>/</code> en el formato se convierte en <code>-</code>, porque los nombres de archivo no pueden llevar barras.</p>
 <h4>Dónde</h4>
 <ul>
   <li><b>Al inicio</b> o <b>Al final</b> del nombre (antes de la extensión).</li>
-  <li><b>En la posición</b> N: antes del N-ésimo carácter (1 = al inicio).</li>
-  <li><b>En la posición (contando desde el final)</b> N: N caracteres antes del final (0 = al final, 1 = antes del último).</li>
+  <li><b>En la posición</b> N: antes del carácter número N (1 = al inicio).</li>
+  <li><b>En la posición (contando desde el final)</b> N: N caracteres antes del final (0 = al final; 1 = antes del último carácter).</li>
 </ul>`,
   },
   {
@@ -207,19 +207,19 @@ ${ex("IMG_1234.jpg", "2024-07-15 IMG_1234.jpg")}
 <p>Numera los archivos en el orden de la lista.</p>
 ${ex("playa.jpg", "Viaje 01.jpg")}
 <ul>
-  <li><b>Plantilla</b>: el nuevo nombre, con variables:
+  <li><b>Plantilla</b>: el nuevo nombre, que puede usar estas variables:
     <ul>
       <li><code>{n}</code>: el número;</li>
-      <li><code>{nombre}</code>: el nombre actual (sin extensión);</li>
+      <li><code>{nombre}</code>: el nombre actual (sin la extensión);</li>
       <li><code>{carpeta}</code>: el nombre de la carpeta donde está el archivo.</li>
     </ul>
     Ejemplos: <code>Viaje {n}</code>, <code>{nombre} - {n}</code>, <code>{carpeta} {n}</code>.</li>
   <li><b>Inicio</b> y <b>Paso</b>: 1 y 1 dan 1, 2, 3…; 10 y 10 dan 10, 20, 30…; un paso negativo cuenta hacia atrás.</li>
-  <li><b>Dígitos</b>: completa con ceros a la izquierda (2 dígitos: 01, 02… 10).</li>
-  <li><b>Mismo nombre con otra extensión cuenta como uno</b> (activado en las reglas nuevas): en la misma carpeta, <code>pelicula.mkv</code> y sus subtítulos (<code>pelicula.srt</code>, <code>pelicula.es.srt</code>), o una foto con su RAW y sus ediciones (<code>IMG_1.jpg</code>, <code>IMG_1.CR2</code>, <code>IMG_1.CR2.xmp</code>), reciben el mismo número. También van juntos el <code>.nfo</code> y las imágenes que Jellyfin, Plex y Kodi guardan junto al video (<code>pelicula-thumb.jpg</code>, <code>-poster</code>, <code>-fanart</code>…). El subtítulo conserva su idioma, la imagen su <code>-thumb</code> y la edición la extensión de la foto.</li>
-  <li><b>Reiniciar la numeración en cada carpeta</b>: cada carpeta empieza de nuevo.</li>
+  <li><b>Dígitos</b>: completa el número con ceros a la izquierda (con 2 dígitos: 01, 02… 10).</li>
+  <li><b>Reiniciar la numeración en cada carpeta</b>: la cuenta vuelve a empezar en cada carpeta.</li>
+  <li><b>Mismo nombre con otra extensión cuenta como uno</b> (activado en las reglas nuevas): en la misma carpeta, <code>pelicula.mkv</code> y sus subtítulos (<code>pelicula.srt</code>, <code>pelicula.es.srt</code>), o una foto con su RAW y sus ediciones (<code>IMG_1.jpg</code>, <code>IMG_1.CR2</code>, <code>IMG_1.CR2.xmp</code>), reciben el mismo número. También acompañan al vídeo el <code>.nfo</code> y las imágenes que Jellyfin, Plex y Kodi guardan junto a él (<code>pelicula-thumb.jpg</code>, <code>-poster</code>, <code>-fanart</code>…). El subtítulo conserva el idioma, la imagen conserva el <code>-thumb</code> y el archivo de edición conserva la extensión de la foto.</li>
 </ul>
-<p>La numeración sigue el orden de la lista y cuenta solo los archivos visibles en el filtro. Con el orden por Nuevo nombre, sigue el orden del nombre actual. Para controlar el orden, ordene por otra columna o use ⤒ ⤓.</p>`,
+<p>La numeración sigue el orden de la lista y cuenta solo los archivos visibles con el filtro. Cuando la lista está ordenada por Nuevo nombre, la numeración sigue el orden de los nombres actuales. Para controlar el orden, ordene por otra columna o use los botones ⤒ ⤓.</p>`,
   },
   {
     id: "r-remove",
@@ -227,13 +227,13 @@ ${ex("playa.jpg", "Viaje 01.jpg")}
     sub: true,
     html: `
 <ul>
-  <li><b>Espacios repetidos y en los extremos</b>: <code>  foto   de  la playa </code> → <code>foto de la playa</code>. Quita también los caracteres invisibles (espacio de ancho cero, guion invisible, marcas de dirección del texto).</li>
+  <li><b>Espacios repetidos y en los extremos</b>: <code>  foto   de  la playa </code> → <code>foto de la playa</code>. También quita los caracteres invisibles (espacio de ancho cero, guion invisible, marcas de dirección del texto).</li>
   <li><b>Todos los espacios</b>: → <code>fotodelaplaya</code></li>
-  <li><b>Acentos</b>: <code>Canción</code> → <code>Cancion</code>; también letras especiales, como <code>Ørsted</code> → <code>Orsted</code>, <code>Straße</code> → <code>Strasse</code>, <code>Łódź</code> → <code>Lodz</code></li>
+  <li><b>Acentos</b>: <code>Canción</code> → <code>Cancion</code>. Vale también para letras especiales, como en <code>Ørsted</code> → <code>Orsted</code>, <code>Straße</code> → <code>Strasse</code> y <code>Łódź</code> → <code>Lodz</code>.</li>
   <li><b>Dígitos</b>: <code>foto123</code> → <code>foto</code></li>
-  <li><b>Número al inicio</b>: el número de pista al comienzo del nombre y el separador que lo sigue: <code>01 - Canción</code>, <code>01. Canción</code> y <code>1-05 Canción</code> pasan a <code>Canción</code>. Números de hasta tres dígitos: los años (<code>1999 Viaje</code>) y las fechas (<code>2024-07-15 Playa</code>) quedan, y también un nombre que es solo el número.</li>
-  <li><b>Caracteres</b>: cada carácter escrito se quita donde aparezca. <code>_#</code> quita todos los <code>_</code> y <code>#</code>. Cada uno quita también sus otras formas, como en Reemplazar texto (<code>?</code> quita <code>？</code>, <code>ç</code> quita una ç guardada con el acento aparte).</li>
-  <li><b>Limitar a</b> N caracteres: corta el nombre (sin la extensión) después de N caracteres, quitando los espacios y guiones que sobren al final. Útil para radios de coche, memorias USB y programas antiguos que no aceptan nombres largos. Con 0 no hay límite. Cuidado: dos nombres largos que solo cambian al final pueden quedar iguales, y el conflicto aparece en la lista.</li>
+  <li><b>Número al inicio</b>: quita el número de pista del principio del nombre y el separador que lo sigue: <code>01 - Canción</code>, <code>01. Canción</code> y <code>1-05 Canción</code> se convierten en <code>Canción</code>. Solo se quitan números de hasta tres dígitos, así que los años (<code>1999 Viaje</code>) y las fechas (<code>2024-07-15 Playa</code>) se quedan, igual que un nombre que es solo el número.</li>
+  <li><b>Caracteres</b>: cada carácter escrito se elimina allí donde aparezca; <code>_#</code> elimina todos los <code>_</code> y <code>#</code>. Cada uno elimina también sus otras formas, como en Sustituir texto (<code>?</code> elimina <code>？</code>, y <code>ç</code> elimina la ç guardada con el acento por separado).</li>
+  <li><b>Limitar a</b> N caracteres: corta el nombre (sin la extensión) después de N caracteres y quita los espacios y guiones que sobren al final. Es útil para radios de coche, memorias USB y programas antiguos que no aceptan nombres largos. Con 0, no hay límite. Atención: dos nombres largos que solo difieren al final pueden quedar iguales, y el conflicto aparece en la lista.</li>
 </ul>`,
   },
   {
@@ -243,41 +243,41 @@ ${ex("playa.jpg", "Viaje 01.jpg")}
     html: `
 <p>Cambia caracteres por otros, sin borrar nada.</p>
 <ul>
-  <li><b>Arreglar acentos rotos</b>: los nombres creados en un sistema y leídos con otra codificación quedan con los acentos cambiados por pares de signos: <code>CoraÃ§Ã£o</code>, <code>SÃ£o JoÃ£o</code>, <code>donâ€™t</code>. La opción devuelve el texto correcto: <code>Coração</code>, <code>São João</code>, <code>don’t</code>. Un nombre que ya está bien queda como está.</li>
-  <li><b>Otros alfabetos en letras latinas</b>: el cirílico (ruso, ucraniano, serbio…) y el griego pasan a letras latinas, como se pronuncian: <code>Кино</code> → <code>Kino</code>, <code>Щедрик</code> → <code>Shchedrik</code>, <code>Ελλάδα</code> → <code>Ellada</code>. El resto del nombre queda igual. El japonés, el chino, el árabe y otros alfabetos no se convierten.</li>
-  <li><b>Separar palabras pegadas</b>: pone un espacio antes de cada mayúscula que empieza una palabra nueva: <code>MiViajeDeVerano</code> → <code>Mi Viaje De Verano</code>, <code>HTMLParaPrincipiantes</code> → <code>HTML Para Principiantes</code>. Los números quedan con su palabra (<code>S01E02</code> no cambia). Los nombres con mayúsculas en medio a propósito también se separan (<code>McDonald</code> → <code>Mc Donald</code>, <code>iPhone</code> → <code>i Phone</code>); revise la vista previa.</li>
-  <li><b>Nombre seguro para internet</b>: deja solo letras sin acento, números y puntos, con <code>-</code> o <code>_</code> entre las palabras: <code>Férias em São Paulo (2024)</code> → <code>Ferias-em-Sao-Paulo-2024</code>. Sirve para enviar archivos a sitios web, servidores FTP y aparatos antiguos. También convierte el cirílico y el griego; las letras de otros alfabetos salen del nombre. Si no queda nada, el nombre queda vacío y la lista muestra el error.</li>
+  <li><b>Arreglar acentos rotos</b>: los nombres creados en un sistema y leídos con otra codificación quedan con los acentos cambiados por pares de símbolos, como <code>CoraÃ§Ã£o</code>, <code>SÃ£o JoÃ£o</code> y <code>donâ€™t</code>. Esta opción devuelve el texto correcto: <code>Coração</code>, <code>São João</code>, <code>don’t</code>. Un nombre que ya está bien se queda como está.</li>
+  <li><b>Otros alfabetos en letras latinas</b>: el cirílico (ruso, ucraniano, serbio…) y el griego se convierten en letras latinas, según su pronunciación: <code>Кино</code> → <code>Kino</code>, <code>Щедрик</code> → <code>Shchedrik</code>, <code>Ελλάδα</code> → <code>Ellada</code>. El resto del nombre no cambia. El japonés, el chino, el árabe y otros sistemas de escritura no se convierten.</li>
+  <li><b>Separar palabras pegadas</b>: pone un espacio antes de cada mayúscula que empieza una palabra nueva: <code>MiViajeDeVerano</code> → <code>Mi Viaje De Verano</code>, <code>HTMLParaPrincipiantes</code> → <code>HTML Para Principiantes</code>. Los números siguen unidos a su palabra (<code>S01E02</code> no cambia). Los nombres con mayúsculas en medio a propósito también se separan (<code>McDonald</code> → <code>Mc Donald</code>, <code>iPhone</code> → <code>i Phone</code>), así que revise la vista previa.</li>
+  <li><b>Nombre seguro para internet</b>: deja solo letras sin acento, números y puntos, con <code>-</code> o <code>_</code> entre las palabras: <code>Férias em São Paulo (2024)</code> → <code>Ferias-em-Sao-Paulo-2024</code>. Sirve para subir archivos a sitios web, servidores FTP y aparatos antiguos. También convierte el cirílico y el griego; las letras de otros sistemas de escritura se quitan. Si no queda nada, el nombre queda vacío y la lista muestra el error.</li>
 </ul>
-<p><b>Limitaciones</b>: solo arregla el defecto más común (texto en UTF-8 leído como Latin-1 o Windows-1252). Los nombres cuyos acentos se volvieron <code>?</code> o <code>�</code> perdieron la letra para siempre y no tienen arreglo. Un nombre que mezcla letras correctas y rotas en la misma palabra puede quedar como está.</p>
-<p>Para arreglar nombres sacados de las etiquetas, ponga esta regla debajo de la regla Música (etiquetas).</p>`,
+<p><b>Limitaciones</b>: solo se arregla el defecto más común (texto en UTF-8 leído como Latin-1 o Windows-1252). Los nombres en que los acentos se convirtieron en <code>?</code> o <code>�</code> perdieron la letra para siempre y no tienen arreglo. Un nombre que mezcla letras correctas y rotas en la misma palabra puede quedarse como está.</p>
+<p>Para arreglar nombres que vienen de las etiquetas, ponga esta regla debajo de la regla Música.</p>`,
   },
   {
     id: "r-removeRange",
     title: "Quitar fragmento",
     sub: true,
     html: `
-<p>Borra un trozo del nombre, definido por dónde empieza y dónde termina.</p>
+<p>Borra un tramo del nombre, definido por dónde empieza y dónde termina.</p>
 <ul>
-  <li><b>Desde</b>: el inicio del nombre, una posición, o la primera vez que aparece un texto.</li>
-  <li><b>Hasta</b>: el final del nombre, una posición, o un texto (buscado después del inicio).</li>
-  <li><b>Quitar también los textos delimitadores</b>: si los propios textos de inicio y fin también se van.</li>
+  <li><b>Desde</b>: el inicio del nombre, una posición o la primera vez que aparece un texto.</li>
+  <li><b>Hasta</b>: el final del nombre, una posición o un texto (buscado después del punto de inicio).</li>
+  <li><b>Quitar también los textos delimitadores</b>: indica si también se borran los propios textos de inicio y de final.</li>
 </ul>
-${ex("Película [1080p] (2020).mkv", "Película  (2020).mkv")}
-<p>Desde el texto <code>[</code> hasta el texto <code>]</code>, quitando los delimitadores. Los textos distinguen mayúsculas. Si alguno no aparece en un nombre, ese nombre queda como está.</p>`,
+${ex("Pelicula [1080p] (2020).mkv", "Pelicula  (2020).mkv")}
+<p>En el ejemplo: desde el texto <code>[</code> hasta el texto <code>]</code>, quitando los delimitadores. Los textos distinguen mayúsculas de minúsculas. Si uno de ellos no aparece en el nombre, el nombre se queda como está.</p>`,
   },
   {
     id: "r-charAt",
     title: "Carácter en posición",
     sub: true,
     html: `
-<p>Cambia o borra el carácter de una posición.</p>
+<p>Cambia o borra el carácter que está en una posición.</p>
 <ul>
-  <li><b>Posición</b>: desde 1. Con <b>Contar desde el final</b>, 1 es el último carácter.</li>
-  <li><b>Solo si es</b>: solo lo cambia si el carácter de esa posición es este (vacío = cualquiera). No distingue mayúsculas, salvo que <b>Distinguir mayúsculas</b> esté marcado.</li>
-  <li><b>Cambiar por</b>: el nuevo carácter. Vacío lo borra.</li>
+  <li><b>Posición</b>: contada desde 1. Con <b>Contar desde el final</b>, 1 es el último carácter.</li>
+  <li><b>Solo si es</b>: el nombre solo cambia si el carácter de esa posición es este (vacío = cualquier carácter). Las mayúsculas y las minúsculas se tratan como iguales, salvo que <b>Distinguir mayúsculas</b> esté marcado.</li>
+  <li><b>Cambiar por</b>: el nuevo carácter. Vacío, el carácter se borra.</li>
 </ul>
 ${ex("_foto.jpg", "foto.jpg")}
-<p>Posición 1, solo si es <code>_</code>, cambiar por nada.</p>`,
+<p>En el ejemplo: posición 1, solo si es <code>_</code>, cambiar por nada.</p>`,
   },
   {
     id: "r-extension",
@@ -286,12 +286,12 @@ ${ex("_foto.jpg", "foto.jpg")}
     html: `
 <ul>
   <li><b>minúsculas</b> / <b>MAYÚSCULAS</b>: <code>foto.JPG</code> → <code>foto.jpg</code></li>
-  <li><b>Definir</b>: cambia la extensión por otra (<code>jpeg</code> → <code>jpg</code>). No convierte el archivo, solo cambia el nombre.</li>
+  <li><b>Definir</b>: cambia la extensión por otra (<code>jpeg</code> → <code>jpg</code>). El archivo no se convierte; solo cambia el nombre.</li>
   <li><b>Quitar</b>: elimina la extensión.</li>
-  <li><b>Por el contenido</b>: mira los primeros bytes de cada archivo y le da la extensión de lo que es en realidad. Un <code>.jpg</code> que es PNG pasa a <code>.png</code>; un <code>.cbz</code> que es RAR pasa a <code>.cbr</code> (y un <code>.rar</code> con solo imágenes pasa a <code>.cbz</code> cuando es zip); un archivo sin extensión recibe una. Las extensiones que ya sirven para ese contenido quedan: un RAW de cámara (<code>.nef</code>, <code>.cr2</code>) es TIFF por dentro y no pasa a <code>.tif</code>; un <code>.m4b</code> no pasa a <code>.m4a</code>; las MAYÚSCULAS siguen en MAYÚSCULAS. En un nombre como <code>programa_1.0_x86[0]</code>, lo que sigue al último punto no es extensión, así que la nueva se añade al final. Cuando el nombre ya trae, antes de la extensión equivocada, una que sirve para el contenido, la equivocada solo se quita: <code>pelicula.nfo.pdf</code> que es texto pasa a <code>pelicula.nfo</code>, y <code>foto.png.jpg</code> que es PNG pasa a <code>foto.png</code>. La extensión de dentro solo queda si el archivo es de verdad de ese tipo: <code>datos.json.pdf</code> solo pasa a <code>datos.json</code> si el contenido es JSON válido, y lo mismo vale para XML, HTML, subtítulos y listas; los formatos de texto libre (<code>.txt</code>, <code>.nfo</code>, <code>.csv</code>, <code>.log</code>) aceptan cualquier texto.</li>
+  <li><b>Por el contenido</b>: examina los primeros bytes de cada archivo y le da la extensión de lo que realmente es. Un <code>.jpg</code> que en realidad es PNG pasa a <code>.png</code>; un <code>.cbz</code> que es RAR pasa a <code>.cbr</code> (y un <code>.rar</code> solo con imágenes pasa a <code>.cbz</code> cuando es zip); un archivo sin extensión recibe una. Las extensiones que ya sirven para ese contenido se conservan: un RAW de cámara (<code>.nef</code>, <code>.cr2</code>) es TIFF por dentro, pero no pasa a <code>.tif</code>; un <code>.m4b</code> no pasa a <code>.m4a</code>; y lo que está en MAYÚSCULAS sigue en MAYÚSCULAS. En un nombre como <code>programa_1.0_x86[0]</code>, lo que viene después del último punto no es una extensión, así que la nueva extensión se añade al final. Cuando el nombre ya lleva, antes de la extensión equivocada, otra que sirve para el contenido, la equivocada simplemente se quita: <code>pelicula.nfo.pdf</code> que es texto pasa a <code>pelicula.nfo</code>, y <code>foto.png.jpg</code> que es PNG pasa a <code>foto.png</code>. La extensión interior solo se queda si el archivo es realmente de ese tipo: <code>datos.json.pdf</code> solo pasa a <code>datos.json</code> si el contenido es un JSON válido, y lo mismo vale para XML, HTML, subtítulos y listas de reproducción; los formatos de texto libre (<code>.txt</code>, <code>.nfo</code>, <code>.csv</code>, <code>.log</code>) aceptan cualquier texto.</li>
 </ul>
-<p>El texto se trata aparte: un archivo de texto solo cambia cuando su nombre dice que es de un formato que no es texto (<code>.pdf</code>, <code>.jpg</code>, <code>.mp3</code>…). Entonces pasa a <code>.txt</code>, o a <code>.html</code>, <code>.xml</code>, <code>.svg</code>, <code>.json</code>, <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> o <code>.m3u8</code> cuando su comienzo dice cuál es. Un <code>.csv</code>, <code>.md</code>, <code>.log</code> o un archivo de texto sin extensión (<code>README</code>) queda como está.</p>
-<p><b>Limitaciones:</b> reconoce imágenes, audio, vídeo, PDF, libros (EPUB, MOBI, FB2, DjVu), archivos comprimidos, documentos de Office y LibreOffice, fuentes y texto. Los documentos antiguos de Office (<code>.doc</code>, <code>.xls</code>), los programas y las bases de datos no se reconocen y quedan como están. Entre los textos, solo se distinguen los tipos de arriba: un CSV llamado <code>.pdf</code> pasa a <code>.txt</code>. No convierte nada: solo corrige el nombre.</p>
+<p>Los archivos de texto tienen un tratamiento aparte: solo cambian cuando el nombre dice que son de un formato que no es texto (<code>.pdf</code>, <code>.jpg</code>, <code>.mp3</code>…). En ese caso, pasan a <code>.txt</code>, o a <code>.html</code>, <code>.xml</code>, <code>.svg</code>, <code>.json</code>, <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> o <code>.m3u8</code> cuando el comienzo del archivo indica cuál es. Un <code>.csv</code>, un <code>.md</code>, un <code>.log</code> o un archivo de texto sin extensión (<code>README</code>) se queda como está.</p>
+<p><b>Limitaciones:</b> Renome reconoce imágenes, audio, vídeo, PDF, libros (EPUB, MOBI, FB2, DjVu), archivos comprimidos, documentos de Office y de LibreOffice, fuentes y texto. Los documentos antiguos de Office (<code>.doc</code>, <code>.xls</code>), los programas y las bases de datos no se reconocen y se quedan como están. Entre los archivos de texto, solo se distinguen los tipos citados arriba: un CSV llamado <code>.pdf</code> pasa a <code>.txt</code>. No se convierte nada: la regla solo corrige el nombre.</p>
 <p>Esta regla no afecta a las carpetas.</p>`,
   },
   {

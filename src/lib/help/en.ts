@@ -5,11 +5,11 @@ export const en: Section[] = [
     id: "start",
     title: "Getting started",
     html: `
-<p>Renome renames many files at once, in three steps:</p>
+<p>Renome renames many files at once. The work has three steps:</p>
 <ol>
-  <li><b>Add the files</b>: drag files or folders into the window, or use <b>+ Add</b>.</li>
-  <li><b>Build the rules</b>: under <b>+ Rule</b>, choose what to do with the names (replace text, number, insert a date…). The <b>New name</b> column shows the result right away, before anything changes on disk.</li>
-  <li><b>Rename</b>: click <b>Rename</b> (or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). If something goes wrong, undo it in the <b>History</b>.</li>
+  <li><b>Add the files</b>: drag files or folders onto the window, or use the <b>+ Add</b> button.</li>
+  <li><b>Build the rules</b>: in <b>+ Rule</b>, choose what to do with the names (replace some text, number, insert a date…). The <b>New name</b> column shows the result right away, before anything changes on disk.</li>
+  <li><b>Rename</b>: click <b>Rename</b> (or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). If something goes wrong, you can undo it all from the <b>History</b>.</li>
 </ol>
 <p>Nothing changes on disk until you click Rename, so feel free to experiment.</p>`,
   },
@@ -20,85 +20,85 @@ export const en: Section[] = [
 <h4>Adding</h4>
 <p>The <b>+ Add</b> button has three options:</p>
 <ul>
-  <li><b>Files…</b>: pick one or more files.</li>
-  <li><b>Folders (with subfolders)…</b>: adds every file inside the folders, subfolders included.</li>
-  <li><b>Folders (rename the folders themselves)…</b>: adds the folders themselves, to change their names. They are shown with a folder icon.</li>
+  <li><b>Files…</b>: choose one or more files.</li>
+  <li><b>Folders (with subfolders)…</b>: adds every file inside the chosen folders, including those in subfolders.</li>
+  <li><b>Folders (rename the folders themselves)…</b>: adds the folders themselves, to change their names. They appear in the list with a folder icon.</li>
 </ul>
-<p>Dragging into the window works like "Files" and "Folders (with subfolders)". Files already in the list are skipped, and newly added ones are selected.</p>
-<p>Hidden files (starting with a dot, like <code>.config</code>, and, on Windows, those marked hidden or system, like <code>desktop.ini</code> and <code>Thumbs.db</code>) are left out when adding folders, unless you turn on the matching option. A hidden folder you add yourself comes in with all it holds.</p>
-<p>You can also open the program with files: <code>renome photo1.jpg photo2.jpg folder/</code>.</p>
+<p>Dragging items onto the window works like "Files" and "Folders (with subfolders)". Files already in the list are not added again, and the ones just added are selected.</p>
+<p>When folders are added, hidden files are left out: those whose names start with a dot, like <code>.config</code>, and, on Windows, those marked as hidden or system files, like <code>desktop.ini</code> and <code>Thumbs.db</code>. To include them, turn on the matching setting in the Options. A hidden folder you add yourself comes in with everything inside it.</p>
+<p>You can also open the program with files already in the list: <code>renome photo1.jpg photo2.jpg folder/</code>.</p>
 
 <h4>Filtering</h4>
-<p>The <b>Filter</b> field shows only matching files. <b>Only visible files are renamed</b>, and numbering counts only them.</p>
+<p>The <b>Filter</b> field shows only the files that match what you type. <b>Only visible files are renamed</b>, and numbering counts only them as well.</p>
 <ul>
-  <li>Terms separated by commas or spaces: <code>jpg, holiday</code> shows names containing "jpg" <i>or</i> "holiday".</li>
-  <li><code>*</code> and <code>?</code> are wildcards: <code>*.png</code> (ends in .png), <code>IMG_????.jpg</code> (any four characters).</li>
-  <li>In quotes, looks for the whole phrase: <code>"breaking bad"</code>.</li>
-  <li>With <code>-</code> in front, hides what matches: <code>-*.srt</code> hides subtitles; <code>*.mkv -sample</code> shows the .mkv files except samples.</li>
-  <li>Case and accents do not matter: <code>cafe</code> finds "Café".</li>
-  <li><b>Size</b>: <code>&gt;700MB</code> shows files larger than 700 MB; <code>&lt;100MB</code>, smaller ones. Units: B, KB, MB, GB and TB, as in the Size column. For decimals, use a dot: <code>&lt;1.5GB</code>. Spaces are fine: <code>&gt; 40 MB</code> works the same.</li>
-  <li><b>Modification date</b> (the Modified column), as a year, month or day, always year first: <code>=2024</code> (in 2024), <code>&gt;=2024-06</code> (from June 2024 on), <code>&lt;2024-05-12</code> (before 12 May 2024). <code>&gt;2024</code> means from 2025 on.</li>
-  <li><b>How long ago</b> it was modified: <code>&lt;7d</code> (in the last 7 days), <code>&gt;3mo</code> (over 3 months ago), <code>&gt;1y</code> (over a year ago). Units: <code>d</code> (days), <code>w</code> (weeks), <code>mo</code> (months) and <code>y</code> (years); spelled out works too: <code>&lt; 2 weeks</code>.</li>
-  <li><b>Folder</b>: <code>folder:</code> before the text looks in the names of the folders the file is in, from the folder you added down: <code>folder:"Season 2"</code> (in quotes when it has spaces), <code>-folder:extras</code> hides what is in an Extras folder, <code>folder:S0?</code> takes wildcards. With several, one matching is enough.</li>
-  <li>Size and date add to the rest, and all must hold: <code>*.mkv &gt;1GB</code> shows only the .mkv files over 1 GB; <code>&gt;=2024-01 &lt;2024-07</code>, the first half of 2024. With <code>-</code> in front, it turns round: <code>-&lt;100MB</code> hides the small ones.</li>
-  <li>Folders in the list have no size: a size filter hides them. The date is the file's, not when a photo was taken.</li>
+  <li>Terms separated by commas or spaces: <code>jpg, holiday</code> shows the names that contain "jpg" <i>or</i> "holiday".</li>
+  <li><code>*</code> and <code>?</code> are wildcards: <code>*.png</code> matches names ending in .png, and <code>IMG_????.jpg</code> takes any four characters in place of the question marks.</li>
+  <li>In quotes, the whole phrase is searched for: <code>"breaking bad"</code>.</li>
+  <li>With a <code>-</code> in front, a term hides what it matches: <code>-*.srt</code> hides the subtitles, and <code>*.mkv -sample</code> shows the .mkv files except the samples.</li>
+  <li>Case and accents make no difference: <code>cafe</code> finds "Café".</li>
+  <li><b>Size</b>: <code>&gt;700MB</code> shows files larger than 700 MB, and <code>&lt;100MB</code> those smaller than 100 MB. The units are B, KB, MB, GB and TB, the same as in the Size column. For decimals, use a dot: <code>&lt;1.5GB</code>. Spaces do no harm: <code>&gt; 40 MB</code> works just the same.</li>
+  <li><b>Modification date</b> (the one in the Modified column), given as a year, month or day, always with the year first: <code>=2024</code> (modified in 2024), <code>&gt;=2024-06</code> (from June 2024 on), <code>&lt;2024-05-12</code> (before 12 May 2024). Note that <code>&gt;2024</code> means "from 2025 on".</li>
+  <li><b>How long ago</b> the file was modified: <code>&lt;7d</code> (in the last 7 days), <code>&gt;3mo</code> (more than 3 months ago), <code>&gt;1y</code> (more than a year ago). The units are <code>d</code> (days), <code>w</code> (weeks), <code>mo</code> (months) and <code>y</code> (years), and they can also be written out: <code>&lt; 2 weeks</code>.</li>
+  <li><b>Folder</b>: with <code>folder:</code> before the text, the search looks at the names of the folders the file is in, starting from the folder you added. Examples: <code>folder:"Season 2"</code> (in quotes when the name has a space), <code>-folder:extras</code> (hides what is in an Extras folder) and <code>folder:S0?</code> (with a wildcard). With several folder terms, one match is enough.</li>
+  <li>Size and date terms add to the others, and all of them must hold: <code>*.mkv &gt;1GB</code> shows only the .mkv files over 1 GB, and <code>&gt;=2024-01 &lt;2024-07</code> the files from the first half of 2024. With a <code>-</code> in front, the meaning is reversed: <code>-&lt;100MB</code> hides the small files.</li>
+  <li>Folders in the list have no size, so any size filter hides them. The date used is the file's modification date, not the date a photo was taken.</li>
 </ul>
 
 <h4>Sorting and arranging</h4>
 <ul>
-  <li>Click a column header to sort; click again to reverse.</li>
-  <li>To read long names, drag the right edge of the <b>Current name</b>, <b>New name</b> or <b>Folder</b> header to widen the column (the list scrolls sideways when it does not fit). It never gets narrower than normal; double-click the edge to bring it back. The width lasts until the list is cleared or the program closed: it is not saved.</li>
-  <li>The default order is by <b>New name</b>: the list re-sorts as you change the rules.</li>
-  <li>Select with click, <kbd>Ctrl</kbd>+click (several) and <kbd>Shift</kbd>+click (a range).</li>
-  <li><b>⤒ ⤓</b> move the selected files up or down, handy to set the numbering. They do not work when sorting by New name.</li>
-  <li><b>Remove</b> (or <kbd>Delete</kbd>) takes the selected files out of the list; <b>Clear</b> empties it. Files on disk are not touched. What the lookups found for them goes too, and a file added again starts fresh (<kbd>Ctrl</kbd>+<kbd>Z</kbd> brings it all back).</li>
-  <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change to the list.</li>
+  <li>Click a column title to sort the list by it; click again to reverse the order.</li>
+  <li>To read long names, drag the right edge of the <b>Current name</b>, <b>New name</b> or <b>Folder</b> column title to widen the column (if it does not fit, the list scrolls sideways). The column never gets narrower than normal, and a double click on the edge puts it back to its standard width. The width lasts until you clear the list or close the program; it is not saved.</li>
+  <li>The default order is by <b>New name</b>, so the list rearranges itself as you change the rules.</li>
+  <li>To select, use a click, <kbd>Ctrl</kbd>+click (to pick several) and <kbd>Shift</kbd>+click (to pick a range).</li>
+  <li>The <b>⤒ ⤓</b> buttons move the selected items up or down, which helps get the numbering right. They do not work while the list is sorted by New name.</li>
+  <li><b>Remove</b> (or the <kbd>Delete</kbd> key) takes the selected items out of the list, and <b>Clear</b> empties the whole list. The files on disk are not touched. What the online lookups found for those files is dropped too, and a file added again starts from scratch (<kbd>Ctrl</kbd>+<kbd>Z</kbd> brings everything back).</li>
+  <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change made to the list.</li>
 </ul>
 
 <h4>Information columns</h4>
-<p>The <b>☰</b> button, at the left end of the list's header, shows up with the rules and turns on columns with what the files hold: with the music rule, <b>Artist</b>, <b>Album</b>, <b>Title</b>, <b>Track</b>, <b>Year</b>, <b>Genre</b>, <b>Length</b> and <b>Format</b> (like <code>MP3 · 320 kbps</code> or <code>FLAC · 24/96</code>); with the movie or TV show one, <b>Resolution</b> and <b>Codec</b>; with the Insert rule using the date the photo was taken, <b>Date taken</b>. With none of these, the button is not there. Your choice is saved and comes back with the rule. Click the title of one to sort the list by it: sorting by artist or year keeps each album in disc and track order. Files without the information go last. <b>Export list</b> includes the columns that are on.</p>
-<p><b>Limitations:</b> the information is read from the file itself, only while the column is on; in big folders or on slow disks, sorting by one of these columns the first time takes a while, because each file has to be read. Resolution and codec come only from the video formats Renome reads (MKV, WebM, MP4, MOV, AVI, MPEG and FLV), and the date taken only from photos with EXIF data. With many columns on in a narrow window, the list scrolls sideways.</p>`,
+<p>The <b>☰</b> button, at the left end of the list header, appears according to the rules in use and turns on columns with information stored in the files themselves. With the music rule, there are <b>Artist</b>, <b>Album</b>, <b>Title</b>, <b>Track</b>, <b>Year</b>, <b>Genre</b>, <b>Length</b> and <b>Format</b> (such as <code>MP3 · 320 kbps</code> or <code>FLAC · 24/96</code>); with the movie or TV show rule, <b>Resolution</b> and <b>Codec</b>; with the Insert rule using the date the photo was taken, <b>Date taken</b>. Without any of these rules, the button does not appear. Your choice is saved and comes back with the rule. Click the title of one of these columns to sort the list by it: when sorting by artist or year, the tracks of each album stay in disc and track order. Files without the information go to the end. <b>Export list</b> includes the columns that are on as well.</p>
+<p><b>Limitations:</b> the information is read from the file itself, and only while the column is on. In large folders or on slow disks, the first sort by one of these columns takes a while, because every file has to be read. Resolution and codec only come from the video formats Renome can read (MKV, WebM, MP4, MOV, AVI, MPEG and FLV), and the date taken only from photos with EXIF data. With many columns on in a narrow window, the list scrolls sideways.</p>`,
   },
   {
     id: "rules",
     title: "How rules work",
     html: `
-<p>Rules are applied <b>from top to bottom</b>, each on the result of the previous one. Order matters: numbering and then changing case is not the same as the other way round.</p>
+<p>Rules are applied <b>from top to bottom</b>, and each one works on the result of the one before. That is why the order matters: numbering and then changing the case does not give the same result as doing it the other way round.</p>
 <ul>
-  <li>The <b>checkbox</b> in the title turns the rule on and off without deleting it. While off, it is locked: turn it on to change its options or search.</li>
-  <li>The up and down arrows change the order; the <b>×</b> removes the rule; clicking the title collapses the card, which then shows a summary of what the rule does (the text replaced, the template, how many were found).</li>
-  <li>Long rules (movie, TV show, music, book, comic, photo, subtitle) are split into titled blocks (<b>Name</b>, <b>Lookup</b>, <b>Files beside</b>, <b>Inside the file</b>…). A long explanation shows two lines; click it to read the rest.</li>
-  <li>A rule with an error (an invalid expression, say) gets a red border and is skipped until it is fixed.</li>
-  <li><b>One rule by kind of file at a time</b>: movie, TV show, music, book, comic and photo do not go together, since each makes the whole name (the photo one also names videos by date) and one would undo the other's names. The subtitle rule goes in once, and only with movie or TV show (or with none of them, to fix loose subtitles); with music, book, comic or photo it is off. With one of them in the list, the others are off in <b>+ Rule</b> until it is removed (turning it off is not enough). The other rules (replace, number, insert…) go with any of them. A rule set saved before with more than one opens with the first only, and a notice says which were left out. For a folder of movies and shows mixed, rename in two passes.</li>
-  <li>An online search (movie, TV show, music, book, comic) can be stopped with <b>Stop</b>, in the progress box. What was found stays, and searching again goes on with the rest. The request under way finishes first, which can take a few seconds.</li>
-  <li><b>Pasting a link</b>: when the search by name does not find the right one, paste the link to its page in the catalogue into the search field of the choice window, and that very item comes. Movie: TMDB or IMDb link, or the <code>tt…</code> code. TV show: TMDB id or link, IMDb link, or AniList id/link. Book: an ISBN or the Open Library link. Album (in the album field): the release's MusicBrainz or Discogs link. Comic: the series' link in the catalogue the rule uses (Comic Vine, also an issue's; GCD; MangaDex; AniList; MangaUpdates). Limitations: on Metron only the address with the series' number works (not the one with its name); a link from a catalogue other than the rule's is refused; a number alone is read as a title (only for TV shows is it an id).</li>
+  <li>The <b>checkbox</b> in the card's title turns the rule on and off without deleting it. While it is off, the rule is locked: to change its options or run a lookup, turn it on first.</li>
+  <li>The up and down arrows move the rule, and the <b>×</b> removes it. Clicking the title collapses the card, which then shows a summary of what the rule does (the text replaced, the pattern used, how many items were found).</li>
+  <li>The longer rules (movie, TV show, music, book, comic, photo and subtitle) are split into blocks with titles, such as <b>Name</b>, <b>Lookup</b>, <b>Files beside</b> and <b>Inside the file</b>. A long explanation shows only its first two lines; click it to read the rest.</li>
+  <li>A rule with an error (an invalid expression, for example) gets a red border and is ignored until it is fixed.</li>
+  <li><b>One rule by kind of file at a time</b>: the movie, TV show, music, book, comic and photo rules cannot be used together, because each one builds the whole name (the photo rule also renames videos by date) and one would undo the other's work. The subtitle rule can only be added once and only works with the movie or the TV show rule (or on its own, to fix stray subtitles); next to music, book, comic or photo, it is disabled. While one of these rules is in the list, the ones that do not go with it are unavailable in the <b>+ Rule</b> menu until it is removed (turning it off is not enough). The other rules (replace, number, insert…) work with any of them. A set saved before this restriction, with more than one of these rules, opens with only the first, and a notice says which ones were left out. For a folder with movies and TV shows mixed together, rename in two passes.</li>
+  <li>An online lookup (movie, TV show, music, book or comic) can be interrupted with the <b>Stop</b> button in the progress box. What was already found is kept, and a new lookup carries on from where it stopped. The query under way finishes before stopping, which can take a few seconds.</li>
+  <li><b>Pasting a link</b>: when looking up by name does not find the right item, paste the link to its page in the catalogue into the search field of the choice window, and Renome brings exactly that item. For a movie, the TMDB or IMDb link or the <code>tt…</code> code works; for a TV show, the TMDB ID or link, the IMDb link, or the AniList ID or link; for a book, an ISBN or the Open Library link; for an album (in the album field), the release's link on MusicBrainz or Discogs; for a comic, the series' link in the catalogue chosen in the rule (Comic Vine, which also takes an issue's link, GCD, MangaDex, AniList or MangaUpdates). Limitations: on Metron, only the address with the series' number works (not the one with its name); a link from a catalogue other than the rule's is refused; and a number on its own is taken as a title (only in the TV show rule does it count as an ID).</li>
 </ul>
 <h4>Only on files</h4>
-<p>At the end of each text rule (replace, number, case, list…) there is the <b>Only on files</b> field. Empty, the rule applies to all files. With something typed, as in the list's filter (<code>srt</code>, <code>*.mkv</code>, <code>holiday</code>, <code>-trailer</code>, <code>&gt;700MB</code>, <code>&gt;=2024</code>), it only acts on the files that match; the others pass it by unchanged. Example: case only on subtitles, with <code>srt</code>. The rules by kind of file (movie, TV show, music…) don't have the field, since they already pick their files.</p>
+<p>At the end of each text rule (replace, number, case, list…) there is the <b>Only on files</b> field. Left empty, the rule applies to every file. Filled in the same way as the list's filter (<code>srt</code>, <code>*.mkv</code>, <code>holiday</code>, <code>-trailer</code>, <code>&gt;700MB</code>, <code>&gt;=2024</code>), it makes the rule act only on the files that match; the others go through it unchanged. For example, to put only the subtitles in capitals, write <code>srt</code>. The rules for one kind of file (movie, TV show, music…) do not have this field, because they already choose the files they work with.</p>
 <h4>Apply to</h4>
-<p>Several rules ask where to act:</p>
+<p>Several rules ask which part of the name to act on:</p>
 <ul>
-  <li><b>Name (without extension)</b>: the default. In <code>photo.jpg</code>, acts only on <code>photo</code>.</li>
-  <li><b>Extension</b>: only on <code>jpg</code>.</li>
-  <li><b>Full name</b>: on the whole <code>photo.jpg</code>.</li>
+  <li><b>Name (without extension)</b>: the default. In <code>photo.jpg</code>, it acts only on <code>photo</code>.</li>
+  <li><b>Extension</b>: it acts only on <code>jpg</code>.</li>
+  <li><b>Full name</b>: it acts on the whole <code>photo.jpg</code>.</li>
 </ul>
 <p>Folders have no extension: in <code>Show.2020</code>, the <code>.2020</code> is part of the name.</p>
 <h4>Saving and opening rules</h4>
-<p>The <b>Sets</b> button, beside <b>+ Rule</b>, keeps rule sets by name inside the program. <b>Save the current rules…</b> asks for a name and saves; the saved sets show in the list, in alphabetical order, with how many rules they have. Clicking one opens it in place of the current rules. The pencil renames and the bin deletes (deleting does not touch the rules open). Saving with the name of a set that exists asks before replacing it. To take a set to another computer, use <b>Export to a file…</b> and <b>Import from a file…</b> (<code>.json</code> files). By default the program also remembers the rules when it is closed.</p>
+<p>The <b>Sets</b> button, next to <b>+ Rule</b>, keeps named sets of rules inside the program. <b>Save the current rules…</b> asks for a name and saves the set. The saved sets appear in the list in alphabetical order, with the number of rules in each, and clicking one opens it in place of the current rules. The pencil renames a set, and the bin deletes it (deleting does not touch the rules that are open). When you save with the name of a set that already exists, the program asks before replacing it. To take a set to another computer, use <b>Export to a file…</b> and <b>Import from a file…</b> (<code>.json</code> files). By default, the program also remembers the rules when it is closed.</p>
 <h4>Positions</h4>
-<p>Where a rule asks for a position, it counts visible characters starting at 1. Accented letters and emoji count as one character.</p>`,
+<p>When a rule asks for a position, it is counted in visible characters, starting from 1. Accented letters and emoji count as one character each.</p>`,
   },
   {
     id: "r-replace",
     title: "Replace text",
     sub: true,
     html: `
-<p>Replaces one text with another.</p>
-${ex("holiday_photo_01.jpg", "holiday photo 01.jpg")}
+<p>Replaces one piece of text with another.</p>
+${ex("holiday_photo.jpg", "holiday photo.jpg")}
 <ul>
-  <li><b>Find</b> and <b>Replace with</b>: leave "Replace with" empty to delete the text. What you type is found in any form it is written in the name: <code>?</code> finds <code>？</code> and the other full-width and lookalike forms programs put in place of the signs Windows does not accept; <code>ção</code> also finds letters stored with the accent apart (as macOS stores them); <code>fi</code> finds the ligature <code>ﬁ</code>; <code>'</code> and <code>-</code> find <code>’</code> and <code>–</code>; invisible characters in between do not get in the way. A special form typed (<code>？</code>, <code>–</code>) finds only itself. Regular expression looks for exactly what is written.</li>
-  <li><b>Match case</b>: unchecked, "Photo" also finds "photo" and "PHOTO".</li>
-  <li><b>Only the first occurrence in each name</b>: replaces only the first time the text appears <i>in each name</i>. In <code>a_b_c</code>, replacing <code>_</code> with a space gives <code>a b_c</code>. If the text appears only once, every name changes the same way.</li>
+  <li><b>Find</b> and <b>Replace with</b>: to delete the text, leave "Replace with" empty. The text you type is found in whatever form it is stored in the name: <code>?</code> finds <code>？</code> and the other wide or look-alike forms some programs use in place of the characters Windows does not accept; <code>ção</code> also finds letters stored with the accent as a separate character (as macOS does); <code>fi</code> finds the ligature <code>ﬁ</code>; <code>'</code> and <code>-</code> find <code>’</code> and <code>–</code>; and invisible characters in the middle do not get in the way. If you type one of those special forms (<code>？</code>, <code>–</code>), only that form is found. The Regular expression rule, on the other hand, looks for exactly what is written.</li>
+  <li><b>Match case</b>: with this option unticked, "Photo" also finds "photo" and "PHOTO".</li>
+  <li><b>Only the first occurrence in each name</b>: replaces only the first time the text appears <i>in each name</i>. In <code>a_b_c</code>, replacing <code>_</code> with a space gives <code>a b_c</code>. If the text appears only once, the result is the same with or without the option.</li>
 </ul>`,
   },
   {
@@ -106,35 +106,35 @@ ${ex("holiday_photo_01.jpg", "holiday photo 01.jpg")}
     title: "Regular expression",
     sub: true,
     html: `
-<p>For patterns "Replace text" cannot reach. Groups in parentheses can be reused in the replacement as <code>$1</code>, <code>$2</code>…</p>
+<p>For patterns that "Replace text" cannot reach. Groups in parentheses can be reused in the replacement with <code>$1</code>, <code>$2</code>…</p>
 ${ex("01 - Opening.mp3", "Opening (01).mp3")}
-<p>Expression <code>(\\d+) - (.*)</code>, replace with <code>$2 ($1)</code>.</p>
+<p>Expression <code>(\\d+) - (.*)</code>, replaced with <code>$2 ($1)</code>.</p>
 <table>
   <tr><td><code>.</code></td><td>any character</td></tr>
-  <tr><td><code>\\d</code> <code>\\s</code> <code>\\w</code></td><td>digit, space, letter/digit/_</td></tr>
-  <tr><td><code>*</code> <code>+</code> <code>?</code></td><td>zero or more, one or more, optional</td></tr>
-  <tr><td><code>{2}</code> <code>{1,3}</code></td><td>exactly 2, 1 to 3 times</td></tr>
-  <tr><td><code>[abc]</code> <code>[^abc]</code></td><td>one of these characters, any but these</td></tr>
-  <tr><td><code>^</code> <code>$</code></td><td>start and end of the text</td></tr>
-  <tr><td><code>( )</code></td><td>group, reused as <code>$1</code>, <code>$2</code>…</td></tr>
-  <tr><td><code>\\.</code> <code>\\(</code></td><td>a literal dot, a literal parenthesis</td></tr>
+  <tr><td><code>\\d</code> <code>\\s</code> <code>\\w</code></td><td>a digit; a space; a letter, a digit or _</td></tr>
+  <tr><td><code>*</code> <code>+</code> <code>?</code></td><td>zero or more times; one or more times; optional</td></tr>
+  <tr><td><code>{2}</code> <code>{1,3}</code></td><td>exactly 2 times; from 1 to 3 times</td></tr>
+  <tr><td><code>[abc]</code> <code>[^abc]</code></td><td>one of these characters; any character except these</td></tr>
+  <tr><td><code>^</code> <code>$</code></td><td>the start and the end of the text</td></tr>
+  <tr><td><code>( )</code></td><td>a group, reused as <code>$1</code>, <code>$2</code>…</td></tr>
+  <tr><td><code>\\.</code> <code>\\(</code></td><td>a literal dot; a literal parenthesis</td></tr>
 </table>
-<p class="tip">If a group is followed by letters or digits, use braces: <code>\${1}a</code>. Written <code>$1a</code>, the program looks for a group named "1a", which does not exist.</p>
-<p>Named groups work too: <code>(?P&lt;year&gt;\\d{4})</code> and then <code>\${year}</code>.</p>`,
+<p class="tip">If a group is followed by letters or digits, use braces: <code>\${1}a</code>. Written as <code>$1a</code>, the program looks for a group named "1a", which does not exist.</p>
+<p>Named groups work too: <code>(?P&lt;year&gt;\\d{4})</code> and, in the replacement, <code>\${year}</code>.</p>`,
   },
   {
     id: "r-rearrange",
     title: "Rearrange parts",
     sub: true,
     html: `
-<p>Splits the name at a separator and puts it back together in another order. No regular expressions needed.</p>
+<p>Splits the name at each separator and puts the parts back together in another order, with no need for regular expressions.</p>
 ${ex("Show - Episode - S01E02.mkv", "Show - S01E02 - Episode.mkv")}
 <ul>
-  <li><b>Separator</b>: the text between the parts (here, <code> - </code>). Spaces around each part are trimmed, and empty parts are dropped.</li>
+  <li><b>Separator</b>: the text that divides the parts (in the example, <code> - </code>). Spaces around each part are removed, and empty parts are dropped.</li>
   <li>The card shows the parts of the first file in the list, numbered. <b>Click a part</b> to add it to the new order.</li>
-  <li><b>New order</b>: numbers are the parts; everything else is kept as text. For the example: <code>1 - 3 - 2</code>.</li>
-  <li>Parts left out of the order are removed. Order <code>2 (1)</code> on <code>Smith - Ann</code> gives <code>Ann (Smith)</code>.</li>
-  <li>If a name has fewer parts than the order asks for, it is left as it is.</li>
+  <li><b>New order</b>: numbers stand for the parts, and everything else is kept as text. In the example, the order is <code>1 - 3 - 2</code>.</li>
+  <li>Parts that do not appear in the order are removed. The order <code>2 (1)</code> applied to <code>Smith - Ann</code> gives <code>Ann (Smith)</code>.</li>
+  <li>A name with fewer parts than the order asks for stays as it is.</li>
 </ul>`,
   },
   {
@@ -142,16 +142,16 @@ ${ex("Show - Episode - S01E02.mkv", "Show - S01E02 - Episode.mkv")}
     title: "Names from a list",
     sub: true,
     html: `
-<p>Gives each file a name from a list you type or paste. Useful when no database has the work, or has it wrong: copy the list of episodes or tracks from a website and apply it at once.</p>
+<p>Gives each file a name taken from a list you type or paste. It is useful when no database has the work, or when the one that has it is wrong: copy the list of episodes or tracks from a website and apply it all at once.</p>
 <ul>
-  <li>One name per line: the 1st line goes to the 1st file in the table, the 2nd to the 2nd, and so on. The table's current order counts (arrange it first, by clicking the columns or moving files), and only the files the filter shows. Blank lines don't count.</li>
-  <li><b>Same name with another extension counts as one</b> (on in new rules): a video and its subtitles, or a photo and its RAW, take a single line and get the same name; each keeps its extension, a subtitle its language (<code>Name.en.srt</code>) and an edit its photo's extension (<code>Name.CR2.xmp</code>).</li>
-  <li><b>Fill in with the current names</b> (shown while the box is empty): puts the names in the table into the box, in its order. Then just edit the ones that should change; those left as they are don't change.</li>
+  <li>One name per line: the 1st line goes to the 1st file in the table, the 2nd to the 2nd, and so on. The table's current order is what counts (arrange it first, by clicking the column titles or moving the files), and only the files visible with the filter are counted. Blank lines are ignored.</li>
+  <li><b>Same name with another extension counts as one</b> (on in new rules): a video and its subtitles, or a photo and its RAW, take up a single line and get the same name. Each file keeps its extension, the subtitle keeps its language (<code>Name.en.srt</code>) and the editing file keeps the photo's extension (<code>Name.CR2.xmp</code>).</li>
+  <li><b>Fill in with the current names</b> (shown when the box is empty): copies the names in the table into the box, in the table's order. Then just edit the ones that should change; those left as they are do not change.</li>
 </ul>
 ${ex("File 01.mkv", "First Episode.mkv")}
-<p>Each file keeps its extension. If the line ends with the file's own extension (<code>First Episode.mkv</code>), it isn't repeated. Below the card you see how many names there are for how many files; with fewer names, the last files stay as they are.</p>
-<p>With <b>Only on files</b> filled in, the order counts only the files that match; then the fill-in button goes and the card shows only how many names there are.</p>
-<p><b>Limitations</b>: one file more or less in the table shifts every name after it; check the preview before renaming. With subtitles next to the videos, turn on <b>Same name with another extension counts as one</b>, or type <code>mkv</code> in <b>Only on files</b>.</p>`,
+<p>Each file keeps its extension. If a line ends with the same extension as the file (<code>First Episode.mkv</code>), it is not repeated. Below the card you see how many names there are for how many files; with fewer names, the last files stay as they are.</p>
+<p>With <b>Only on files</b> filled in, the order counts only the files that match. In that case, the fill-in button goes away and the card shows only how many names there are.</p>
+<p><b>Limitations</b>: one file more or less in the table shifts all the names after it, so check the preview before renaming. With subtitles next to the videos, turn on <b>Same name with another extension counts as one</b> or write <code>mkv</code> in <b>Only on files</b>.</p>`,
   },
   {
     id: "r-case",
@@ -163,11 +163,11 @@ ${ex("File 01.mkv", "First Episode.mkv")}
   <li><b>UPPERCASE</b>: → <code>A DAY AT THE BEACH</code></li>
   <li><b>Sentence case</b>: → <code>A day at the beach</code></li>
   <li><b>Title Case Every Word</b>: → <code>A Day At The Beach</code></li>
-  <li><b>Title Case, except of/the/and…</b>: → <code>A Day at the Beach</code>. Short linking words (of, the, and, to, in, de, da, del, la, y…) stay lowercase, except at the start of the name or of a part (after <code> - </code>, <code>:</code> or <code>(</code>).</li>
+  <li><b>Title Case, except of/the/and…</b>: → <code>A Day at the Beach</code>. Short linking words (of, the, and, a, at, in, de, da, del, la, y…) stay in lowercase, unless they start the name or a part of it (after <code> - </code>, <code>:</code> or <code>(</code>).</li>
 </ul>
-<p>In both Title Case modes, Roman numerals stay in capitals (<code>Fase III</code>, <code>Part II</code>) and words with capitals inside stay as they are (<code>iPhone</code>, <code>McDonald's</code>).</p>
-<p><b>Keep as written</b> (in any mode): words, separated by commas, that stay exactly as they are in the name. Type them in any case: with <code>swat</code>, <b>lowercase</b> turns <code>SWAT Kats - S01E01</code> into <code>SWAT kats - s01e01</code>. Only whole words count (<code>swa</code> doesn't catch <code>SWAT</code>). It starts empty.</p>
-<p>Use "Apply to: Extension" to change only the extension.</p>`,
+<p>In both "Title Case" modes, Roman numerals stay in capitals (<code>Fase III</code>, <code>Part II</code>), and words with capitals in the middle stay as they are (<code>iPhone</code>, <code>McDonald's</code>).</p>
+<p><b>Keep as written</b> (works in any mode): words, separated by commas, that stay exactly as they are in the name. You can type them in any case: with <code>swat</code>, <b>lowercase</b> turns <code>SWAT Kats - S01E01</code> into <code>SWAT kats - s01e01</code>. Only whole words count (<code>swa</code> does not catch <code>SWAT</code>). The field starts empty.</p>
+<p>To change only the extension, use "Apply to: Extension".</p>`,
   },
   {
     id: "r-insert",
@@ -177,26 +177,26 @@ ${ex("File 01.mkv", "First Episode.mkv")}
 <p>Adds something to the name.</p>
 <h4>What</h4>
 <ul>
-  <li><b>Text</b>: fixed text.</li>
+  <li><b>Text</b>: a fixed text.</li>
   <li><b>Current date</b>: today's date.</li>
   <li><b>File modification date</b>.</li>
-  <li><b>Date the photo was taken</b>: read from the photo's EXIF data (JPEG, HEIC, PNG, WebP, TIFF and RAW formats). Photos without that date are left as they are, unless <b>"Without that date, use the modification date"</b> is checked. Videos are not read yet.</li>
+  <li><b>Date the photo was taken</b>: read from the photo's EXIF data (JPEG, HEIC, PNG, WebP, TIFF and RAW formats). Photos without that date stay as they are, unless the option <b>"Without that date, use the modification date"</b> is ticked. Videos are not read yet.</li>
   <li><b>Folder name</b>: the name of the folder the file is in.</li>
 </ul>
 ${ex("IMG_1234.jpg", "2024-07-15 IMG_1234.jpg")}
 <h4>Date format</h4>
 <table>
-  <tr><td><code>%Y</code> <code>%y</code></td><td>year with 4 or 2 digits (2024, 24)</td></tr>
-  <tr><td><code>%m</code> <code>%d</code></td><td>month and day (07, 15)</td></tr>
-  <tr><td><code>%H</code> <code>%M</code> <code>%S</code></td><td>hour, minute, second</td></tr>
-  <tr><td><code>%j</code></td><td>day of the year (001–366)</td></tr>
+  <tr><td><code>%Y</code> <code>%y</code></td><td>the year with 4 or 2 digits (2024, 24)</td></tr>
+  <tr><td><code>%m</code> <code>%d</code></td><td>the month and the day (07, 15)</td></tr>
+  <tr><td><code>%H</code> <code>%M</code> <code>%S</code></td><td>the hour, minutes and seconds</td></tr>
+  <tr><td><code>%j</code></td><td>the day of the year (001–366)</td></tr>
 </table>
-<p>Example: <code>%Y-%m-%d %H.%M.%S</code> gives <code>2024-07-15 14.32.10</code>. A <code>/</code> in the format becomes <code>-</code>, since file names cannot contain slashes.</p>
+<p>For example, <code>%Y-%m-%d %H.%M.%S</code> gives <code>2024-07-15 14.32.10</code>. A <code>/</code> in the format becomes <code>-</code>, because file names cannot contain slashes.</p>
 <h4>Where</h4>
 <ul>
   <li><b>At the start</b> or <b>At the end</b> of the name (before the extension).</li>
   <li><b>At position</b> N: before the Nth character (1 = at the start).</li>
-  <li><b>At position (counting from the end)</b> N: N characters before the end (0 = at the end, 1 = before the last one).</li>
+  <li><b>At position (counting from the end)</b> N: N characters before the end (0 = at the end; 1 = before the last character).</li>
 </ul>`,
   },
   {
@@ -204,22 +204,22 @@ ${ex("IMG_1234.jpg", "2024-07-15 IMG_1234.jpg")}
     title: "Number",
     sub: true,
     html: `
-<p>Numbers the files in list order.</p>
+<p>Numbers the files in the order of the list.</p>
 ${ex("beach.jpg", "Trip 01.jpg")}
 <ul>
-  <li><b>Template</b>: the new name, with variables:
+  <li><b>Template</b>: the new name, which can use these variables:
     <ul>
       <li><code>{n}</code>: the number;</li>
-      <li><code>{name}</code>: the current name (without extension);</li>
+      <li><code>{name}</code>: the current name (without the extension);</li>
       <li><code>{folder}</code>: the name of the folder the file is in.</li>
     </ul>
     Examples: <code>Trip {n}</code>, <code>{name} - {n}</code>, <code>{folder} {n}</code>.</li>
-  <li><b>Start</b> and <b>Step</b>: 1 and 1 give 1, 2, 3…; 10 and 10 give 10, 20, 30…; a negative step counts down.</li>
-  <li><b>Digits</b>: pads with zeros on the left (2 digits: 01, 02… 10).</li>
-  <li><b>Restart numbering in each folder</b>: each folder starts over.</li>
-  <li><b>Same name with another extension counts as one</b> (on in new rules): in the same folder, <code>movie.mkv</code> and its subtitles (<code>movie.srt</code>, <code>movie.en.srt</code>), or a photo with its RAW and edits (<code>IMG_1.jpg</code>, <code>IMG_1.CR2</code>, <code>IMG_1.CR2.xmp</code>), get the same number. So do the <code>.nfo</code> and the pictures Jellyfin, Plex and Kodi keep beside the video (<code>movie-thumb.jpg</code>, <code>-poster</code>, <code>-fanart</code>…). A subtitle keeps its language, a picture its <code>-thumb</code> and an edit its photo's extension.</li>
+  <li><b>Start</b> and <b>Step</b>: 1 and 1 give 1, 2, 3…; 10 and 10 give 10, 20, 30…; a negative step counts backwards.</li>
+  <li><b>Digits</b>: pads the number with leading zeros (with 2 digits: 01, 02… 10).</li>
+  <li><b>Restart numbering in each folder</b>: the count starts over in each folder.</li>
+  <li><b>Same name with another extension counts as one</b> (on in new rules): in the same folder, <code>movie.mkv</code> and its subtitles (<code>movie.srt</code>, <code>movie.en.srt</code>), or a photo with its RAW and its edits (<code>IMG_1.jpg</code>, <code>IMG_1.CR2</code>, <code>IMG_1.CR2.xmp</code>), get the same number. The <code>.nfo</code> and the images that Jellyfin, Plex and Kodi keep next to the video (<code>movie-thumb.jpg</code>, <code>-poster</code>, <code>-fanart</code>…) go along with it too. The subtitle keeps its language, the image keeps its <code>-thumb</code> and the editing file keeps the photo's extension.</li>
 </ul>
-<p>Numbering follows the list order and counts only the files visible in the filter. When sorting by New name, it follows the current name order. To control the order, sort by another column or use ⤒ ⤓.</p>`,
+<p>Numbering follows the order of the list and counts only the files visible with the filter. When the list is sorted by New name, numbering follows the order of the current names. To control the order, sort by another column or use the ⤒ ⤓ buttons.</p>`,
   },
   {
     id: "r-remove",
@@ -227,13 +227,13 @@ ${ex("beach.jpg", "Trip 01.jpg")}
     sub: true,
     html: `
 <ul>
-  <li><b>Repeated and leading/trailing spaces</b>: <code>  my   holiday  photo </code> → <code>my holiday photo</code>. Also takes out invisible characters (zero-width space, soft hyphen, text direction marks).</li>
+  <li><b>Repeated and leading/trailing spaces</b>: <code>  my   holiday  photo </code> → <code>my holiday photo</code>. It also removes invisible characters (zero-width space, invisible hyphen, text direction marks).</li>
   <li><b>All spaces</b>: → <code>myholidayphoto</code></li>
-  <li><b>Accents</b>: <code>Café</code> → <code>Cafe</code>; also special letters, like <code>Ørsted</code> → <code>Orsted</code>, <code>Straße</code> → <code>Strasse</code>, <code>Łódź</code> → <code>Lodz</code></li>
+  <li><b>Accents</b>: <code>Café</code> → <code>Cafe</code>. It also works on special letters, as in <code>Ørsted</code> → <code>Orsted</code>, <code>Straße</code> → <code>Strasse</code> and <code>Łódź</code> → <code>Lodz</code>.</li>
   <li><b>Digits</b>: <code>photo123</code> → <code>photo</code></li>
-  <li><b>Number at the start</b>: the track number at the start of the name and the separator after it: <code>01 - Song</code>, <code>01. Song</code> and <code>1-05 Song</code> become <code>Song</code>. Numbers of up to three digits: years (<code>1999 Trip</code>) and dates (<code>2024-07-15 Beach</code>) stay, and so does a name that is only the number.</li>
-  <li><b>Characters</b>: each character typed is removed wherever it appears. <code>_#</code> removes every <code>_</code> and <code>#</code>. Each also removes its other forms, as in Replace text (<code>?</code> removes <code>？</code>, <code>ç</code> removes a ç stored with the accent apart).</li>
-  <li><b>Limit to</b> N characters: cuts the name (without the extension) after N characters, removing spaces and dashes left at the end. Useful for car stereos, USB sticks and old programs that do not take long names. With 0 there is no limit. Careful: two long names that only differ at the end may become the same, and the conflict shows in the list.</li>
+  <li><b>Number at the start</b>: removes the track number at the beginning of the name and the separator after it: <code>01 - Song</code>, <code>01. Song</code> and <code>1-05 Song</code> become <code>Song</code>. Only numbers of up to three digits are removed, so years (<code>1999 Trip</code>) and dates (<code>2024-07-15 Beach</code>) stay, as does a name that is just the number.</li>
+  <li><b>Characters</b>: each character you type is removed wherever it appears; <code>_#</code> removes every <code>_</code> and <code>#</code>. Each one also removes its other forms, as in Replace text (<code>?</code> removes <code>？</code>, and <code>ç</code> removes a ç stored with the accent as a separate character).</li>
+  <li><b>Limit to</b> N characters: cuts the name (without the extension) after N characters and removes any spaces and dashes left at the end. Useful for car stereos, USB sticks and old programs that do not accept long names. With 0, there is no limit. Careful: two long names that differ only at the end can become the same, and the conflict shows in the list.</li>
 </ul>`,
   },
   {
@@ -241,29 +241,29 @@ ${ex("beach.jpg", "Trip 01.jpg")}
     title: "Convert characters",
     sub: true,
     html: `
-<p>Turns characters into others, without deleting anything.</p>
+<p>Swaps characters for others, without deleting anything.</p>
 <ul>
-  <li><b>Fix broken accents</b>: names made on one system and read with another encoding get their accents turned into pairs of signs: <code>CoraÃ§Ã£o</code>, <code>SÃ£o JoÃ£o</code>, <code>donâ€™t</code>. The option brings back the right text: <code>Coração</code>, <code>São João</code>, <code>don’t</code>. A name that is already right stays as it is.</li>
-  <li><b>Other alphabets in Latin letters</b>: Cyrillic (Russian, Ukrainian, Serbian…) and Greek become Latin letters, as they are pronounced: <code>Кино</code> → <code>Kino</code>, <code>Щедрик</code> → <code>Shchedrik</code>, <code>Ελλάδα</code> → <code>Ellada</code>. The rest of the name stays the same. Japanese, Chinese, Arabic and other alphabets are not converted.</li>
-  <li><b>Split words run together</b>: puts a space before each capital that starts a new word: <code>MySummerTrip</code> → <code>My Summer Trip</code>, <code>HTMLForBeginners</code> → <code>HTML For Beginners</code>. Digits stay with their word (<code>S01E02</code> doesn't change). Names with capitals inside on purpose are split too (<code>McDonald</code> → <code>Mc Donald</code>, <code>iPhone</code> → <code>i Phone</code>); check the preview.</li>
-  <li><b>Web-safe name</b>: keeps only letters without accents, digits and dots, with <code>-</code> or <code>_</code> between words: <code>Férias em São Paulo (2024)</code> → <code>Ferias-em-Sao-Paulo-2024</code>. For sending files to websites, FTP servers and old devices. It also converts Cyrillic and Greek; letters of other alphabets leave the name. If nothing is left, the name is empty and the list shows the error.</li>
+  <li><b>Fix broken accents</b>: names created on one system and read with another encoding end up with their accents replaced by pairs of symbols, such as <code>CoraÃ§Ã£o</code>, <code>SÃ£o JoÃ£o</code> and <code>donâ€™t</code>. This option brings back the right text: <code>Coração</code>, <code>São João</code>, <code>don’t</code>. A name that is already right stays as it is.</li>
+  <li><b>Other alphabets in Latin letters</b>: Cyrillic (Russian, Ukrainian, Serbian…) and Greek become Latin letters, according to how they are pronounced: <code>Кино</code> → <code>Kino</code>, <code>Щедрик</code> → <code>Shchedrik</code>, <code>Ελλάδα</code> → <code>Ellada</code>. The rest of the name does not change. Japanese, Chinese, Arabic and other writing systems are not converted.</li>
+  <li><b>Split words run together</b>: puts a space before each capital letter that starts a new word: <code>MySummerTrip</code> → <code>My Summer Trip</code>, <code>HTMLForBeginners</code> → <code>HTML For Beginners</code>. Numbers stay with their word (<code>S01E02</code> does not change). Names with capitals in the middle on purpose are split too (<code>McDonald</code> → <code>Mc Donald</code>, <code>iPhone</code> → <code>i Phone</code>), so check the preview.</li>
+  <li><b>Web-safe name</b>: keeps only unaccented letters, numbers and dots, with <code>-</code> or <code>_</code> between the words: <code>Férias em São Paulo (2024)</code> → <code>Ferias-em-Sao-Paulo-2024</code>. Useful for uploading files to websites, FTP servers and old devices. It also converts Cyrillic and Greek; letters from other writing systems are removed. If nothing is left, the name becomes empty and the list shows the error.</li>
 </ul>
-<p><b>Limitations</b>: it only fixes the most common fault (UTF-8 text read as Latin-1 or Windows-1252). Names whose accents became <code>?</code> or <code>�</code> lost the letter for good and cannot be fixed. A name that mixes right and broken letters in the same word may stay as it is.</p>
-<p>To fix names taken from tags, put this rule below the Music (tags) rule.</p>`,
+<p><b>Limitations</b>: only the most common fault is fixed (UTF-8 text read as Latin-1 or Windows-1252). Names whose accents turned into <code>?</code> or <code>�</code> have lost the letter for good and cannot be fixed. A name that mixes right and broken letters in the same word may stay as it is.</p>
+<p>To fix names that came from tags, put this rule below the Music rule.</p>`,
   },
   {
     id: "r-removeRange",
     title: "Remove range",
     sub: true,
     html: `
-<p>Deletes a piece of the name, defined by where it starts and ends.</p>
+<p>Deletes a stretch of the name, defined by where it starts and where it ends.</p>
 <ul>
   <li><b>From</b>: the start of the name, a position, or the first time a text appears.</li>
-  <li><b>To</b>: the end of the name, a position, or a text (looked for after the start).</li>
-  <li><b>Also remove the delimiter texts</b>: whether the start and end texts themselves go too.</li>
+  <li><b>To</b>: the end of the name, a position, or a text (searched for after the starting point).</li>
+  <li><b>Also remove the delimiter texts</b>: whether the start and end texts themselves are deleted too.</li>
 </ul>
 ${ex("Movie [1080p] (2020).mkv", "Movie  (2020).mkv")}
-<p>From text <code>[</code> to text <code>]</code>, removing the delimiters. The texts are case-sensitive. If one of them is missing from a name, that name is left as it is.</p>`,
+<p>In the example: from the text <code>[</code> to the text <code>]</code>, removing the delimiters. The texts are case-sensitive. If one of them does not appear in the name, the name stays as it is.</p>`,
   },
   {
     id: "r-charAt",
@@ -272,12 +272,12 @@ ${ex("Movie [1080p] (2020).mkv", "Movie  (2020).mkv")}
     html: `
 <p>Replaces or deletes the character at a position.</p>
 <ul>
-  <li><b>Position</b>: starting at 1. With <b>Count from end</b>, 1 is the last character.</li>
-  <li><b>Only if it is</b>: only changes it if the character at that position is this one (empty = any). Case is ignored unless <b>Match case</b> is checked.</li>
-  <li><b>Replace with</b>: the new character. Empty deletes it.</li>
+  <li><b>Position</b>: counted from 1. With <b>Count from end</b>, 1 is the last character.</li>
+  <li><b>Only if it is</b>: the name only changes if the character at that position is this one (empty = any character). Upper and lower case are treated as the same, unless <b>Match case</b> is ticked.</li>
+  <li><b>Replace with</b>: the new character. Left empty, the character is deleted.</li>
 </ul>
 ${ex("_photo.jpg", "photo.jpg")}
-<p>Position 1, only if <code>_</code>, replace with nothing.</p>`,
+<p>In the example: position 1, only if it is <code>_</code>, replace with nothing.</p>`,
   },
   {
     id: "r-extension",
@@ -286,13 +286,13 @@ ${ex("_photo.jpg", "photo.jpg")}
     html: `
 <ul>
   <li><b>lowercase</b> / <b>UPPERCASE</b>: <code>photo.JPG</code> → <code>photo.jpg</code></li>
-  <li><b>Set</b>: replaces the extension with another (<code>jpeg</code> → <code>jpg</code>). It does not convert the file, it only changes the name.</li>
-  <li><b>Remove</b>: drops the extension.</li>
-  <li><b>From the content</b>: looks at each file's first bytes and gives it the extension of what it really is. A <code>.jpg</code> that is a PNG becomes <code>.png</code>; a <code>.cbz</code> that is a RAR becomes <code>.cbr</code> (and a <code>.rar</code> holding only pictures becomes <code>.cbz</code> when it is a zip); a file with no extension gets one. Extensions that already fit the content stay: a camera RAW (<code>.nef</code>, <code>.cr2</code>) is TIFF inside and does not become <code>.tif</code>; an <code>.m4b</code> does not become <code>.m4a</code>; UPPERCASE stays UPPERCASE. In a name like <code>tool_1.0_x86[0]</code>, what follows the last dot is not an extension, so the new one is added at the end. When the name already carries, before the wrong extension, one that fits the content, the wrong one is only taken off: <code>movie.nfo.pdf</code> that is text becomes <code>movie.nfo</code>, and <code>photo.png.jpg</code> that is a PNG becomes <code>photo.png</code>. The inner extension stays only if the file really is of that kind: <code>data.json.pdf</code> becomes <code>data.json</code> only when the content is valid JSON, and the same goes for XML, HTML, subtitles and playlists; free text formats (<code>.txt</code>, <code>.nfo</code>, <code>.csv</code>, <code>.log</code>) take any text.</li>
+  <li><b>Set</b>: changes the extension to another one (<code>jpeg</code> → <code>jpg</code>). The file is not converted; only the name changes.</li>
+  <li><b>Remove</b>: takes the extension off.</li>
+  <li><b>From the content</b>: looks at the first bytes of each file and gives it the extension of what it really is. A <code>.jpg</code> that is actually a PNG becomes <code>.png</code>; a <code>.cbz</code> that is a RAR becomes <code>.cbr</code> (and a <code>.rar</code> with only images becomes <code>.cbz</code> when it is a zip); a file without an extension gets one. Extensions that already suit that content are kept: a camera RAW (<code>.nef</code>, <code>.cr2</code>) is TIFF inside but does not become <code>.tif</code>; a <code>.m4b</code> does not become <code>.m4a</code>; and what is in UPPERCASE stays in UPPERCASE. In a name like <code>tool_1.0_x86[0]</code>, what comes after the last dot is not an extension, so the new extension is added at the end. When the name already has, before the wrong extension, another one that suits the content, the wrong one is simply removed: <code>movie.nfo.pdf</code> that is text becomes <code>movie.nfo</code>, and <code>photo.png.jpg</code> that is a PNG becomes <code>photo.png</code>. The inner extension is kept only if the file really is of that type: <code>data.json.pdf</code> only becomes <code>data.json</code> if the content is valid JSON, and the same goes for XML, HTML, subtitles and playlists; free-text formats (<code>.txt</code>, <code>.nfo</code>, <code>.csv</code>, <code>.log</code>) accept any text.</li>
 </ul>
-<p>Text is handled apart: a text file changes only when its name says it is of a format that is not text (<code>.pdf</code>, <code>.jpg</code>, <code>.mp3</code>…). It then becomes <code>.txt</code>, or <code>.html</code>, <code>.xml</code>, <code>.svg</code>, <code>.json</code>, <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> or <code>.m3u8</code> when its start tells which. A <code>.csv</code>, <code>.md</code>, <code>.log</code> or a text file with no extension (<code>README</code>) stays as it is.</p>
-<p><b>Limitations:</b> it knows pictures, audio, video, PDF, books (EPUB, MOBI, FB2, DjVu), archives, Office and LibreOffice documents, fonts and text. Old Office documents (<code>.doc</code>, <code>.xls</code>), programs and databases are not told and stay as they are. Among texts, only the kinds above are told apart: a CSV named <code>.pdf</code> becomes <code>.txt</code>. Nothing is converted: only the name is fixed.</p>
-<p>Folders are not affected by this rule.</p>`,
+<p>Text files are handled separately: they only change when the name says they are of a format that is not text (<code>.pdf</code>, <code>.jpg</code>, <code>.mp3</code>…). In that case, they become <code>.txt</code>, or <code>.html</code>, <code>.xml</code>, <code>.svg</code>, <code>.json</code>, <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> or <code>.m3u8</code> when the beginning of the file shows which one it is. A <code>.csv</code>, a <code>.md</code>, a <code>.log</code> or a text file without an extension (<code>README</code>) stays as it is.</p>
+<p><b>Limitations:</b> Renome recognises images, audio, video, PDF, books (EPUB, MOBI, FB2, DjVu), archives, Office and LibreOffice documents, fonts and text. Old Office documents (<code>.doc</code>, <code>.xls</code>), programs and databases are not recognised and stay as they are. Among text files, only the types listed above are told apart: a CSV named <code>.pdf</code> becomes <code>.txt</code>. Nothing is converted: the rule only fixes the name.</p>
+<p>This rule does not affect folders.</p>`,
   },
   {
     id: "r-movie",
