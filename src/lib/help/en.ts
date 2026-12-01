@@ -1047,72 +1047,71 @@ ${ex("Movie.en.ass", "Movie.en.srt")}
     id: "apply",
     title: "Renaming and undoing",
     html: `
-<p><b>Rename</b> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>) applies the new names of the visible files that change and have no conflict. The program asks for confirmation first (can be turned off in Options).</p>
+<p><b>Rename</b> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>) applies the new names of the visible files that change and have no conflict. Before that, the program asks for confirmation (this can be turned off in the Options).</p>
 <ul>
-  <li>Renaming happens in two steps, through a temporary name. That is why names can be swapped (a ↔ b), and no file is ever overwritten.</li>
-  <li>Folders and the files inside them can be renamed together: the contents first, then the folder.</li>
-  <li>Cue sheets and playlists (<code>.cue</code>, <code>.m3u</code>, <code>.m3u8</code>) that list renamed or moved files are updated with the new names. A <code>.cue</code> listing only files that do not exist (a whole-disc file later split into tracks) is rebuilt with one track per file, matching each <code>TRACK</code> with the song in the folder tagged with that number; if that is not possible, it is deleted. <code>.m3u</code> playlists in which no song exists are deleted too. These are the only changes Renome makes to files; the original content is kept in the history, and undo puts it back.</li>
-  <li>When it finishes, a note in the bottom right corner tells how many files were renamed, and goes away by itself.</li>
-  <li>If a file fails (no permission, deleted by another program…), the others still go ahead, and at the end you get a list of what failed and why.</li>
-  <li>After renaming, the rules are turned off (can be changed in Options), so they are not applied twice.</li>
+  <li>Renaming is done in two steps, through a temporary name. That is why names can be swapped with each other (a ↔ b), and no file is ever overwritten.</li>
+  <li>Folders and the files inside them can be renamed together: first the contents, then the folder.</li>
+  <li>Cue sheets and playlists (<code>.cue</code>, <code>.m3u</code>, <code>.m3u8</code>) that mention renamed or moved files are updated with the new names. A <code>.cue</code> that only mentions files that do not exist (the whole disc in one file that was later split into tracks) is rebuilt with one track per file, matching each <code>TRACK</code> to the song in the folder that has that number in its tags; if that is not possible, it is deleted. <code>.m3u</code> lists in which no song exists are deleted too. These are the only changes Renome makes to the content of files on its own; the original content is kept in the History, and undo brings it back.</li>
+  <li>When it finishes, a notice in the bottom right corner confirms how many files were renamed and goes away by itself.</li>
+  <li>If a file fails (no permission, deleted by another program…), the others carry on, and at the end a list shows what failed and why.</li>
+  <li>After renaming, the rules are turned off so they are not applied twice (this can be turned off in the Options).</li>
 </ul>
 <h4>Sending to another folder</h4>
-<p>Next to the Rename button, the picker says where the files go: <b>In the same folder</b> (the usual: only renames), <b>Move to another folder…</b> or <b>Copy to another folder…</b>. It is for sorting a downloads folder straight into your library, also on another disk. The choice is not saved and goes back to "In the same folder" after each send: the list then shows the files in their new place, and sending them again would send them once more.</p>
+<p>Next to the Rename button, a selector says where the files go: <b>In the same folder</b> (the usual: it only renames), <b>Move to another folder…</b> or <b>Copy to another folder…</b>. It is useful for organising a downloads folder straight into your library, even on another disk. The choice is not saved and goes back to "In the same folder" after each send: the list then shows the files in their new place, and sending them again would send them once more.</p>
 <ul>
-  <li>The folders the rules make (artist and album, movie, show and season, author, comic series) go inside the chosen folder: <code>Target/Artist/Album (1999)/01 - Song.flac</code>.</li>
-  <li>Other files keep their subfolders from the folder you added: with <code>Photos</code> added, <code>Photos/2024/Beach/x.jpg</code> goes to <code>Target/2024/Beach/x.jpg</code>. Files added one by one go straight into the target.</li>
-  <li>Every visible file goes, even those keeping their names. The Folder column shows where each will be.</li>
-  <li>With the movie or series rule, a video (or subtitle) TMDB <b>did not identify</b> does not go to the target folder on its own: it stays where it is, with the <b>not identified</b> tag in the list, and the bar below counts them. Click the tag to send it anyway, with the name it has (it becomes <b>not identified · send</b>; click again to undo). A video already in the target folder needs nothing. On the command line, <code>--move-unidentified</code> sends them all.</li>
-  <li><b>Copy</b>: the originals stay exactly as they are, and the copies get the new names. Covers, <code>.nfo</code> files, playlists and written tags go to the copies. <code>.cue</code>/<code>.m3u</code> lists copied along name the copies; the originals do not change. Each file's modification date is kept on its copy.</li>
-  <li>Folders left empty at the source are deleted, but only those inside the folder you added: it, and those outside it, stay.</li>
+  <li>The folders the rules create (artist and album, movie, show and season, author, comic series) go inside the chosen folder: <code>Target/Artist/Album (1999)/01 - Song.flac</code>.</li>
+  <li>Other files keep their subfolders from the folder you added: with <code>Photos</code> added, <code>Photos/2024/Beach/x.jpg</code> goes to <code>Target/2024/Beach/x.jpg</code>. Files added one by one go straight to the destination.</li>
+  <li>Every visible file goes, even those that keep their name. The Folder column shows where each one will end up.</li>
+  <li>With the movie or TV show rule, a video (or subtitle) TMDB <b>did not identify</b> does not go to the destination folder on its own: it stays where it is, with the <b>not identified</b> tag in the list, and the bottom bar counts how many there are. Click the tag to send it anyway, with the name it has (it becomes <b>not identified · send</b>; click again to take it back). A video already in the destination folder needs nothing. On the command line, <code>--move-unidentified</code> sends them all.</li>
+  <li><b>Copy</b>: the originals stay exactly as they are, and the copies get the new names. Covers, <code>.nfo</code> files, playlists and written tags go to the copies. <code>.cue</code>/<code>.m3u</code> lists copied along now mention the copies, and the original ones do not change. Each file's modification date is kept on its copy.</li>
+  <li>Folders left empty at the source are deleted, but only those inside the folder you added: that folder itself and those outside it stay.</li>
   <li><b>Move</b> to another disk: the file is copied and only deleted from the source disk once the copy is complete and checked.</li>
-  <li>While copying, the progress and a <b>Stop</b> button show: what was copied stays (and can be undone), the rest is left as it was.</li>
-  <li>Each copy is made under a passing name and only gets its final name when whole; if the program closes halfway, the half copy is deleted at the next start. Nothing is overwritten: a name that already exists in the target shows as a conflict.</li>
-  <li><b>Undo</b> of a copy deletes the copies made, but only those still as Renome left them. A copy you edited afterwards stays, and the notice says which. Undoing a move brings the files back, even from another disk.</li>
+  <li>While copying, the progress and a <b>Stop</b> button appear: what was already copied stays (and can be undone), and the rest stays as it was.</li>
+  <li>Each copy is made under a temporary name and only gets its final name once it is whole; if the program closes halfway, the half-made copy is deleted the next time it opens. Nothing is overwritten: a name that already exists at the destination shows as a conflict.</li>
+  <li><b>Undoing</b> a copy deletes the copies created, but only those still as Renome left them. A copy you edited afterwards stays, and the notice says which. Undoing a move brings the files back, even from another disk.</li>
 </ul>
-<p><b>Limitations</b>: free space in the target is not checked first; if it runs out, the files that do not fit fail (leaving nothing halfway) and show in the error list. Copying many large files takes the disk's time: Renome does not make copying faster. Folders added as items are copied or moved whole.</p>
+<p><b>Limitations</b>: free space at the destination is not checked beforehand; if it runs out, the files that do not fit fail (leaving nothing half-done) and appear in the list of errors. Copying many large files takes as long as the disk needs: Renome does not speed up copying. Folders added as items are copied or moved whole.</p>
 <h4>History</h4>
-<p>Each rename is recorded in the <b>History</b>, even after closing the program. There you can:</p>
+<p>Each rename is recorded in the <b>History</b>, even after you close the program. There, you can:</p>
 <ul>
-  <li><b>Undo</b>: brings back the previous names. While undoing, a bar shows how far it is (the songs whose tags are going back, then the files coming back from another disk), with a <b>Stop</b> button. Once stopped, what is back stays so and the rest remains in the History, to undo later. Limitation: a large file coming back from another disk finishes before it stops.</li>
-  <li><b>Try again</b>: shown when part of an undo failed (for example, a file was moved afterwards). Put the file back and try again.</li>
-  <li><b>✕</b>: deletes the entry from the history. The files do not change, but that rename can no longer be undone.</li>
+  <li><b>Undo</b>: goes back to the previous names. While undoing, a bar shows how much is left (the songs whose tags are going back and then the files coming back from another disk), with a <b>Stop</b> button. If you stop, what has already gone back stays as it is, and the rest remains in the History, to undo later. Limitation: a large file coming back from another disk finishes before the process stops.</li>
+  <li><b>Try again</b>: appears when part of an undo failed (for example, because a file was moved afterwards). Put the file back in its place and try again.</li>
+  <li><b>✕</b>: deletes the History entry. The files do not change, but that rename can no longer be undone.</li>
   <li><b>Clear history</b>: deletes all entries at once, with the same effect.</li>
 </ul>
-<p class="tip"><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes changes to the <i>list</i> (add, remove, move, edit name). To undo a rename that was already done, use the History.</p>
-<p>If the program is closed or the computer goes off in the middle of a rename (or an undo), the next time Renome opens it finishes safely: files still under a temporary name get their name from before back, those already renamed go into the <b>History</b>, for you to undo if you want, and those an undo had already taken back leave it. No file is lost.</p>
-`,
+<p class="tip"><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes changes to the <i>list</i> (adding, removing, moving, editing a name). To undo a rename that was already done, use the History.</p>
+<p>If the program is closed, or the computer shuts down, in the middle of a rename (or an undo), the next time Renome opens it finishes the job safely: files still under a temporary name go back to their previous name, those already renamed go into the <b>History</b>, so you can undo them if you wish, and those an undo had already brought back leave it. No file is lost.</p>`,
   },
   {
     id: "recipes",
     title: "Recipes",
     html: `
 <h4>Photos with the date they were taken</h4>
-<p>Insert → Date the photo was taken, format <code>%Y-%m-%d %H.%M.%S </code>, at the start.</p>
+<p>Use the <b>Photo</b> rule (see above) or, to keep the current name after the date, <b>Insert</b> → Date the photo was taken, in the format <code>%Y-%m-%d %H.%M.%S </code>, at the start.</p>
 ${ex("IMG_1234.jpg", "2024-07-15 14.32.10 IMG_1234.jpg")}
 <h4>Number photos from several folders</h4>
-<p>Add the folders (with subfolders). Number → template <code>{folder} {n}</code>, 3 digits, restart in each folder.</p>
+<p>Add the folders (with subfolders). In <b>Number</b>, use the template <code>{folder} {n}</code>, with 3 digits, and tick the option to restart numbering in each folder.</p>
 ${ex("Beach/IMG_0001.jpg", "Beach/Beach 001.jpg")}
 <h4>Clean up episode names</h4>
-<p>Replace text <code>.</code> with a space (Name without extension), then Remove range from text <code> 720p</code> to the end.</p>
+<p>With <b>Replace text</b>, replace <code>.</code> with a space (in Name without extension); then, with <b>Remove range</b>, delete from the text <code> 720p</code> to the end.</p>
 ${ex("Show.S01E02.720p.WEB.mkv", "Show S01E02.mkv")}
 <h4>Consistent extensions</h4>
-<p>Extension → lowercase. Add Extension → Set <code>jpg</code> with the filter <code>*.jpeg</code> to unify them.</p>`,
+<p>Use <b>Extension</b> → lowercase. To merge <code>.jpeg</code> and <code>.jpg</code>, add <b>Extension</b> → Set <code>jpg</code>, with <code>*.jpeg</code> in <b>Only on files</b>.</p>`,
   },
   {
     id: "shortcuts",
     title: "Keyboard shortcuts",
     html: `
 <table>
-  <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Rename (works even while typing in a rule)</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Rename (works even while you are typing in a rule)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last change to the list</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Add files</td></tr>
   <tr><td><kbd>F2</kbd></td><td>Edit the new name of the selected file</td></tr>
-  <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>Move through the file list and select (reach it with <kbd>Tab</kbd> or a click); with <kbd>Shift</kbd>, extend the selection</td></tr>
+  <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>Move through the file list and select (get to it with <kbd>Tab</kbd> or a click); with <kbd>Shift</kbd>, the selection is extended</td></tr>
   <tr><td><kbd>Delete</kbd></td><td>Remove the selected files from the list</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all</td></tr>
   <tr><td><kbd>F1</kbd></td><td>Open this help</td></tr>
-  <tr><td><kbd>Esc</kbd></td><td>Close window or menu</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Close the window or menu</td></tr>
 </table>
 <p>On macOS, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.</p>`,
   },
@@ -1120,24 +1119,24 @@ ${ex("Show.S01E02.720p.WEB.mkv", "Show S01E02.mkv")}
     id: "options",
     title: "Options",
     html: `
-<p>The gear opens the options, split into <b>General</b>, <b>Renaming</b>, <b>Online searches</b>, <b>Accounts and keys</b> (each service with a key shows <b>set up</b>, and the menu counts how many are ready) and <b>Shortcuts</b>:</p>
+<p>The gear opens the options, divided into <b>General</b>, <b>Renaming</b>, <b>Online searches</b>, <b>Accounts and keys</b> (each service with a key shows <b>set up</b>, and the menu counts how many are ready) and <b>Shortcuts</b>:</p>
 <ul>
-  <li><b>Language</b> and <b>Theme</b> (light, dark or system).</li>
-  <li><b>Text size</b>: <b>Normal</b>, <b>Large</b> (15% bigger) or <b>Larger</b> (30% bigger). The whole window grows in proportion, like a browser's zoom; on a small screen, make the window bigger too.</li>
+  <li><b>Language</b> and <b>Theme</b> (light, dark or the system's).</li>
+  <li><b>Text size</b>: <b>Normal</b>, <b>Large</b> (15% larger) or <b>Larger</b> (30% larger). The whole window grows in the same proportion, like a browser's zoom; on a small screen, enlarge the window too.</li>
   <li><b>Remember rules when closing the app</b>.</li>
   <li><b>Include hidden files when adding folders</b>.</li>
-  <li><b>Look for new versions when opening</b> (on by default): Renome checks its page on GitHub and, when there is a new version, shows <b>Version … available</b> in the footer. In the AppImage, on Windows and on macOS, the button downloads it, checks the project's signature (a file changed on the way is thrown away and nothing is installed), installs it and reopens the program. With a <code>.deb</code> or <code>.rpm</code>, the button opens the version's page to download the package. In the Flatpak the option does not show: Flatpak updates it. Limitation: on Windows and macOS Renome is not signed by Microsoft or Apple, so the system may show a warning as on the first install; and on macOS, with keys saved in Options, the first start of each new version asks for the Mac's password so Renome can read the keys (choose <b>Always Allow</b>).</li>
+  <li><b>Look for new versions when opening</b> (on by default): Renome checks its page on GitHub and, if there is a new version, shows <b>Version … available</b> in the footer. In the AppImage, on Windows and on macOS, the button downloads the new version, checks the project's signature (a file altered on the way is discarded without installing anything), installs it and reopens the program. With <code>.deb</code> or <code>.rpm</code>, the button opens the version's page so you can download the package. In the Flatpak, the option does not appear, because Flatpak itself does the updating. Limitation: on Windows and macOS, Renome is not signed by Microsoft or Apple, so the system may show a warning, as on the first installation; and on macOS, with keys saved in the Options, the first launch of each new version asks for the Mac's password so Renome can read the keys (choose <b>Always Allow</b>).</li>
   <li><b>Ask for confirmation before renaming</b>.</li>
-  <li><b>If two files end up with the same name, add (2), (3)…</b> (off by default): instead of both showing as a problem and not being renamed, the first keeps the name and the others get <code> (2)</code>, <code> (3)</code>… before the extension. It also applies to a name another file in the folder already has and keeps. Identical copies found by <b>Identical files</b> are still marked as copies.</li>
+  <li><b>If two files end up with the same name, add (2), (3)…</b> (off by default): instead of both showing as a problem and not being renamed, the first keeps the name and the others get <code> (2)</code>, <code> (3)</code>… before the extension. This also applies to a name another file in the folder already has and keeps. Identical copies found under <b>Identical copies</b> stay marked as copies.</li>
   <li><b>Turn rules off after renaming</b>.</li>
-  <li><b>Warn about names Windows does not accept</b>: characters such as <code>:</code> and <code>?</code>, a dot or space at the end, and reserved names such as <code>CON</code> and <code>NUL</code>. Useful for files headed to Windows. On a USB stick or disk formatted for Windows (FAT, exFAT), such names are not accepted at all: there they are an error, with or without this option.</li>
-  <li><b>Online searches: keep the answers for</b> 1 day, 7 days (the default), 30 days, 6 months, or do not keep. The answers of TMDB, MusicBrainz, AcoustID, Discogs, Open Library, the Grand Comics Database, Comic Vine, Metron, MangaDex, AniList and MangaUpdates are kept on disk; looking up the same files again is instant and does not use up the services' limits (the GCD without an account takes only about 30 requests an hour). TMDB allows keeping them up to 6 months only, AniList's are kept 7 days at most (its terms do not allow making a copy of its data) and Discogs' last only 6 hours, whatever the choice. Keys and passwords are not kept with them. <b>Clear</b> deletes them all and shows how much they take. Limitation: a show still airing, a comic series still running or a fix made in a catalogue shows up only after the kept answer expires; to see it now, clear.</li>
-  <li><b>TMDB</b>, <b>Google Books</b>, <b>Comic Vine</b>, <b>Metron</b>, <b>Grand Comics Database</b> and <b>Discogs</b>: the keys, the tokens and the account the movie, series, book, comic and music rules use; each has a <b>Test</b> button.</li>
-  <li><b>Media server</b> (its own tab; Jellyfin, Emby or Plex, one or more): with the address and the key (in Plex, the token), <b>Read the libraries</b> brings each library's folders from the server (the collections and playlists the server builds itself are left out: they are not folders of files). When the same path exists on this computer, the folder is ready; when the server sees it under another path (in a container or on another computer), pick the same folder here. Untick the folders you don't want it told about. After renaming or undoing, Renome takes the folders the files left and went to and, of those inside these libraries, tells the server only about them, by the path it uses; it looks through them again and the files show up with their new names. Files outside the libraries don't make it tell anything. The footer says how many folders were told about. Only the request and the folders' paths are sent. Limitations: if the server refuses a folder, the whole library is looked through; and a server with a self-made certificate (home-made https) is not accepted: use its local network <code>http://</code> address. A library made later on the server only comes in with <b>Read again</b>.</li>
-  <li>The keys, the token and the password stay only on this computer, <b>encrypted in the system's password store</b> (GNOME Keyring or KDE Wallet on Linux, Credential Manager on Windows, Keychain on macOS), not in the options file. Limitation: a system without a password store (some minimal Linux installs) has nowhere to encrypt them; then they stay in the options file, unencrypted, and the Options say so. The store protects them from whoever reads the disk's files, not from another program running in your own session.</li>
-  <li>When the store is locked (for example, with automatic login on Linux), the system asks for its password; the program opens anyway, and the keys appear once it is unlocked. On macOS, as Renome is not signed by Apple, the system may ask whether it can use the Keychain, again with each new version; choose <b>Always Allow</b>. If access is denied (or the store is not unlocked), the keys kept there are neither deleted nor replaced: the Options say so and have a <b>Try again</b> button.</li>
+  <li><b>Warn about names Windows does not accept</b>: characters such as <code>:</code> and <code>?</code>, a dot or space at the end, and reserved names such as <code>CON</code> and <code>NUL</code>. Useful for files headed for Windows. On a USB stick or disk formatted for Windows (FAT, exFAT), those names are not accepted at all: there, they are errors, with or without this option.</li>
+  <li><b>Online searches: keep the answers for</b> 1 day, 7 days (the default), 30 days or 6 months, or do not keep them. The answers from TMDB, MusicBrainz, AcoustID, Discogs, Open Library, the Grand Comics Database, Comic Vine, Metron, MangaDex, AniList and MangaUpdates are kept on disk: looking up the same files again is instant and does not use up the services' limits (the GCD without an account accepts only about 30 queries an hour). TMDB only allows keeping them for up to 6 months, AniList's answers last at most 7 days (its terms do not allow keeping a copy of its data), and Discogs' only 6 hours, whatever the choice. Keys and passwords are not kept with them. The <b>Clear</b> button deletes everything and shows how much space it takes. Limitation: a new episode of a show still airing, a new issue of an ongoing comic series or a fix made in the catalogue only appears after the kept answer expires; to see it right away, clear.</li>
+  <li><b>TMDB</b>, <b>Google Books</b>, <b>Comic Vine</b>, <b>Metron</b>, <b>Grand Comics Database</b> and <b>Discogs</b>: the keys, tokens and account the movie, TV show, book, comic and music rules use; each has a <b>Test</b> button.</li>
+  <li><b>Media server</b> (in a tab of its own; Jellyfin, Emby or Plex, one or more): with the address and the key (on Plex, the token), <b>Read the libraries</b> brings in the folders of each of the server's libraries (the collections and lists the server builds itself do not appear, since they are not folders of files). When the same path exists on this computer, the folder is ready; when the server sees it under another path (in a container or on another computer), choose the same folder here. Untick the folders you do not want to notify about. After renaming or undoing, Renome works out the folders the files left and went to and, among those inside these libraries, notifies only those to the server, with the path it uses; the server scans them again, and the files show up with their new names. Files outside the libraries trigger no notice. The footer says how many folders were notified. Only the request and the folders' paths are sent. Limitations: if the server refuses the per-folder notice, the whole library is scanned; a server with a self-made certificate (home-made https) is not accepted, so use the local network's <code>http://</code> address; and a library created later on the server only comes in when you click <b>Read again</b>.</li>
+  <li>The keys, the token and the password stay only on this computer, <b>encrypted in the system's password store</b> (GNOME Keyring or KDE Wallet on Linux, Credential Manager on Windows, Keychain on macOS), and not in the options file. Limitation: a system without a password store (some minimal Linux installations) has nowhere to encrypt them; in that case, they stay in the options file, unencrypted, and the Options warn about it. The store protects against someone reading the disk's files, not against another program open in your own session.</li>
+  <li>When the store is locked (for example, with automatic login on Linux), the system asks for its password; the program opens anyway, and the keys appear once the store is unlocked. On macOS, since Renome is not signed by Apple, the system may ask whether it can use the Keychain, again with each new version; choose <b>Always Allow</b>. If access is denied (or the store is not unlocked), the keys kept there are neither deleted nor replaced: the Options warn about it and offer a <b>Try again</b> button.</li>
 </ul>
-<p>Options are stored in <code>~/.config/renome</code> (Linux), <code>%APPDATA%\\renome</code> (Windows) or <code>~/Library/Application Support/renome</code> (macOS). The history is in <code>~/.local/share/renome/history</code> on Linux and in the same folder as the options on the other systems. The kept answers of the searches are in <code>~/.cache/renome/answers</code> (Linux), <code>%LOCALAPPDATA%\\io.github.rafaellgc.Renome\\cache\\answers</code> (Windows) or <code>~/Library/Caches/renome/answers</code> (macOS).</p>`,
+<p>The options are kept in <code>~/.config/renome</code> (Linux), <code>%APPDATA%\\renome</code> (Windows) or <code>~/Library/Application Support/renome</code> (macOS). The history is kept in <code>~/.local/share/renome/history</code> on Linux and in the same folder as the options on the other systems. The kept answers of the online searches are in <code>~/.cache/renome/answers</code> (Linux), <code>%LOCALAPPDATA%\\io.github.rafaellgc.Renome\\cache\\answers</code> (Windows) or <code>~/Library/Caches/renome/answers</code> (macOS).</p>`,
   },
   {
     id: "cli",
