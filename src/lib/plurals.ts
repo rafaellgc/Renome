@@ -14,12 +14,13 @@ export function plurals(text: string, vars: Record<string, string | number>): st
   const count = (name: string) => {
     const v = vars[name];
     if (typeof v === "number") return v;
-    return typeof v === "string" && /^\d+$/.test(v) ? Number(v) : null;
+    // Also as shown, with a thousands separator ("1.931", "1,931", "1 931").
+    return typeof v === "string" && /^\d{1,3}(?:[.,\s\u00a0\u202f]?\d{3})*$/.test(v) ? Number(v.replace(/\D/g, "")) : null;
   };
   const numbers = [...text.matchAll(/\{(\w+)\}/g)].map((m) => ({ at: m.index ?? 0, n: count(m[1]) })).filter((x) => x.n !== null);
   if (!numbers.length) return text;
   return text.replace(
-    /\[([^[\]|]*)\|([^[\]|]*)\]|([\p{L}]*)\((s|es|ns|ões|eis|ies|m|n)\)/gu,
+    /\[([^[\]|]*)\|([^[\]|]*)\]|([\p{L}]*)\((s|es|ns|is|ões|eis|ies|m|n)\)/gu,
     (whole, one: string | undefined, many: string | undefined, word: string | undefined, _end, at: number) => {
       const before = numbers.filter((x) => x.at < at).pop() ?? numbers[0];
       if (one !== undefined) return before.n === 1 ? one : (many ?? "");

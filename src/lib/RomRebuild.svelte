@@ -7,7 +7,9 @@
   import RomDialog from "./RomDialog.svelte";
   import RomPath from "./RomPath.svelte";
   import RomPlan from "./RomPlan.svelte";
+  import RomQuarantineEmpty from "./RomQuarantineEmpty.svelte";
   import { t } from "./i18n";
+  import { storedQuarantine, rememberQuarantine } from "./page/romQuarantine";
   import type { Roms } from "./page/roms.svelte";
   import type { RomRebuildOptions } from "./types";
 
@@ -22,7 +24,10 @@
   let byDat = $state(false);
   let partial = $state(false);
   let useQuarantine = $state(false);
-  let quarantine = $state("");
+  let quarantine = $state(storedQuarantine());
+  $effect(() => {
+    if (useQuarantine && quarantine.trim()) rememberQuarantine(quarantine.trim());
+  });
   let link = $state<"copy" | "hard" | "soft">("copy");
 
   /** Links only for sets in folders or loose files, and never with the quarantine (it moves the originals). */
@@ -79,7 +84,10 @@
   <label class="check"><input type="checkbox" bind:checked={partial} /> <span>{t("romRebuildPartial")}</span></label>
   <label class="check"><input type="checkbox" bind:checked={useQuarantine} /> <span>{t("romRebuildQuarantine")}<small>{t("romRebuildQuarantineHint")}</small></span></label>
   {#if useQuarantine}
-    <div class="sub"><RomPath label={t("romQuarantineDir")} bind:value={quarantine} /></div>
+    <div class="sub">
+      <RomPath label={t("romQuarantineDir")} bind:value={quarantine} />
+      <RomQuarantineEmpty dir={quarantine} recount={roms.rebuilt} />
+    </div>
   {/if}
 
   <RomPlan {roms} quarantine={useQuarantine} />

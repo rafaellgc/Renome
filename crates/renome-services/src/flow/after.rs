@@ -1786,7 +1786,14 @@ impl Work<'_> {
             }
         };
         let output = rw.format.unwrap_or_default();
-        let (made, done, stopped) = self.rewrite(plan, output, rw, &progress, &mut errors);
+        let (made, done, stopped) = self.rewrite(
+            plan,
+            output,
+            rw,
+            &progress,
+            &mut errors,
+            "historyKindRomInside",
+        );
         if !stopped {
             self.out.rom_inside = made;
         }
@@ -1858,7 +1865,14 @@ impl Work<'_> {
                 host.report("inside-progress", json!({ "done": done, "total": games }));
             }
         };
-        let (made, done, stopped) = self.rewrite(plan, Output::Loose, rw, &progress, &mut errors);
+        let (made, done, stopped) = self.rewrite(
+            plan,
+            Output::Loose,
+            rw,
+            &progress,
+            &mut errors,
+            "historyKindRomFix",
+        );
         if !stopped {
             self.out.rom_fixed = made;
         }
@@ -1908,6 +1922,7 @@ impl Work<'_> {
             let saved = match &self.id {
                 Some(id) => self.history.add_packs(id, vec![packed.clone()]),
                 None => self.history.record_packs(vec![packed.clone()]).map(|id| {
+                    let _ = self.history.set_kind(&id, "historyKindRomPack");
                     self.id = Some(id);
                 }),
             };
@@ -1975,7 +1990,14 @@ impl Work<'_> {
                 host.report("inside-progress", json!({ "done": done, "total": games }));
             }
         };
-        let (made, done, stopped) = self.rewrite(plan, format, rw, &progress, &mut errors);
+        let (made, done, stopped) = self.rewrite(
+            plan,
+            format,
+            rw,
+            &progress,
+            &mut errors,
+            "historyKindRomConvert",
+        );
         if !stopped {
             self.out.rom_converted = made;
         }
@@ -1995,6 +2017,7 @@ impl Work<'_> {
         rw: &Rewrite,
         progress: &(dyn Fn(u64, u64) + Sync),
         errors: &mut Vec<(String, String)>,
+        kind: &str,
     ) -> (usize, HashSet<PathBuf>, bool) {
         use renome_core::rom::rebuild::Plan;
         let stop = self.host.stop_signal();
@@ -2052,6 +2075,7 @@ impl Work<'_> {
             );
             stopped |= out.stopped;
             made += out.made;
+            let mut follow = Vec::new();
             for g in &part.games {
                 let from = source(g);
                 let placed = g.target.exists()
@@ -2062,14 +2086,24 @@ impl Work<'_> {
                 }
                 // The window follows each archive to its new place.
                 if from != g.target {
-                    self.out.moved.push(renome_core::apply::Operation {
+                    let op = renome_core::apply::Operation {
                         from: from.clone(),
                         to: g.target.clone(),
                         copy: rw.copy,
                         within: None,
-                    });
+                    };
+                    follow.push(op.clone());
+                    self.out.moved.push(op);
                 }
                 done.insert(from);
+            }
+            // The entry says what it is, and the undo takes the list back
+            // with it (`ApplyReport::followed`).
+            if let Some(id) = &out.history_id {
+                let _ = self.history.set_kind(id, kind);
+                if !follow.is_empty() {
+                    let _ = self.history.add_follow(id, &follow);
+                }
             }
         }
         (made, done, stopped)

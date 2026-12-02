@@ -10,22 +10,189 @@
     "imagen(es)": "imágenes",
     "volumen(es)": "volúmenes",
     "inútil(es)": "inútiles",
-    "copy(ies)": "copies"
+    "copy(ies)": "copies",
+    "item(ns)": "itens",
+    "ruim(ns)": "ruins",
+    "original(is)": "originais",
+    "perfil(is)": "perfis",
+    "renomeação(ões)": "renomeações",
+    "library(ies)": "libraries"
   },
   "cases": [
-    { "text": "{n} arquivo(s)", "vars": { "n": 1 }, "out": "{n} arquivo" },
-    { "text": "{n} arquivo(s)", "vars": { "n": 3 }, "out": "{n} arquivos" },
-    { "text": "{n} arquivo(s) fica(m)", "vars": { "n": 2 }, "out": "{n} arquivos ficam" },
-    { "text": "{n} álbum(ns)", "vars": { "n": 2 }, "out": "{n} álbuns" },
-    { "text": "{n} edição(ões)", "vars": { "n": 1 }, "out": "{n} edição" },
-    { "text": "{n} edição(ões)", "vars": { "n": 5 }, "out": "{n} edições" },
-    { "text": "{n} canción(es)", "vars": { "n": 4 }, "out": "{n} canciones" },
-    { "text": "{n} copy(ies)", "vars": { "n": 2 }, "out": "{n} copies" },
-    { "text": "{n} [tem|têm] {m} pasta(s)", "vars": { "n": 1, "m": 2 }, "out": "{n} tem {m} pastas" },
-    { "text": "{n} [tem|têm] {m} pasta(s)", "vars": { "n": 2, "m": 1 }, "out": "{n} têm {m} pasta" },
-    { "text": "arquivo(s): {n}", "vars": { "n": 2 }, "out": "arquivos: {n}" },
-    { "text": "arquivo(s) sem número", "vars": {}, "out": "arquivo(s) sem número" },
-    { "text": "{name} file(s)", "vars": { "name": "x" }, "out": "{name} file(s)" },
-    { "text": "{n} file(s)", "vars": { "n": "7" }, "out": "{n} files" }
+    {
+      "text": "{n} arquivo(s)",
+      "vars": {
+        "n": 1
+      },
+      "out": "{n} arquivo"
+    },
+    {
+      "text": "{n} arquivo(s)",
+      "vars": {
+        "n": 3
+      },
+      "out": "{n} arquivos"
+    },
+    {
+      "text": "{n} arquivo(s) fica(m)",
+      "vars": {
+        "n": 2
+      },
+      "out": "{n} arquivos ficam"
+    },
+    {
+      "text": "{n} álbum(ns)",
+      "vars": {
+        "n": 2
+      },
+      "out": "{n} álbuns"
+    },
+    {
+      "text": "{n} edição(ões)",
+      "vars": {
+        "n": 1
+      },
+      "out": "{n} edição"
+    },
+    {
+      "text": "{n} edição(ões)",
+      "vars": {
+        "n": 5
+      },
+      "out": "{n} edições"
+    },
+    {
+      "text": "{n} canción(es)",
+      "vars": {
+        "n": 4
+      },
+      "out": "{n} canciones"
+    },
+    {
+      "text": "{n} copy(ies)",
+      "vars": {
+        "n": 2
+      },
+      "out": "{n} copies"
+    },
+    {
+      "text": "{n} [tem|têm] {m} pasta(s)",
+      "vars": {
+        "n": 1,
+        "m": 2
+      },
+      "out": "{n} tem {m} pastas"
+    },
+    {
+      "text": "{n} [tem|têm] {m} pasta(s)",
+      "vars": {
+        "n": 2,
+        "m": 1
+      },
+      "out": "{n} têm {m} pasta"
+    },
+    {
+      "text": "arquivo(s): {n}",
+      "vars": {
+        "n": 2
+      },
+      "out": "arquivos: {n}"
+    },
+    {
+      "text": "arquivo(s) sem número",
+      "vars": {},
+      "out": "arquivo(s) sem número"
+    },
+    {
+      "text": "{name} file(s)",
+      "vars": {
+        "name": "x"
+      },
+      "out": "{name} file(s)"
+    },
+    {
+      "text": "{n} file(s)",
+      "vars": {
+        "n": "7"
+      },
+      "out": "{n} files"
+    },
+    {
+      "text": "{n} item(ns)",
+      "vars": {
+        "n": 33
+      },
+      "out": "{n} itens"
+    },
+    {
+      "text": "{n} original(is)",
+      "vars": {
+        "n": 2
+      },
+      "out": "{n} originais"
+    },
+    {
+      "text": "{n} original(is)",
+      "vars": {
+        "n": 1
+      },
+      "out": "{n} original"
+    },
+    {
+      "text": "{n} perfil(is)",
+      "vars": {
+        "n": 3
+      },
+      "out": "{n} perfis"
+    },
+    {
+      "text": "{n} renomeação(ões)",
+      "vars": {
+        "n": 2
+      },
+      "out": "{n} renomeações"
+    },
+    {
+      "text": "{n} ruim(ns)",
+      "vars": {
+        "n": 2
+      },
+      "out": "{n} ruins"
+    },
+    {
+      "text": "{n} library(ies)",
+      "vars": {
+        "n": 2
+      },
+      "out": "{n} libraries"
+    },
+    {
+      "text": "{n} ausente(s)",
+      "vars": {
+        "n": "1.931"
+      },
+      "out": "{n} ausentes"
+    },
+    {
+      "text": "{n} missing game(s)",
+      "vars": {
+        "n": "1,931"
+      },
+      "out": "{n} missing games"
+    },
+    {
+      "text": "{n} jogo(s)",
+      "vars": {
+        "n": "1 931"
+      },
+      "out": "{n} jogos"
+    },
+    {
+      "text": "{n} jogo(s)",
+      "vars": {
+        "n": "1.5"
+      },
+      "out": "{n} jogo(s)"
+    }
   ]
 }

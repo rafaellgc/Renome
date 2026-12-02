@@ -2321,7 +2321,9 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
 - **Per game** (`DatReport`): *complete* (every item that can be found,
   found), *partial*, *absent*, or *nothing to find* (all without dump).
   Items without dump never count as missing (listed, or hidden with
-  `show_nodump` off); a found file that matches a bad dump is counted and
+  `show_nodump` off: the window's rule option **List the no-dump items in
+  the report** (`showNodump`, off by default; in the reading options),
+  the CLI's `--no-nodump`); a found file that matches a bad dump is counted and
   flagged; per item: right name, other name, capitals only, bad dump,
   missing, no dump.
 - **Checks**: always all on (missing items, name, capitals, size,
@@ -2574,6 +2576,15 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   same name; header fields from options (the date is the day it is made).
   The result is ready to use as a DAT. `romFolderEmpty` when there is
   nothing to list. Stop works; the hashes are the same cache as the scan's.
+  **Picked games** (`rom::from_picks`): files and folders from anywhere,
+  listed as if put in one folder (a file at its top, a folder picked a
+  folder of it, under its own name); one folder alone is `from_folder`;
+  the default DAT name is the first pick's parent folder. The window
+  (**Make a DAT…**, in the DAT library and the Utilities menu) takes
+  picks, mode, lowercase, clones, ignore lines, and in **DAT details**
+  name, description, version, author, URL, MD5/SHA-1 on or off and the
+  DAT to inherit from (read by the window's command, `inherit` path);
+  `threads` stays CLI only.
 - **Comparing DATs** (`rom::diff`, `rom diff OLD NEW`): games only in the
   new DAT (*added*), only in the old one (*removed*), under another name
   with the same files (*renamed*: matched by the sizes and hashes of all
@@ -2678,7 +2689,13 @@ are preferred to archived ones.
     thread priority (`setpriority`; no effect on Windows besides the
     single thread).
 - CLI: `rom empty-quarantine DIR [--older-than DAYS] [--dry-run]`
-  (`rom::quarantine`, to the Trash); `rom batch FILE.json [--only NAME]
+  (`rom::quarantine`, to the Trash); in the window, under the
+  rebuild's quarantine folder (`RomQuarantineEmpty`, `rom_empty_quarantine`):
+  a dry run counts what is already there as the folder or the days change
+  and after each rebuild (nothing shown while the folder is missing or
+  empty), the button sends; the folder last used by a rebuild is
+  remembered on the computer (`renome.romQuarantine` in the page's
+  storage) and offered; `rom batch FILE.json [--only NAME]
   [--stop-on-error]` (a list of profiles `{action, name, <long option
   names>, paths}`; each runs as the same `rom` command would);
   `--gentle`, `--format zip-zstd|7z`. The window has the
@@ -3653,9 +3670,14 @@ English in every language; messages, help and descriptions follow
   `scan` reports without changing anything (`--list present|missing
   [--description]`, `--show complete,partial,absent`, `--json`; the report
   as `--format txt|csv|json`, to a file with `-o FILE`: text by folder,
-  CSV with a row per file, JSON as it is); `rename`
+  CSV with a row per file, JSON as it is; on the screen the text stops at
+  500 games, JSON and CSV come out whole); `rename` is the `rom` rule
+  made of its options, run by `apply`'s flow (the window's): it
   shows the plan and asks (`-y/--yes` skips it; required when stdin is
-  not a terminal), then renames, recorded in the History; `--to DIR
+  not a terminal), then renames, recorded in the History, and does what
+  the rule does after (headers off, trimmed ROMs completed, archives
+  rewritten, each its own entry); every path the CLI takes is made
+  absolute first, so its History entries undo from any folder; `--to DIR
   [--copy] [--by-dat]` sends the identified files. Shared options:
   `--system`, `--ignore GLOB`, `--ext EXT`,
   `--name`, `--archive-name`, `--fresh`, `--threads N`, `--no-nodump`,
@@ -3732,7 +3754,8 @@ removed parts when the terminal has them, then the totals and notices.
 `--all` also lists unchanged files. `--json`: one object with `items`
 (path, newPath, status, problem, tags, match), `totals` (files, changed,
 the real conflicts, already there, old folders left with files), `notices`,
-`missing`; for `apply`/`undo` also `historyId` and `failed`. Messages
+`missing`; for `apply`/`undo` also `historyId` and `failed`, and for
+`apply` `historyIds` (every entry it made, oldest first). Messages
 follow the language; JSON keys are English and stable.
 
 ### 8.8 Documentation and tests

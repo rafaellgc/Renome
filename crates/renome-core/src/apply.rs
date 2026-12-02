@@ -94,6 +94,12 @@ pub struct ApplyReport {
     /// found per file to follow it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<(PathBuf, PathBuf)>,
+    /// On undo: files written in place of others (an archive rewritten
+    /// under a new name) that are gone again, each with the original that
+    /// is back (`from` the new one, `to` the original), for the list to
+    /// follow, as for renames.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub followed: Vec<Operation>,
 }
 
 /// Renames as they happened, in order: plain renames are looked up at
@@ -1042,6 +1048,15 @@ struct Journal {
     /// with the one they had (seconds and nanoseconds); undo puts it back.
     #[serde(default)]
     times: Vec<(PathBuf, i64, u32)>,
+    /// Files written in place of others (`to` stands for `from`, which was
+    /// put away): what the list follows, and back on undo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    follow: Vec<Operation>,
+    /// What the entry is, when it is more than renames (a text key, such
+    /// as `historyKindRomInside`), to tell apart the entries one rename
+    /// makes at the same moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
 }
 
 /// Sets a file's change date.
@@ -1142,6 +1157,9 @@ pub struct HistoryEntry {
     pub extra: usize,
     /// Songs whose tags were written.
     pub tagged: usize,
+    /// What it is, when more than renames (a text key).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 /// Comics converted to CBZ (and books converted) whose original went to
@@ -1351,6 +1369,8 @@ impl History {
                                 packs: Vec::new(),
                                 stamps,
                                 times: Vec::new(),
+                                follow: Vec::new(),
+                                kind: None,
                             },
                         )
                         .is_ok()
@@ -1485,6 +1505,8 @@ impl History {
                 packs: Vec::new(),
                 stamps: copy_stamps(&report.done),
                 times: Vec::new(),
+                follow: Vec::new(),
+                kind: None,
             };
             match self.write(&id, &j) {
                 Ok(()) => report.history_id = Some(id),
@@ -1522,6 +1544,7 @@ impl History {
                     failed: j.failed,
                     extra: j.extra_files.len(),
                     tagged: j.tagged,
+                    kind: j.kind,
                 })
             })
             .collect();
@@ -1553,6 +1576,8 @@ impl History {
             packs: Vec::new(),
             stamps: Vec::new(),
             times: Vec::new(),
+            follow: Vec::new(),
+            kind: None,
         };
         self.write(&id, &j)?;
         Ok(id)
@@ -1577,6 +1602,8 @@ impl History {
             packs,
             stamps: Vec::new(),
             times: Vec::new(),
+            follow: Vec::new(),
+            kind: None,
         };
         self.write(&id, &j)?;
         Ok(id)
@@ -1594,6 +1621,22 @@ impl History {
     pub fn add_moved(&self, id: &str, ops: &[Operation]) -> Result<(), String> {
         let mut j = self.read(id)?;
         j.ops.extend_from_slice(ops);
+        self.write(id, &j)
+    }
+
+    /// Records files written in place of others (`to` standing for
+    /// `from`, put away by the entry): undo tells the list to follow them
+    /// back ([`ApplyReport::followed`]).
+    pub fn add_follow(&self, id: &str, ops: &[Operation]) -> Result<(), String> {
+        let mut j = self.read(id)?;
+        j.follow.extend_from_slice(ops);
+        self.write(id, &j)
+    }
+
+    /// Says what the entry is (a text key; see [`HistoryEntry::kind`]).
+    pub fn set_kind(&self, id: &str, kind: &str) -> Result<(), String> {
+        let mut j = self.read(id)?;
+        j.kind = Some(kind.to_string());
         self.write(id, &j)
     }
 
@@ -1796,6 +1839,21 @@ impl History {
                 within: None,
             }));
         j.reverted += report.done.len();
+        // A file written in place of another: gone again, with the
+        // original back, the list follows it back.
+        let (back, left): (Vec<Operation>, Vec<Operation>) = std::mem::take(&mut j.follow)
+            .into_iter()
+            .partition(|op| !op.copy && !op.to.exists() && op.from.exists());
+        j.follow = left;
+        report.followed = back
+            .into_iter()
+            .map(|op| Operation {
+                from: op.to,
+                to: op.from,
+                copy: false,
+                within: None,
+            })
+            .collect();
         forget_undone(&mut j, &report, times);
         report.errors.extend(errors);
         report.errors.extend(pack_errors);
@@ -1807,6 +1865,22 @@ impl History {
                 let _ = fs::remove_dir(dir);
             }
             j.dirs.clear();
+        }
+        // A `_replaced` folder emptied by this undo goes, whichever entry
+        // made it: several entries of one rename keep their originals in
+        // the same one, and the one that made it may be undone first.
+        let replaced: std::collections::BTreeSet<&Path> = report
+            .done
+            .iter()
+            .filter(|op| !op.copy)
+            .filter_map(|op| op.from.parent())
+            .filter(|d| {
+                d.file_name()
+                    .is_some_and(|n| n == crate::rom::scan::REPLACED)
+            })
+            .collect();
+        for dir in replaced {
+            let _ = fs::remove_dir(dir);
         }
         j.undone = j.ops.is_empty()
             && j.extra_files.is_empty()
@@ -2035,6 +2109,35 @@ fn forget_undone(j: &mut Journal, report: &ApplyReport, times: Vec<(PathBuf, i64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_takes_away_an_emptied_replaced_and_follows_back() {
+        let d = tempfile::tempdir().unwrap();
+        let h = History::new(d.path().join("h"));
+        let col = d.path().join("c");
+        // Made by another entry: this one does not have it in its folders.
+        fs::create_dir_all(col.join("_replaced")).unwrap();
+        let orig = col.join("old.zip");
+        fs::write(&orig, b"old").unwrap();
+        let kept = col.join("_replaced/00000-old.zip");
+        let op = |from: &Path, to: &Path| Operation {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            copy: false,
+            within: None,
+        };
+        let id = h.apply(&[op(&orig, &kept)]).history_id.unwrap();
+        let new = col.join("New.zip");
+        fs::write(&new, b"new").unwrap();
+        h.add_created(&id, std::slice::from_ref(&new)).unwrap();
+        h.add_follow(&id, &[op(&orig, &new)]).unwrap();
+        h.set_kind(&id, "historyKindRomInside").unwrap();
+        assert_eq!(h.list()[0].kind.as_deref(), Some("historyKindRomInside"));
+        let u = h.undo(&id).unwrap();
+        assert!(orig.exists() && !new.exists());
+        assert!(!col.join("_replaced").exists(), "emptied: taken away");
+        assert_eq!(u.followed, vec![op(&new, &orig)]);
+    }
 
     fn op(d: &Path, a: &str, b: &str) -> Operation {
         Operation {

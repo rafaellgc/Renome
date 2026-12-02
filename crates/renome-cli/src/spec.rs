@@ -6,12 +6,22 @@ use clap::{Arg, ArgAction, Command};
 use crate::edit;
 use crate::text::t;
 
+/// Every path is kept absolute from the start: what goes into the History
+/// must point at the same files wherever the undo is run from (another
+/// folder, the window). Lexical only: links are not followed.
+fn absolute(s: &str) -> Result<std::path::PathBuf, String> {
+    if s.is_empty() {
+        return Err(t("argEmptyPath", &[]));
+    }
+    std::path::absolute(s).map_err(|e| e.to_string())
+}
+
 fn paths() -> Arg {
     Arg::new("paths")
         .help(t("argPaths", &[]))
         .num_args(1..)
         .required(true)
-        .value_parser(clap::value_parser!(std::path::PathBuf))
+        .value_parser(absolute)
         .value_hint(clap::ValueHint::AnyPath)
 }
 fn chd_args(c: Command) -> Command {
@@ -34,7 +44,7 @@ fn chd_out(required: bool) -> Arg {
         .help(t("argRomChdOut", &[]))
         .value_name("DIR")
         .required(required)
-        .value_parser(clap::value_parser!(std::path::PathBuf))
+        .value_parser(absolute)
         .value_hint(clap::ValueHint::DirPath)
 }
 fn chd_put_away() -> Arg {
@@ -153,7 +163,7 @@ fn list_edit(c: Command) -> Command {
             .long("to")
             .help(t("argTo", &[]))
             .value_name("DIR")
-            .value_parser(clap::value_parser!(std::path::PathBuf))
+            .value_parser(absolute)
             .value_hint(clap::ValueHint::DirPath),
     )
     .arg(
@@ -204,7 +214,7 @@ fn list_choose(c: Command) -> Command {
             .long("csv")
             .help(t("argCsv", &[]))
             .value_name("FILE")
-            .value_parser(clap::value_parser!(std::path::PathBuf))
+            .value_parser(absolute)
             .value_hint(clap::ValueHint::FilePath),
     )
     .arg(
@@ -212,7 +222,7 @@ fn list_choose(c: Command) -> Command {
             .long("missing-csv")
             .help(t("argMissingCsv", &[]))
             .value_name("FILE")
-            .value_parser(clap::value_parser!(std::path::PathBuf))
+            .value_parser(absolute)
             .value_hint(clap::ValueHint::FilePath),
     )
 }
@@ -465,7 +475,7 @@ fn rom_input(c: Command) -> Command {
                 .help(t("argRomDat", &[]))
                 .action(ArgAction::Append)
                 .value_name("DAT")
-                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .value_parser(absolute)
                 .value_hint(clap::ValueHint::AnyPath),
         )
         .arg(
@@ -572,7 +582,7 @@ fn rom() -> Command {
                         .long("output")
                         .help(t("argRomOutput", &[]))
                         .value_name("FILE")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::FilePath),
                 ),
         )
@@ -584,7 +594,7 @@ fn rom() -> Command {
                         .help(t("argRomRebuildTo", &[]))
                         .required(true)
                         .value_name("DIR")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -624,7 +634,7 @@ fn rom() -> Command {
                         .long("quarantine")
                         .help(t("argRomQuarantine", &[]))
                         .value_name("DIR")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -632,7 +642,7 @@ fn rom() -> Command {
                         .long("replaced")
                         .help(t("argRomReplaced", &[]))
                         .value_name("DIR")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -650,7 +660,7 @@ fn rom() -> Command {
                         .long("originals")
                         .help(t("argRomConvertOriginals", &[]))
                         .value_name("DIR")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -672,7 +682,7 @@ fn rom() -> Command {
                         .value_name("FILE")
                         .required(true)
                         .action(ArgAction::Append)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::AnyPath),
                 )
                 .arg(
@@ -723,7 +733,7 @@ fn rom() -> Command {
                                 .long("from")
                                 .help(t("argRomAdjustFrom", &[]))
                                 .value_name("FILE")
-                                .value_parser(clap::value_parser!(std::path::PathBuf))
+                                .value_parser(absolute)
                                 .value_hint(clap::ValueHint::FilePath),
                         )
                         .arg(
@@ -731,7 +741,7 @@ fn rom() -> Command {
                                 .long("nes-db")
                                 .help(t("argRomAdjustNesDb", &[]))
                                 .value_name("XML")
-                                .value_parser(clap::value_parser!(std::path::PathBuf))
+                                .value_parser(absolute)
                                 .value_hint(clap::ValueHint::FilePath),
                         )
                         .group(
@@ -786,7 +796,7 @@ fn rom() -> Command {
                     Arg::new("dir")
                         .help(t("argRomConvertDir", &[]))
                         .required(true)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -801,7 +811,7 @@ fn rom() -> Command {
                         .long("originals")
                         .help(t("argRomConvertOriginals", &[]))
                         .value_name("DIR")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -819,7 +829,7 @@ fn rom() -> Command {
                     Arg::new("file")
                         .help(t("argRomBatchFile", &[]))
                         .required(true)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::FilePath),
                 )
                 .arg(
@@ -843,7 +853,7 @@ fn rom() -> Command {
                     Arg::new("dir")
                         .help(t("argRomQuarantineDir", &[]))
                         .required(true)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -867,7 +877,7 @@ fn rom() -> Command {
                     .long("output")
                     .help(t("argRomFixOut", &[]))
                     .value_name("DIR")
-                    .value_parser(clap::value_parser!(std::path::PathBuf))
+                    .value_parser(absolute)
                     .value_hint(clap::ValueHint::DirPath),
             ),
         )
@@ -878,7 +888,7 @@ fn rom() -> Command {
                     Arg::new("folder")
                         .help(t("argRomMkFolder", &[]))
                         .required(true)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -888,7 +898,7 @@ fn rom() -> Command {
                         .help(t("argRomMkOut", &[]))
                         .required(true)
                         .value_name("FILE")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::FilePath),
                 )
                 .arg(
@@ -957,7 +967,7 @@ fn rom() -> Command {
                         .long("inherit")
                         .help(t("argRomMkInherit", &[]))
                         .value_name("DAT")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::FilePath),
                 )
                 .arg(
@@ -982,14 +992,14 @@ fn rom() -> Command {
                     Arg::new("old")
                         .help(t("argRomDiffOld", &[]))
                         .required(true)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::FilePath),
                 )
                 .arg(
                     Arg::new("new")
                         .help(t("argRomDiffNew", &[]))
                         .required(true)
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::FilePath),
                 ),
         )
@@ -1000,7 +1010,7 @@ fn rom() -> Command {
                         .long("to")
                         .help(t("argRomTo", &[]))
                         .value_name("DIR")
-                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .value_parser(absolute)
                         .value_hint(clap::ValueHint::DirPath),
                 )
                 .arg(
@@ -1062,7 +1072,7 @@ fn duplicates() -> Command {
                 .help(t("argTrash", &[]))
                 .num_args(1..)
                 .value_name("PATH")
-                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .value_parser(absolute)
                 .value_hint(clap::ValueHint::FilePath),
         )
         .arg(
@@ -1113,11 +1123,9 @@ fn cache() -> Command {
 }
 
 fn manpages() -> Command {
-    Command::new("manpages").hide(true).arg(
-        Arg::new("dir")
-            .required(true)
-            .value_parser(clap::value_parser!(std::path::PathBuf)),
-    )
+    Command::new("manpages")
+        .hide(true)
+        .arg(Arg::new("dir").required(true).value_parser(absolute))
 }
 
 fn completions() -> Command {

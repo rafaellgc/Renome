@@ -184,9 +184,11 @@ fn scan(m: &ArgMatches) -> Result<Exit, String> {
             out::note(&t("romExported", &[]));
         }
         // On the screen, the first games: a collection can have hundreds
-        // of thousands.
+        // of thousands. JSON and CSV are for programs: all of it, as a
+        // cut list would be taken for the whole.
         None => {
-            let mut cap = rom::Cap::of(Some(SCREEN_GAMES));
+            let max = matches!(format, Format::Txt).then_some(SCREEN_GAMES);
+            let mut cap = rom::Cap::of(max);
             let stdout = std::io::stdout();
             let mut w = std::io::BufWriter::new(stdout.lock());
             rom::export_capped(&report, format, show, &label, &mut w, &mut quiet, &mut cap)
@@ -206,136 +208,87 @@ fn scan(m: &ArgMatches) -> Result<Exit, String> {
 /// The most games the report writes on the screen (all go to a file).
 const SCREEN_GAMES: usize = 500;
 
-fn print_totals(r: &Report) {
-    let n = &r.totals;
-    let mut lines = vec![
-        t("romCountFiles", &[("n", &n.files)]),
-        t("romCountIdentified", &[("n", &n.identified)]),
-        t("romCountUnknown", &[("n", &n.unknown)]),
-        t("romCountComplete", &[("n", &n.complete)]),
-        t("romCountPartial", &[("n", &n.partial)]),
-        t("romCountAbsent", &[("n", &n.absent)]),
-        t("romCountMissing", &[("n", &n.missing)]),
-    ];
-    if n.nodump > 0 {
-        lines.push(t("romCountNodump", &[("n", &n.nodump)]));
-    }
-    for (count, key) in [
-        (n.bad_dumps, "romCountBad"),
-        (n.repeated, "romCountRepeated"),
-        (n.ignored, "romCountIgnored"),
-        (n.unreadable, "romCountUnreadable"),
-        (r.ambiguous.len(), "romCountAmbiguous"),
-        (n.renames, "romCountRenames"),
-        (n.not_renamed, "romCountLeft"),
-    ] {
-        if count > 0 {
-            lines.push(t(key, &[("n", &count)]));
-        }
-    }
-    println!("{}", out::bold(&lines.join(" · ")));
-    if n.idle_dats > 0 {
-        println!(
-            "{}",
-            out::dim(&t(
-                "romIdleDats",
-                &[("dats", &n.idle_dats), ("games", &n.idle_games)]
-            ))
-        );
-    }
-}
-
+/// `rom rename`: the Game rule made of the options given, run by the same
+/// flow as `apply` (and the window), so a rename here also strips the
+/// headers, completes trimmed ROMs, rewrites the archives (names inside,
+/// files no DAT knows) and packs, as the rule says.
 fn rename(m: &ArgMatches) -> Result<Exit, String> {
-    let yes = m.get_flag("yes");
-    let Some(report) = run(m)? else {
-        out::note(&t("romStopped", &[]));
-        return Ok(Exit::Stopped);
+    let dats: Vec<String> = m
+        .get_many::<PathBuf>("dat")
+        .map(|v| v.map(|p| p.to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    if dats.is_empty() {
+        return Err(t("romNeedDat", &[]));
+    }
+    let lines = |k: &str| {
+        many(m, k)
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     };
-    if out::json() && report.operations.is_empty() {
-        println!("{}", json!({ "renamed": 0, "left": report.left }));
-        return Ok(Exit::Done);
+    let mut rule = serde_json::Map::new();
+    rule.insert("type".into(), json!("rom"));
+    rule.insert("dats".into(), json!(dats.join("\n")));
+    rule.insert("ignore".into(), json!(lines("ignore")));
+    rule.insert("extensions".into(), json!(lines("ext")));
+    rule.insert("filter".into(), json!(lines("filter")));
+    rule.insert("fresh".into(), json!(m.get_flag("fresh")));
+    rule.insert("gentle".into(), json!(m.get_flag("gentle")));
+    rule.insert("showNodump".into(), json!(!m.get_flag("no-nodump")));
+    if let Some(n) = m.get_one::<String>("name") {
+        rule.insert("looseName".into(), json!(n));
     }
-    if !out::json() {
-        print_totals(&report);
-        for o in &report.operations {
-            println!("  {} → {}", out::path(&o.from), out::path(&o.to));
+    if let Some(n) = m.get_one::<String>("archive-name") {
+        rule.insert("archiveName".into(), json!(n));
+    }
+    let to = m.get_one::<PathBuf>("to");
+    if to.is_some() {
+        let folders = m.get_one::<String>("folders").cloned().unwrap_or_default();
+        if let Err(key) = rom::check_folders(&folders) {
+            return Err(t(&key, &[("name", &folders)]));
         }
-        if !report.left.is_empty() {
-            println!("{}", out::bold(&t("romLeftHeading", &[])));
-            for l in &report.left {
-                let why = match l.why.as_str() {
-                    "exists" => t("romLeftExists", &[]),
-                    _ => t("romLeftRepeated", &[]),
-                };
-                println!(
-                    "  {} → {} {}",
-                    out::path(&l.from),
-                    out::path(&l.to),
-                    out::dim(&format!("({why})"))
-                );
-            }
+        rule.insert("folders".into(), json!(folders));
+        rule.insert("byDat".into(), json!(m.get_flag("by-dat")));
+    }
+    let steps = json!([{ "enabled": true, "rule": rule }]);
+    // Handed over as a rules file, as `apply --rules` reads it.
+    let file =
+        std::env::temp_dir().join(format!("renome-cli-rom-rename-{}.json", std::process::id()));
+    std::fs::write(&file, steps.to_string()).map_err(|e| format!("{}: {e}", out::path(&file)))?;
+    let mut argv: Vec<std::ffi::OsString> = vec!["renome-cli".into(), "apply".into()];
+    argv.extend(
+        m.get_many::<PathBuf>("paths")
+            .into_iter()
+            .flatten()
+            .map(|p| p.clone().into_os_string()),
+    );
+    argv.push("--rules".into());
+    argv.push(file.clone().into_os_string());
+    if let Some(dir) = to {
+        argv.push("--to".into());
+        argv.push(dir.clone().into_os_string());
+        if m.get_flag("copy") {
+            argv.push("--copy".into());
         }
     }
-    if report.operations.is_empty() {
-        out::note(&t("romPlanNone", &[]));
-        return Ok(Exit::Done);
+    if m.get_flag("yes") {
+        argv.push("--yes".into());
     }
-    if !yes {
-        if !std::io::stdin().is_terminal() {
-            return Err(t("needYes", &[]));
-        }
-        if !crate::run::ask(&format!(
-            "{} [s/N] ",
-            t("romAsk", &[("n", &report.operations.len())])
-        )) {
-            return Ok(Exit::Done);
-        }
-    }
-    let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
-    let history = renome_core::History::new(renome_services::history_dir());
-    let progress = |done: u64, total: u64| {
-        if out::live() && total > 0 {
-            eprint!("\r{}%", done * 100 / total);
-        }
+    let parsed = crate::cli().try_get_matches_from(&argv);
+    let result = match parsed {
+        Ok(all) => match all.subcommand() {
+            Some(("apply", am)) => crate::run::preview_or_apply(
+                am,
+                renome_services::read_settings_file().as_ref(),
+                true,
+            ),
+            _ => Err(t("romBatchNoAction", &[])),
+        },
+        Err(e) => Err(e.to_string()),
     };
-    let hooks = renome_core::apply::Hooks {
-        progress: &progress,
-        stop: &crate::stop::requested,
-    };
-    let done = history.apply_with(&report.operations, &hooks);
-    // The next scan finds what was read under the new names.
-    let store = renome_services::rom_hashes();
-    store.follow(&done.done);
-    store.save();
-    if out::json() {
-        let failed: Vec<_> = done
-            .errors
-            .iter()
-            .map(|e| json!({ "path": e.from, "to": e.to, "error": e.detail }))
-            .collect();
-        println!(
-            "{}",
-            json!({ "renamed": done.done.len(), "historyId": done.history_id, "failed": failed, "left": report.left })
-        );
-    } else {
-        out::note(&out::green(&t("romApplied", &[("n", &done.done.len())])));
-        let failed: Vec<_> = done
-            .errors
-            .iter()
-            .map(renome_services::flow::said::failed)
-            .collect();
-        for line in crate::lookup::said(&failed) {
-            out::error(&line);
-        }
-    }
-    if crate::stop::requested() {
-        return Ok(Exit::Stopped);
-    }
-    Ok(if done.errors.is_empty() {
-        Exit::Done
-    } else {
-        Exit::Failed
-    })
+    let _ = std::fs::remove_file(&file);
+    result
 }
 
 /// `rom fixdat`: scans, then writes a DAT of what was not found for each
@@ -373,7 +326,7 @@ fn fixdat(m: &ArgMatches) -> Result<Exit, String> {
     let dir = m
         .get_one::<PathBuf>("output")
         .cloned()
-        .unwrap_or_else(|| PathBuf::from("."));
+        .unwrap_or_else(|| std::path::absolute(".").unwrap_or_else(|_| PathBuf::from(".")));
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", out::path(&dir)))?;
     let mut written = Vec::new();
     for f in &fixes {

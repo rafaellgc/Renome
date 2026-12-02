@@ -643,11 +643,12 @@
         <p class="hint">{optHint("filter")}</p>
         <label>{label("extensions")} <input class="mono" bind:value={r.extensions} placeholder="nes, sfc, zip" spellcheck="false" /></label>
         <label>{label("ignore")} <textarea rows="3" class="list fixed" bind:value={r.ignore} placeholder={"*.nfo\n*.txt"} spellcheck="false"></textarea></label>
-        <details class="more" open={r.fresh || r.gentle}>
+        <details class="more" open={r.fresh || r.gentle || r.showNodump}>
           <summary><span class="chev"><Icon name="chevron-down" size={13} /></span>{t("romReadOptions")}</summary>
           <div class="more-body">
             <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}<small>{optHint("fresh")}</small></span></label>
             <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
+            <label class="check"><input type="checkbox" bind:checked={r.showNodump} /> <span>{label("showNodump")}<small>{optHint("showNodump")}</small></span></label>
           </div>
         </details>
         {#if rom}
@@ -676,6 +677,7 @@
               <option value="patch">{t("romPatch")}</option>
               <option value="adjust">{t("romAdjust")}</option>
               <option value="playlist">{t("romPlaylist")}</option>
+              <option value="makeDat">{t("romMakeDat")}</option>
             </select>
           </label>
           <p class="hint">{t("romUtilitiesHint")}</p>

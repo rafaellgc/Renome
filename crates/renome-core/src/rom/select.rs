@@ -395,7 +395,7 @@ fn implied_languages(p: &Parsed) -> Vec<String> {
     out
 }
 
-/// Every region the DAT's names have, in the order of [`REGIONS`] (the
+/// Every region the DAT's names have, in the order of `REGIONS` (the
 /// list the person then orders as they like).
 pub fn regions_in(dat: &Dat) -> Vec<String> {
     let mut set: Vec<String> = dat

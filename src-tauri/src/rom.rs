@@ -299,14 +299,17 @@ pub(crate) async fn rom_fixdat(
     .await?
 }
 
-/// Writes a DAT from the files under `folder` (`rom-progress` as it
-/// reads); returns (games, files), `None` when stopped.
+/// Writes a DAT from the games picked (one folder: the files under it;
+/// else files and folders as if in one folder; `rom-progress` as it
+/// reads), the games' details taken from the DAT `inherit` when given;
+/// returns (games, files), `None` when stopped.
 #[tauri::command]
 pub(crate) async fn rom_make_dat(
     app: AppHandle,
-    folder: PathBuf,
+    inputs: Vec<PathBuf>,
     output: PathBuf,
-    options: rom::FolderOptions,
+    mut options: rom::FolderOptions,
+    inherit: Option<PathBuf>,
 ) -> Result<Option<(usize, usize)>, String> {
     let stop = stop_signal(&app);
     let emitter = app.clone();
@@ -323,12 +326,30 @@ pub(crate) async fn rom_make_dat(
                 );
             }
         };
-        let Some(dat) = rom::from_folder(&folder, &options, &store, &mut progress, &stop)? else {
+        if let Some(p) = &inherit {
+            options.inherit = Some(rom::dat::read(p)?);
+        }
+        let Some(dat) = rom::from_picks(&inputs, &options, &store, &mut progress, &stop)? else {
             return Ok(None);
         };
         rom::datmake::write(&dat, &output)?;
         let files = dat.entries.iter().map(|e| e.items.len()).sum();
         Ok(Some((dat.entries.len(), files)))
+    })
+    .await?
+}
+
+/// Sends what is in the quarantine folder `dir` to the Trash (only what is
+/// older than `older_than_days` when given); with `dry`, only counts it.
+#[tauri::command]
+pub(crate) async fn rom_empty_quarantine(
+    app: AppHandle,
+    dir: PathBuf,
+    older_than_days: Option<u64>,
+    dry: bool,
+) -> Result<rom::quarantine::Cleaned, String> {
+    in_background(app, move |_| {
+        rom::quarantine::clean(&dir, older_than_days, dry)
     })
     .await?
 }

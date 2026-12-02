@@ -579,6 +579,10 @@ pub enum Rule {
         /// says it is headerless.
         #[serde(default = "yes")]
         unheader: bool,
+        /// The report lists the files the DAT says nobody has dumped (they
+        /// are never counted as missing either way).
+        #[serde(default)]
+        show_nodump: bool,
         /// Which games are looked at: one term per line (text, `/regex/`,
         /// `region:Europe`, a leading `-` leaves out); see
         /// [`crate::rom::Filter`]. Empty: all.

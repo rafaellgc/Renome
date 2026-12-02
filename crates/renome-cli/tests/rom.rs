@@ -97,7 +97,13 @@ impl Place {
 
     /// Exit code, stdout, stderr.
     fn run(&self, args: &[&str]) -> (i32, String, String) {
+        self.run_in(&std::env::current_dir().unwrap(), args)
+    }
+
+    /// [`run`](Self::run) from the folder `cwd`.
+    fn run_in(&self, cwd: &Path, args: &[&str]) -> (i32, String, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_renome-cli"))
+            .current_dir(cwd)
             .arg("--lang")
             .arg("en")
             .args(args)
@@ -112,6 +118,12 @@ impl Place {
             String::from_utf8_lossy(&out.stdout).into_owned(),
             String::from_utf8_lossy(&out.stderr).into_owned(),
         )
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 
@@ -226,6 +238,43 @@ fn rename_asks_applies_and_is_undone() {
     let (code, _, err) = p.run(&["undo", "last"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(p.names(&files), before);
+}
+
+#[test]
+fn paths_given_relative_are_undone_from_anywhere() {
+    let p = Place::new("relative");
+    let files = p.files();
+    let before = p.names(&files);
+    // Named from the folder above, as `files`.
+    let (code, out, err) = p.run_in(
+        &p.root,
+        &[
+            "--json",
+            "rom",
+            "rename",
+            "files",
+            "--dat",
+            "made-up.dat",
+            "--yes",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let ids = json(&out)["historyIds"].as_array().unwrap().clone();
+    assert!(!ids.is_empty());
+    // Undone from another folder, where a file of the same relative name
+    // is waiting: it must not be touched.
+    let other = p.root.join("other");
+    std::fs::create_dir_all(other.join("files")).unwrap();
+    std::fs::write(other.join("files/Alpha Tale.bin"), b"bait").unwrap();
+    for id in ids.iter().rev() {
+        let (code, _, err) = p.run_in(&other, &["undo", id.as_str().unwrap()]);
+        assert_eq!(code, 0, "{err}");
+    }
+    assert_eq!(p.names(&files), before);
+    assert_eq!(
+        std::fs::read(other.join("files/Alpha Tale.bin")).unwrap(),
+        b"bait"
+    );
 }
 
 #[test]

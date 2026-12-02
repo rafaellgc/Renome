@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
-import type { RomAdjustAction, RomAdjustOutcome, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomRecognition, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
+import type { RomAdjustAction, RomAdjustOutcome, RomQuarantineCleaned, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomRecognition, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
 
@@ -125,8 +125,10 @@ export const api = {
   /** Writes the list of the games present or missing; returns how many. */
   romFixdat: (rule: Rule, dir: string) => invoke<[string, number][]>("rom_fixdat", { rule, dir }),
   /** A DAT written from a folder (`rom-progress` as it reads): [games, files], null when stopped. */
-  romMakeDat: (folder: string, output: string, options: Record<string, unknown>) =>
-    invoke<[number, number] | null>("rom_make_dat", { folder, output, options }),
+  romEmptyQuarantine: (dir: string, olderThanDays: number | null, dry: boolean) =>
+    invoke<RomQuarantineCleaned>("rom_empty_quarantine", { dir, olderThanDays, dry }),
+  romMakeDat: (inputs: string[], output: string, options: Record<string, unknown>, inherit: string | null) =>
+    invoke<[number, number] | null>("rom_make_dat", { inputs, output, options, inherit }),
   /** What changed from one DAT to another, as text (the words in `labels`). */
   romPatch: (rom: string, patches: string[], outDir: string | null, fixSums: boolean) => invoke<RomPatchOutcome>("rom_patch", { rom, patches, outDir, fixSums }),
   romAdjust: (action: RomAdjustAction, inputs: string[], outDir: string | null, replace: boolean) =>

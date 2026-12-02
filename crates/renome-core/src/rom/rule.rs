@@ -29,6 +29,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         untrim,
         unswap,
         unheader,
+        show_nodump,
         ..
     } = rule
     else {
@@ -57,6 +58,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         untrim: *untrim,
         unswap: *unswap,
         unheader: *unheader,
+        show_nodump: *show_nodump,
         ..Options::default()
     };
     Some((paths, opts))

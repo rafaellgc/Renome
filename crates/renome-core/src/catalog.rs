@@ -1319,6 +1319,13 @@ pub const RULES: &[RuleSpec] = &[
                 Some("romUnheaderHint"),
             ),
             o(
+                "showNodump",
+                Kind::Bool,
+                NO,
+                "romShowNodump",
+                Some("romShowNodumpHint"),
+            ),
+            o(
                 "oneGame",
                 Kind::Bool,
                 NO,

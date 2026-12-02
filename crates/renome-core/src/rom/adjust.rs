@@ -7,7 +7,7 @@
 //! capacity and used size, the Nintendo 3DS NCSD header's image size and
 //! partitions, the iNES/FDS/Atari 7800/Lynx signatures and the copiers'
 //! 512-byte block ([`super::headers`]). The file is never changed: a new
-//! one is written ([`write`]) and checked by its size; the services decide
+//! one is written ([`write()`]) and checked by its size; the services decide
 //! where it goes and what becomes of the original.
 
 use std::fs::File;

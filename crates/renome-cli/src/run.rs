@@ -554,6 +554,11 @@ fn finish(
         }
     }
     crate::manage::recover();
+    // Every entry this run adds (the renames, then what is written after
+    // them: archives rewritten, headers, packs…), for `--json`.
+    let history = renome_core::History::new(renome_services::history_dir());
+    let before: std::collections::HashSet<String> =
+        history.list().into_iter().map(|e| e.id).collect();
     let (exit, report) = if preview.changed == 0 {
         (Exit::Done, renome_core::ApplyReport::default())
     } else {
@@ -567,10 +572,12 @@ fn finish(
     // Stopped while renaming: what was renamed stays (and can be undone);
     // nothing else is done.
     if crate::stop::requested() {
+        if out::json() {
+            said_json(&history, &before, &report);
+        }
         out::note(&t("stoppedRenaming", &[]));
         return Ok(Exit::Stopped);
     }
-    let history = renome_core::History::new(renome_services::history_dir());
     for note in runtime()?.block_on(crate::lookup::after(
         rules_on,
         found.as_ref(),
@@ -583,11 +590,46 @@ fn finish(
     )) {
         out::note(&note);
     }
+    if out::json() {
+        said_json(&history, &before, &report);
+    }
     // Renamed what was certain; conflicts or doubts left say so.
     if matches!(exit, Exit::Done) && (preview.real_conflicts() > 0 || doubtful > 0) {
         return Ok(Exit::Doubts);
     }
     Ok(exit)
+}
+
+/// What `apply --json` says once all is done: the renames, the entry they
+/// went into (`historyId`) and every entry the run added (`historyIds`,
+/// oldest first: the renames, then what was written after them), which
+/// are undone newest first.
+fn said_json(
+    history: &renome_core::History,
+    before: &std::collections::HashSet<String>,
+    report: &renome_core::ApplyReport,
+) {
+    let mut ids: Vec<String> = history
+        .list()
+        .into_iter()
+        .map(|e| e.id)
+        .filter(|id| !before.contains(id))
+        .collect();
+    ids.sort();
+    let failed: Vec<Value> = report
+        .errors
+        .iter()
+        .map(|e| json!({ "path": e.from, "to": e.to, "error": e.detail }))
+        .collect();
+    println!(
+        "{}",
+        json!({
+            "renamed": report.done.len(),
+            "historyId": report.history_id,
+            "historyIds": ids,
+            "failed": failed,
+        })
+    );
 }
 
 /// Runs the plan: the renames, recorded in the History, with progress on
@@ -634,17 +676,9 @@ fn rename(
             let _ = history.set_times(id, &times);
         }
     }
-    let failed: Vec<Value> = report
-        .errors
-        .iter()
-        .map(|e| json!({ "path": e.from, "to": e.to, "error": e.detail }))
-        .collect();
-    if out::json() {
-        println!(
-            "{}",
-            json!({ "renamed": report.done.len(), "historyId": report.history_id, "failed": failed })
-        );
-    } else {
+    // With `--json` it is all said at the end (`finish`), with the entries
+    // written after the renames too.
+    if !out::json() {
         // As the window says it (the shared lines).
         let lines = crate::lookup::said(&renome_services::flow::after::renamed(
             preview, &report, sent,

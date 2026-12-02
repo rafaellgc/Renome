@@ -7,6 +7,35 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
+- ROMs, **fixes from the three-system test run of 2026-12-02**:
+  the CLI keeps every path absolute (an undo run from another folder, or
+  from the window's History, acted on paths relative to that folder and
+  could delete the wrong file); `rom rename` runs the same flow as
+  `apply` and the window (headers taken off, trimmed ROMs completed,
+  archives rewritten), where it only renamed; the scan leaves out the
+  `_replaced` folders (a second rename rewrote the backups and broke the
+  undo of the first); an undo takes away a `_replaced` it empties,
+  whichever entry made it; a game on a BIOS with only the BIOS's files
+  found is absent, not partial; `apply --json` lists every entry it made
+  (`historyIds`); `rom scan` writes JSON and CSV whole on the screen
+  (text still stops at 500 games); the window's list follows an archive
+  rewritten under a new name back to its original on undo; History
+  entries made after the renames say what they are (archives rewritten,
+  ROMs put right, archives converted, games packed) and entries that only
+  made files say "files created", not "metadata files"; plurals of
+  item/ruim/original/perfil/renomeação/library, and counts with a
+  thousands separator ("1.931 ausentes"); the CLI ROM tests clean up
+  their folders.
+- ROMs, **CLI-only options brought to the window** (user's request of
+  2026-12-02): emptying the quarantine right under the quarantine folder
+  of the Rebuild window (what is already there counted first and after
+  each rebuild, older-than days, the folder remembered);
+  **Make a DAT…** also in Utilities, from a folder or from **games picked
+  one by one** (`rom::from_picks`), with the DAT's name, description,
+  version, author and URL, MD5/SHA-1 on or off, names left out and a DAT
+  to inherit details from; rule option **List the no-dump items in the
+  report** (off: they were always listed in the window before). Thread
+  count, `--replaced` folder and `rom batch` stay CLI only.
 - ROMs, **files put right as the DAT's when renaming** (user's request of
   2026-12-02): a loose ROM found trimmed is written whole (with the DAT's
   fill byte and size), an N64 image in another byte order can be written

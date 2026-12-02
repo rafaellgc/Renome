@@ -29,7 +29,7 @@ pub mod sheets;
 pub mod vcdiff;
 
 pub use dat::{Dat, DatFile, Entry, Item, Kind, Loaded, Status, inspect, load};
-pub use datmake::{Changed, Diff, FolderOptions, Mode, diff, fixdats, from_folder};
+pub use datmake::{Changed, Diff, FolderOptions, Mode, diff, fixdats, from_folder, from_picks};
 pub use export::{
     Cap, DatSummary, Format, GamesPage, Group, GroupFile, Groups, LABELS, ListKind, ListPage,
     Overview, PAGE_MAX, Show, export, export_capped, export_to,

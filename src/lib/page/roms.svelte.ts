@@ -11,7 +11,7 @@ import { notify } from "$lib/dialogs.svelte";
 import { saveSettings, settings } from "$lib/settings.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomRecognition, RomAdjustAction, RomAdjustOutcome, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
+import type { RomRecognition, RomAdjustAction, RomAdjustOutcome, RomMakeDatOptions, RomQuarantineCleaned, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
 
 /** One ROM per game, as the rule says it (see `rules.rs`). */
@@ -506,13 +506,14 @@ export class Roms {
     return done.length ? t("romFixdatDone", { n: done.length, dir }) : t("romFixdatNone");
   }
 
-  /** Writes a DAT of a folder to the file named. */
-  async makeDat(folder: string, output: string, options: { mode: string; lowercase: boolean; clonesFromFolders: boolean }) {
+  /** Writes a DAT of a folder, or of the games picked, to the file named;
+   *  the games' details from the DAT `inherit` when given. */
+  async makeDat(inputs: string[], output: string, options: RomMakeDatOptions, inherit: string | null) {
     if (this.progress) return;
     this.madeDat = null;
     this.toolMessage = this.toolError = "";
     try {
-      const r = await this.#run(() => api.romMakeDat(folder, output, options));
+      const r = await this.#run(() => api.romMakeDat(inputs, output, { ...options }, inherit));
       if (r) this.madeDat = { games: r[0], files: r[1] };
       else this.toolMessage = t("romStopped");
     } catch (e) {

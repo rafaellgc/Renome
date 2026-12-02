@@ -290,6 +290,55 @@ fn unique(taken: &mut BTreeSet<String>, name: String) -> String {
     unreachable!()
 }
 
+/// The names (with `*` and `?`) of `o.ignore`, matched without case.
+fn ignore_set(o: &FolderOptions) -> Option<globset::GlobSet> {
+    let mut b = globset::GlobSetBuilder::new();
+    let mut any = false;
+    for g in &o.ignore {
+        if let Ok(g) = globset::GlobBuilder::new(g).case_insensitive(true).build() {
+            b.add(g);
+            any = true;
+        }
+    }
+    any.then(|| b.build().ok()).flatten()
+}
+
+/// The files under `dir` (hidden ones left out, and those `globs` names),
+/// each with its path below `dir` joined by `/`, after `prefix`.
+fn walk_into(
+    dir: &Path,
+    prefix: &str,
+    globs: Option<&globset::GlobSet>,
+    files: &mut Vec<(PathBuf, String)>,
+) {
+    for e in walkdir::WalkDir::new(dir)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if globs.is_some_and(|g| g.is_match(&name)) {
+            continue;
+        }
+        let Ok(below) = e.path().strip_prefix(dir) else {
+            continue;
+        };
+        let rel = below
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        let rel = if prefix.is_empty() {
+            rel
+        } else {
+            format!("{prefix}/{rel}")
+        };
+        files.push((e.path().to_path_buf(), rel));
+    }
+}
+
 /// Writes a DAT from the files under `root`. `Ok(None)` when `cancelled`
 /// said to stop; `Err("romFolderEmpty")` when there is nothing to list.
 pub fn from_folder(
@@ -299,39 +348,67 @@ pub fn from_folder(
     progress: &mut dyn FnMut(u64, u64),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Dat>, String> {
-    let globs = {
-        let mut b = globset::GlobSetBuilder::new();
-        let mut any = false;
-        for g in &o.ignore {
-            if let Ok(g) = globset::GlobBuilder::new(g).case_insensitive(true).build() {
-                b.add(g);
-                any = true;
-            }
-        }
-        any.then(|| b.build().ok()).flatten()
-    };
-    let mut files: Vec<(PathBuf, String)> = Vec::new(); // path, relative with '/'
-    for e in walkdir::WalkDir::new(root)
-        .sort_by_file_name()
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
+    let mut files = Vec::new();
+    walk_into(root, "", ignore_set(o).as_ref(), &mut files);
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "folder".into());
+    from_listing(files, &name, o, store, progress, cancelled)
+}
+
+/// Writes a DAT from some games picked one by one: files, and folders
+/// taken whole, as if they had all been put in one folder (a file is at
+/// its top, a folder is a folder of it). One folder alone is
+/// [`from_folder`]. The DAT is named, when `o` gives no name, for the
+/// folder the first pick is in.
+pub fn from_picks(
+    picks: &[PathBuf],
+    o: &FolderOptions,
+    store: &HashStore,
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Dat>, String> {
+    if let [one] = picks
+        && one.is_dir()
     {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if globs.as_ref().is_some_and(|g| g.is_match(&name)) {
+        return from_folder(one, o, store, progress, cancelled);
+    }
+    let globs = ignore_set(o);
+    let mut files = Vec::new();
+    let mut seen = BTreeSet::new();
+    for p in picks {
+        let Some(name) = p.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        if !seen.insert(p.clone()) {
             continue;
         }
-        let rel = e
-            .path()
-            .strip_prefix(root)
-            .map_err(|_| "romFolderEmpty".to_string())?
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join("/");
-        files.push((e.path().to_path_buf(), rel));
+        if p.is_dir() {
+            walk_into(p, &name, globs.as_ref(), &mut files);
+        } else if p.is_file() && !globs.as_ref().is_some_and(|g| g.is_match(&name)) {
+            files.push((p.clone(), name));
+        }
     }
+    let name = picks
+        .first()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "picks".into());
+    from_listing(files, &name, o, store, progress, cancelled)
+}
+
+/// The DAT of `files` (path, place below the top joined by `/`); `name`
+/// when `o` gives none.
+fn from_listing(
+    files: Vec<(PathBuf, String)>,
+    default_name: &str,
+    o: &FolderOptions,
+    store: &HashStore,
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Dat>, String> {
     if files.is_empty() {
         return Err("romFolderEmpty".into());
     }
@@ -510,9 +587,7 @@ pub fn from_folder(
         }
     }
     let name = if o.name.is_empty() {
-        root.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "folder".into())
+        default_name.to_string()
     } else {
         o.name.clone()
     };
@@ -784,6 +859,60 @@ mod tests {
             items,
             ..Entry::default()
         }
+    }
+
+    #[test]
+    fn picked_games_are_as_if_in_one_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("snes");
+        let b = d.path().join("other");
+        std::fs::create_dir_all(a.join("Set Game")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("Picked One.sfc"), b"one").unwrap();
+        std::fs::write(a.join("Left Out.sfc"), b"no").unwrap();
+        std::fs::write(b.join("Picked Two.sfc"), b"two").unwrap();
+        std::fs::write(b.join("notes.txt"), b"x").unwrap();
+        std::fs::write(a.join("Set Game").join("a.bin"), b"a").unwrap();
+        std::fs::write(a.join("Set Game").join("b.bin"), b"b").unwrap();
+        let o = FolderOptions {
+            mode: Mode::Folders,
+            md5: false,
+            ignore: vec!["*.txt".into()],
+            ..FolderOptions::default()
+        };
+        let picks = [
+            a.join("Picked One.sfc"),
+            b.join("Picked Two.sfc"),
+            b.join("notes.txt"),
+            a.join("Set Game"),
+            a.join("Picked One.sfc"),
+        ];
+        let dat = from_picks(&picks, &o, &HashStore::memory(), &mut |_, _| {}, &|| false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(dat.name, "snes");
+        let names: Vec<&str> = dat.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Picked One", "Picked Two", "Set Game"]);
+        let set = &dat.entries[2];
+        let items: Vec<&str> = set.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(items, ["a.bin", "b.bin"]);
+        assert!(
+            set.items
+                .iter()
+                .all(|i| i.md5.is_none() && i.sha1.is_some())
+        );
+        // One folder alone is the folder's DAT.
+        let whole = from_picks(
+            std::slice::from_ref(&b),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(whole.name, "other");
+        assert_eq!(whole.entries.len(), 1);
     }
 
     #[test]

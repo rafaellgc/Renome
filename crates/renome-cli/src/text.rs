@@ -147,6 +147,10 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argEmptyPath",
+        ["caminho vazio", "empty path", "ruta vacía"],
+    ),
+    (
         "argRule",
         [
             "Uma regra: TIPO:opção=valor,… (repetível, na ordem dada; veja renome-cli rules)",
@@ -1538,27 +1542,11 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "romLeftHeading",
-        [
-            "Não serão renomeados:",
-            "Will not be renamed:",
-            "No se renombrarán:",
-        ],
-    ),
-    (
         "romSection",
         [
             "── {name} ({n}) ──",
             "── {name} ({n}) ──",
             "── {name} ({n}) ──",
-        ],
-    ),
-    (
-        "romAsk",
-        [
-            "Aplicar {n} renomeação(ões)?",
-            "Apply {n} rename(s)?",
-            "¿Aplicar {n} renombrado(s)?",
         ],
     ),
     (
@@ -2665,7 +2653,26 @@ static IRREGULAR: std::sync::LazyLock<Vec<(String, String)>> = std::sync::LazyLo
         .unwrap_or_default()
 });
 
-const ENDINGS: &[&str] = &["s", "es", "ns", "ões", "eis", "ies", "m", "n"];
+const ENDINGS: &[&str] = &["s", "es", "ns", "is", "ões", "eis", "ies", "m", "n"];
+
+/// A count var's number, also as shown with a thousands separator
+/// (`1.931`, `1,931`, `1 931`), as the page's `plurals` reads it.
+fn count_of(v: &str) -> Option<i64> {
+    let groups: Vec<&str> = v.split(['.', ',', ' ', '\u{a0}', '\u{202f}']).collect();
+    let ok = !groups[0].is_empty()
+        && groups[0].len() <= 3
+        && groups
+            .iter()
+            .all(|g| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit()))
+        && groups[1..].iter().all(|g| g.len() == 3);
+    if groups.len() == 1 {
+        return v.parse().ok();
+    }
+    if !ok {
+        return None;
+    }
+    groups.concat().parse().ok()
+}
 
 /// As the page's `plurals`: each `word(s)` and `[one|many]` follows the
 /// number before it (the first in the text when none comes before);
@@ -2681,7 +2688,7 @@ fn plurals(text: &str, vars: &[(&str, String)]) -> String {
         };
         let name = &text[start + 1..start + close];
         if let Some((_, v)) = vars.iter().find(|(k, _)| *k == name)
-            && let Ok(n) = v.parse::<i64>()
+            && let Some(n) = count_of(v)
         {
             numbers.push((start, n));
         }

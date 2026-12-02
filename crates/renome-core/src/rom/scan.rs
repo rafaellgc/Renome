@@ -534,6 +534,53 @@ struct Index<'a> {
     needs_strong: bool,
 }
 
+/// For each game on a BIOS (`romof` up to an `isbios` entry), which of
+/// its items are the BIOS's own files (same hash, or the same name as
+/// one of the BIOS's when there is no hash to compare).
+fn bios_files(dat: &Dat) -> HashMap<usize, HashSet<usize>> {
+    let by_name: HashMap<&str, usize> = dat
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.name.as_str(), i))
+        .collect();
+    let bios_of = |mut i: usize| -> Option<usize> {
+        // A short walk: game, parent, BIOS (a loop in a bad DAT ends).
+        for _ in 0..8 {
+            let e = &dat.entries[i];
+            if e.is_bios {
+                return Some(i);
+            }
+            i = *by_name.get(e.bios_of.as_deref()?)?;
+        }
+        None
+    };
+    let mut out = HashMap::new();
+    for (i, e) in dat.entries.iter().enumerate() {
+        if e.is_bios || e.bios_of.is_none() {
+            continue;
+        }
+        let Some(b) = bios_of(i) else { continue };
+        let bios = &dat.entries[b];
+        let same = |a: &Item, x: &Item| match (a.sha1, x.sha1, a.crc32, x.crc32) {
+            (Some(p), Some(q), _, _) => p == q,
+            (_, _, Some(p), Some(q)) => p == q && a.size == x.size,
+            _ => a.name == x.name,
+        };
+        let items: HashSet<usize> = e
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| bios.items.iter().any(|x| same(it, x)))
+            .map(|(n, _)| n)
+            .collect();
+        if !items.is_empty() {
+            out.insert(i, items);
+        }
+    }
+    out
+}
+
 fn base(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
@@ -706,7 +753,7 @@ pub fn check_folders(t: &str) -> Result<(), String> {
 /// The folders of a game's file by a pattern (`{region}/{letter}`): the
 /// levels are apart by `/` in the pattern, each filled in and made fit for a
 /// folder name; a level that comes out empty is left out. `{region}` is
-/// one region here (see [`super::filter::folder_region`]), so a game of
+/// one region here (see `filter::folder_region`), so a game of
 /// several does not make a folder of its own.
 pub fn folder_levels(pattern: &str, dat: &str, game: &str) -> Vec<String> {
     pattern
@@ -798,8 +845,21 @@ fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
     clean(&out)
 }
 
+/// The folder the originals of rewritten archives (and whatever was in
+/// the way) are kept in, beside them.
+pub const REPLACED: &str = "_replaced";
+
+/// Whether `p` lies in a `_replaced` folder: the originals kept there are
+/// backups for the History, never files to rename, fix or convert again
+/// (that would leave the entry that put them there unable to undo).
+pub fn in_replaced(p: &Path) -> bool {
+    p.parent()
+        .is_some_and(|d| d.components().any(|c| c.as_os_str() == REPLACED))
+}
+
 /// The files under `roots` (a file given is itself), with the root each
-/// is under.
+/// is under. `_replaced` folders below a root are left out (see
+/// [`in_replaced`]).
 pub fn walk(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
     let mut out = Vec::new();
     for (r, root) in roots.iter().enumerate() {
@@ -811,7 +871,11 @@ pub fn walk(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
             .follow_links(false)
             .sort_by_file_name()
             .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
+            .filter_entry(|e| {
+                e.depth() == 0
+                    || !(e.file_name().to_string_lossy().starts_with('.')
+                        || (e.file_type().is_dir() && e.file_name() == REPLACED))
+            })
             .filter_map(Result::ok)
             .filter(|e| e.file_type().is_file())
         {
@@ -871,7 +935,8 @@ pub fn scan(
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
         let skip = ignore.as_ref().is_some_and(|g| g.is_match(&name))
-            || (!exts.is_empty() && !exts.contains(&ext));
+            || (!exts.is_empty() && !exts.contains(&ext))
+            || in_replaced(&p);
         if skip {
             report.ignored.push(p);
         } else {
@@ -994,9 +1059,13 @@ pub fn scan(
             report.dats.push(dr);
             continue;
         }
+        let shared = bios_files(dat);
         for (e, entry) in dat.entries.iter().enumerate() {
             let mut items = Vec::new();
             let (mut real, mut got) = (0usize, 0usize);
+            // Of them, the game's own files (not its BIOS's).
+            let (mut own, mut got_own) = (0usize, 0usize);
+            let from_bios = shared.get(&e);
             for (n, item) in entry.items.iter().enumerate() {
                 let r = Ref {
                     dat: d as u32,
@@ -1009,11 +1078,14 @@ pub fn scan(
                     State::NoDump
                 } else {
                     real += 1;
+                    let mine = from_bios.is_none_or(|b| !b.contains(&n));
+                    own += usize::from(mine);
                     if places.is_empty() {
                         t.missing += 1;
                         State::Missing
                     } else {
                         got += 1;
+                        got_own += usize::from(mine);
                         let best = places
                             .iter()
                             .map(|p| name_state(&found[*p], r))
@@ -1052,7 +1124,9 @@ pub fn scan(
                 Verdict::Empty
             } else if got == real {
                 Verdict::Complete
-            } else if got == 0 {
+            } else if got == 0 || (own > 0 && got_own == 0) {
+                // Only the BIOS (shared by every game on it) is no more
+                // the game than nothing.
                 Verdict::Absent
             } else {
                 Verdict::Partial
@@ -1850,6 +1924,72 @@ mod tests {
         assert_eq!(r.dats[0].entries[1].verdict, Verdict::Absent);
         assert_eq!(r.totals.nodump, 1);
         assert_eq!((r.totals.complete, r.totals.absent), (1, 2));
+    }
+
+    #[test]
+    fn a_game_with_only_its_bios_found_is_absent() {
+        let (bios, own1, own2) = (bytes(11, 64), bytes(12, 128), bytes(13, 96));
+        let dat = format!(
+            r#"<datafile><header><name>Arcade</name></header>
+<machine name="sysbios" isbios="yes"><rom name="bios.bin" size="{}" crc="{}"/></machine>
+<machine name="one" romof="sysbios"><rom name="bios.bin" merge="bios.bin" size="{}" crc="{}"/><rom name="one.bin" size="{}" crc="{}"/></machine>
+<machine name="two" romof="sysbios"><rom name="bios.bin" merge="bios.bin" size="{}" crc="{}"/><rom name="two.bin" size="{}" crc="{}"/></machine>
+</datafile>"#,
+            bios.len(),
+            hex8(&bios),
+            bios.len(),
+            hex8(&bios),
+            own1.len(),
+            hex8(&own1),
+            bios.len(),
+            hex8(&bios),
+            own2.len(),
+            hex8(&own2)
+        );
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "bios.bin", &bios);
+        put(d.path(), "one.bin", &own1);
+        let r = run(&dat, d.path(), &Options::default());
+        let v: Vec<(&str, Verdict)> = r.dats[0]
+            .entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.verdict))
+            .collect();
+        assert!(v.contains(&("sysbios", Verdict::Complete)), "{v:?}");
+        assert!(v.contains(&("one", Verdict::Complete)), "{v:?}");
+        // Only the BIOS every game shares: not partly there.
+        assert!(v.contains(&("two", Verdict::Absent)), "{v:?}");
+    }
+
+    #[test]
+    fn the_originals_kept_in_replaced_are_left_alone() {
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "x.bin", &bytes(1, 300));
+        put(d.path(), "_replaced/00000-beta.rom", &bytes(2, 500));
+        let r = run(&dat_xml(), d.path(), &Options::default());
+        assert_eq!(r.totals.identified, 1);
+        assert!(
+            r.operations.iter().all(|o| !in_replaced(&o.from)),
+            "{:?}",
+            r.operations
+        );
+        assert!(in_replaced(Path::new("/a/_replaced/b.zip")));
+        assert!(!in_replaced(Path::new("/a/_replaced")));
+        // Given on their own (the window's list), they are ignored too.
+        let dats = vec![super::super::dat::parse(&dat_xml()).unwrap()];
+        let one = d.path().join("_replaced/00000-beta.rom");
+        let r = scan(
+            &dats,
+            std::slice::from_ref(&one),
+            &Options::default(),
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(r.operations.is_empty());
+        assert_eq!(r.ignored, vec![one]);
     }
 
     #[test]

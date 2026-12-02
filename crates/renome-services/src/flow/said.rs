@@ -153,11 +153,21 @@ pub struct Entry {
 
 pub fn entry(e: &HistoryEntry) -> Entry {
     let mut counts = Vec::new();
+    // What it is, first, when more than renames: the entries one rename
+    // makes have the same time.
+    if let Some(kind) = &e.kind {
+        counts.push(Line {
+            key: kind_key(kind),
+            ..Line::default()
+        });
+    }
     if e.count > 0 || (e.extra == 0 && e.tagged == 0) {
         counts.push(line("files", e.count));
     }
+    // Only files made (sets rebuilt, CHDs, patched or fixed copies, the
+    // `.nfo` and posters of a lookup): said as made, whatever they are.
     if e.count == 0 && e.extra > 0 {
-        counts.push(line("metadataN", e.extra));
+        counts.push(line("createdN", e.extra));
     }
     if e.tagged > 0 {
         counts.push(line("taggedN", e.tagged));
@@ -180,6 +190,18 @@ pub fn entry(e: &HistoryEntry) -> Entry {
         counts,
         retry: !e.undone && (e.failed > 0 || e.reverted > 0),
         state,
+    }
+}
+
+/// The text key of an entry's kind, as one of the known ones (an entry
+/// written by a newer version may name one this one does not know).
+fn kind_key(kind: &str) -> &'static str {
+    match kind {
+        "historyKindRomInside" => "historyKindRomInside",
+        "historyKindRomFix" => "historyKindRomFix",
+        "historyKindRomConvert" => "historyKindRomConvert",
+        "historyKindRomPack" => "historyKindRomPack",
+        _ => "historyKindOther",
     }
 }
 

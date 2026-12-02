@@ -90,7 +90,7 @@ export type Rule =
   | {
       /** ROMs and disc images named by the DATs (one path per line in `dats`). */
       type: "rom"; dats: string; looseName: string; archiveName: string;
-      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; backup: boolean; untrim: boolean; unswap: boolean; unheader: boolean;
+      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; backup: boolean; untrim: boolean; unswap: boolean; unheader: boolean; showNodump: boolean;
       /** One game per family, and how it is chosen (see Rust's `rom::select`). */
       oneGame: boolean; regions: string; outsideRegions: boolean; languages: string; kinds: string; criteria: string;
     }
@@ -1083,6 +1083,27 @@ export interface RomAdjustOutcome {
   replaced: number;
   historyId: string | null;
   stopped: boolean;
+}
+/** How a DAT is written from files (Rust's `datmake::FolderOptions`, less `inherit`, sent apart). */
+export interface RomMakeDatOptions {
+  name: string;
+  description: string;
+  version: string;
+  author: string;
+  url: string;
+  mode: string;
+  md5: boolean;
+  sha1: boolean;
+  lowercase: boolean;
+  clonesFromFolders: boolean;
+  ignore: string[];
+}
+/** What emptying a quarantine did, or would do (Rust's `quarantine::Cleaned`). */
+export interface RomQuarantineCleaned {
+  files: number;
+  bytes: number;
+  kept: number;
+  errors: [string, string][];
 }
 export interface RomChdOutcome {
   items: { path: string; ok: boolean; text: string; damaged: boolean }[];

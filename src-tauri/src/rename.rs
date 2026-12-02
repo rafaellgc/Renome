@@ -71,7 +71,15 @@ pub(crate) async fn preview(
 /// the window found per file follows them the same way), and tells the
 /// window where each one went (`moved`).
 pub(crate) fn refresh_renamed(files: &mut [FileEntry], report: &mut ApplyReport) {
-    report.moved = followed(files, &report.done);
+    // On undo, also the files written in place of others that are gone
+    // again: their row goes back to the original (`followed`).
+    if report.followed.is_empty() {
+        report.moved = followed(files, &report.done);
+    } else {
+        let mut ops = report.done.clone();
+        ops.extend(report.followed.iter().cloned());
+        report.moved = followed(files, &ops);
+    }
 }
 
 /// [`refresh_renamed`] for renames done: where each entry went.
