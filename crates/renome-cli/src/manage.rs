@@ -85,7 +85,7 @@ pub fn undo(m: &ArgMatches) -> Result<Exit, String> {
             .collect();
         println!(
             "{}",
-            json!({ "restored": report.done.len(), "failed": failed })
+            json!({ "restored": report.done.len(), "createdRemoved": report.created_removed, "failed": failed })
         );
     } else {
         // As the window says it (`flow::said::undone`).

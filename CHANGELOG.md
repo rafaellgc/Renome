@@ -22,7 +22,9 @@ changed in the code between releases and is kept for the unreleased work.
   rewritten under a new name back to its original on undo; History
   entries made after the renames say what they are (archives rewritten,
   ROMs put right, archives converted, games packed) and entries that only
-  made files say "files created", not "metadata files"; plurals of
+  made files say "files created", not "metadata files", and undoing
+  them says "N created files deleted" instead of "0 files restored"
+  (`createdRemoved` in `undo --json`); plurals of
   item/ruim/original/perfil/renomeação/library, and counts with a
   thousands separator ("1.931 ausentes"); the CLI ROM tests clean up
   their folders.

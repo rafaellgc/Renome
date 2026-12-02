@@ -708,6 +708,8 @@ export interface ApplyReport {
   kept?: string[];
   /** Copies undo deleted. */
   copiesRemoved?: number;
+  /** Files the entry made that undo deleted. */
+  createdRemoved?: number;
   /** Stopped before the end. */
   stopped?: boolean;
   /** Where each file of the list went (old path, new path). */

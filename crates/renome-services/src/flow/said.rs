@@ -30,11 +30,14 @@ fn name(p: &Path) -> String {
 pub fn undone(r: &ApplyReport) -> Vec<Line> {
     let restored = r.done.iter().filter(|op| !op.copy).count();
     let mut out = Vec::new();
-    if restored > 0 || r.copies_removed == 0 {
+    if restored > 0 || (r.copies_removed == 0 && r.created_removed == 0) {
         out.push(line("restoredN", restored));
     }
     if r.copies_removed > 0 {
         out.push(line("copiesRemovedN", r.copies_removed));
+    }
+    if r.created_removed > 0 {
+        out.push(line("createdRemovedN", r.created_removed));
     }
     if r.stopped {
         out.push(line("undoStopped", 1));
@@ -359,6 +362,13 @@ mod tests {
             keys,
             [("restoredN", 1), ("copiesRemovedN", 1), ("undoStopped", 1)]
         );
+        // Only files the entry made, deleted: no "0 restored".
+        let r = ApplyReport {
+            created_removed: 2,
+            ..ApplyReport::default()
+        };
+        let keys: Vec<_> = undone(&r).iter().map(|l| (l.key, l.n)).collect();
+        assert_eq!(keys, [("createdRemovedN", 2)]);
     }
 
     #[test]

@@ -88,6 +88,8 @@ pub struct ApplyReport {
     pub kept: Vec<PathBuf>,
     /// Copies undo deleted.
     pub copies_removed: usize,
+    /// Files the entry had made (beside the renamed ones) that undo deleted.
+    pub created_removed: usize,
     /// Stopped before the end: the files not reached stay as they were.
     pub stopped: bool,
     /// Where each file of the list went (see [`Follow`]), for what was
@@ -1791,7 +1793,7 @@ impl History {
         if j.undone {
             return Err("alreadyUndone".into());
         }
-        remove_created(&mut j);
+        let created_removed = remove_created(&mut j);
         let pack_errors = restore_packs(&mut j);
         let copies = remove_copies(&mut j);
         let backups = self.backups(id)?;
@@ -1807,6 +1809,7 @@ impl History {
                 stopped: true,
                 kept: copies.kept,
                 copies_removed: copies.removed,
+                created_removed,
                 ..ApplyReport::default()
             };
             j.failed = report.errors.len();
@@ -1829,6 +1832,7 @@ impl History {
         let mut report = execute_with(&reverse, Depth::ShallowestFirst, hooks);
         report.kept = copies.kept;
         report.copies_removed = copies.removed;
+        report.created_removed = created_removed;
         // The list goes back to the originals.
         report
             .done
@@ -1971,7 +1975,8 @@ impl History {
 }
 
 /// Files the rename created go first (already gone is fine).
-fn remove_created(j: &mut Journal) {
+fn remove_created(j: &mut Journal) -> usize {
+    let mut removed = 0;
     j.extra_files.retain(|p| {
         // A folder made along (the pictures of a Markdown file) goes when
         // empty; with something of the user's in it, it stays.
@@ -1980,10 +1985,14 @@ fn remove_created(j: &mut Journal) {
             return false;
         }
         match fs::remove_file(p) {
-            Ok(()) => false,
+            Ok(()) => {
+                removed += 1;
+                false
+            }
             Err(e) => e.kind() != std::io::ErrorKind::NotFound,
         }
     });
+    removed
 }
 
 /// Zips made of games: the files go back where they were, then the zip
