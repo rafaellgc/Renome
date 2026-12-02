@@ -26,6 +26,9 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         extensions,
         fresh,
         gentle,
+        untrim,
+        unswap,
+        unheader,
         ..
     } = rule
     else {
@@ -51,6 +54,9 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         archive_name: archive_name.clone(),
         fresh: *fresh,
         gentle: *gentle,
+        untrim: *untrim,
+        unswap: *unswap,
+        unheader: *unheader,
         ..Options::default()
     };
     Some((paths, opts))

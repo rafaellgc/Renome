@@ -2620,7 +2620,7 @@ are preferred to archived ones.
   sets (and the folders it made) and puts back what was replaced or
   moved. Nothing goes to the bin.
 - **CLI**: `rom rebuild PATHS… --dat DAT… --to DIR [--mode
-  split|merged|non-merged|standalone] [--format zip|folders] [--by-dat]
+  split|merged|non-merged|standalone] [--format zip|zip-zstd|7z|folders|loose] [--by-dat]
   [--partial] [--quarantine DIR] [--replaced DIR] [-y]` plus the input
   options of 8.5; it prints the plan and asks (`--yes` required without a
   terminal; `--json` prints the plan, or the outcome with `--yes`).
@@ -2634,13 +2634,20 @@ are preferred to archived ones.
 - **Headers** (`rom::headers`): for a loose file the DATs know nothing
   of, the first bytes and the size say whether it starts with a header
   the DATs do not count: `NES\x1a` or `FDS\x1a` (16 bytes), the Atari 7800
-  signature (128), `LYNX` (64), and a 512-byte block when the size leaves
+  signature after any version byte, or `ACTUAL CART DATA STARTS HERE` at
+  100 (128), `LYNX` (64), and a 512-byte block when the size leaves
   512 over a multiple of 1 KiB or 8 KiB. If the size without it is one the
   DATs have, the rest is hashed too (`Inner::headerless`, kept in the
   cache) and, when the plain hashes match nothing, identifies the file.
-  Only for naming: the bytes are never changed, and rebuilding uses only
-  the plain hashes (a headered file does not go into a set whose DAT says
-  headerless). The table is fixed (not user-editable).
+  Identifying never changes the bytes. Since 2026-12-02 the header is
+  taken off only for a DAT that says it is headerless
+  (`headers::headerless_dat`: "headerless" in its name or description):
+  renaming with the rule's `unheader` (on by default) writes the loose
+  file without it, and a rebuild writes the item without it; for any other
+  DAT a rebuild writes the whole file (header kept, size and CRC of the
+  whole file: loose files are read, archive members from the zip/7z list;
+  a RAR member falls back to the cut copy). The table is fixed (not
+  user-editable).
 - **CHD** (`rom::chd`, versions 3, 4, 5, big-endian): the header's SHA-1
   (and MD5 in version 3) is the file's hash; the content is not read. A
   version this reader does not know makes the file unreadable. A disk
@@ -2690,6 +2697,67 @@ are preferred to archived ones.
     through the quarantine slot of the options. CLI `rom convert`, window
     `RomConvert.svelte` (*Convert archives…*; `rom_convert_plan`, then
     `rom_rebuild_run`).
+  - **Loose output** (`Output::Loose`, CLI `--format loose`, 2026-12-02):
+    a game of one file is that file at `DIR/<item name>` (no folder); a
+    game of several files is a folder (`GamePlan.output =
+    Some(Folders)`). Already in place is told by size + CRC of the file
+    (a CHD by its header). Links (`--link hard|soft`) work with folders
+    and loose output, for whole loose sources only (not archive members,
+    not files that need a header cut, untrimming or reordering). The
+    window shows *Rebuild sets…* for every DAT (it was only for DATs of
+    several files a game); loose is its default for those, and the
+    arrangement is only offered for them.
+  - **Fixes when renaming** (`headers::Fix`, 2026-12-02): the scan keeps
+    how a file was found when not as it is (`Found.fix`: header length,
+    byte order, fill byte and size; with the DAT's size and CRC). For a
+    loose identified file, `FileResult.fix` is set when the rule says:
+    `untrim` (on by default) for a trimmed ROM, `unswap` (off) for an N64
+    image in another order (its name then takes the DAT's `.z64`), and
+    `unheader` (on) for a header with a headerless DAT. The services treat
+    such files like rewritten archives (`flow::after::rom_direct`): the
+    renames leave them, `Work::rom_fix` makes a `rebuild::Plan` of one
+    `Output::Loose` game per file with `Origin{skip, swap, pad}` and runs
+    it through `Rewrite` (written straight where the file goes, checked by
+    the DAT's size and CRC; the original kept, sent to `_replaced` or
+    deleted as `backup` says). Packing runs after, on the fixed files.
+    Members of archives are not fixed when renaming (the rebuild does).
+    Row tags `romRowUntrim`, `romRowUnswap`, `romRowUnheader`; question
+    line `confirmRomFix`; result `romFixedN`.
+  - **Adjust ROMs** (`rom::adjust`, `renome_services::adjust`, window
+    `RomAdjust.svelte`, CLI `rom adjust untrim|trim|n64|strip-header|
+    add-header PATHS [--out-dir DIR | --replace]`, 2026-12-02): file by
+    file, no DAT. Untrim: GBA (fixed byte 0x96 at 0xB2) to the next power
+    of two, DS (logo CRC 0xCF56 at 0x15C) to `0x20000 << header[0x14]`,
+    3DS (`NCSD` at 0x100) to the media size at 0x104 × 0x200; fill 00
+    (GBA) or FF (DS, 3DS; measured on whole dumps) unless given. Trim: the run of the last byte
+    (00 or FF) cut, never below the header's used size (DS 0x80, 3DS the
+    partitions' end) and, for a power-of-two GBA, never to half or less
+    (so untrim restores it). N64: z64/v64/n64 from the first word, to any.
+    Strip: `headers::header_len` (`.lnx`→`.lyx`, `.smc/.swc/.fig`→`.sfc`).
+    Insert: SNES 512 bytes (size in 8 KiB units), Lynx 64 bytes (`LYNX`,
+    bank page sizes, version 1, the file's stem), or another file's header
+    (a headered ROM, or a 16/64/128/512-byte header file); never for a
+    file that has one; FDS 16 bytes (`FDS\x1a`, sides = size / 65,500);
+    NES from the person's NES 2.0 database (`rom::nesdb`, `nes20db.xml`,
+    never shipped): `<game>` keyed by `<rom sha1>` (the file without its
+    header: trainer, PRG, CHR, misc ROMs, footer), the 16 bytes built in
+    NES 2.0 layout from `prgrom`/`chrrom` sizes (exponent-multiplier form
+    when not whole banks), `pcb` mapper/submapper/mirroring (H 0, V bit 0,
+    4 and 1 bit 3, mapper 30's four-screen both)/battery, `trainer`,
+    `prgram`/`prgnvram`/`chrram`/`chrnvram` shift counts, `console`
+    type (above 2: extended, in byte 13)/region, `vs` ppu/hardware,
+    `miscrom` count, `expansion`; the table is kept in memory while the
+    file's size and date stay (CLI `--nes-db XML`, `--kind fds`). The
+    same field takes a headered NES DAT instead (root `datafile`): every
+    `<rom header="4E 45 53 1A …">` (16 bytes, hex, spaces allowed) is a
+    candidate for ROMs of `size − 16` bytes, taken when the header plus
+    the file give the DAT's CRC-32 and, when listed, SHA-1.
+    Two matches with different headers: `romAdjustNesDbAmbiguous`. The new
+    file is written as `NAME.renome-new`,
+    size-checked, renamed in; when it would take the original's name the
+    stem gets ` (trimmed)`, ` (untrimmed)`, ` (headerless)`, ` (headered)`
+    or ` (reordered)`. `--replace` moves the original to `_replaced` in
+    its folder first. One History entry (created files + moves).
   - **Names inside archives**: `FileResult.inside` lists, for an archive
     that holds a whole game, (name now, name in the DAT) of each file
     that differs (`scan::inner_renames`, one-to-one, plain paths only).
@@ -2698,12 +2766,20 @@ are preferred to archived ones.
     named for the game, `FileResult.extra` counts those files and
     `inside` lists each as (name now, empty), which `plan_inside` leaves
     out (tag `romRowDropped`; the old archive goes to `_replaced`).
-    Since 2026-12-01 the archives these after-rename rewrites replace
-    (inside names, leftovers, format) go to `_replaced` in the folder all
-    the renamed games came from (`Jobs.rom_originals`), not to the
-    destination: a rename to another folder leaves the destination with
-    only the new collection. Sources with nothing in common but the root
-    keep the old place (`_replaced` beside them, at the destination).
+    Since 2026-12-01 the archives these after-rename rewrites touch
+    (inside names, leftovers, format) are not moved by the renames
+    (`flow::after::rom_direct`, left out by `flow::after::operations`):
+    the new archive is written straight from the source to the place the
+    preview gives it (`Rewrite::place`, one write for names and format
+    together); one not rewritten after all is moved after
+    (`Work::rom_left`). The original, by the rule's `backup` option
+    (default on): on and sent elsewhere, it stays at the source untouched;
+    on and renamed in place, it goes to `_replaced` in the folder all the
+    renamed games came from (`Jobs.rom_originals`); off, it is deleted once
+    the new one is checked (`rebuild::Options::discard`, no `_replaced`),
+    and the History records the new archive as moved from the old place
+    (`History::add_moved`), so undo brings it back there but not the
+    original content; copied, it is never touched.
     `convert::plan_inside` makes the plan (`GamePlan.output` keeps the
     archive's own format: zip, zip with Zstandard, 7z) and
     `rebuild::run` rewrites each in place. CLI `rom rename-inside`; the

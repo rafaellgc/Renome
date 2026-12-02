@@ -54,6 +54,33 @@ impl Swap {
     }
 }
 
+/// What a ROM found through another form of the DAT's file needs to be
+/// that file: the header left off, the bytes put in the DATs' order, the
+/// end given back to a trimmed ROM. `size` and `crc32` are the DAT's file
+/// (what is written is checked against them).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Fix {
+    pub skip: usize,
+    pub swap: Option<Swap>,
+    /// The byte a trimmed ROM is filled with, and the size it is filled
+    /// up to.
+    pub pad: Option<(u8, u64)>,
+    pub size: u64,
+    pub crc32: u32,
+}
+
+/// Whether a DAT is the "headerless" one of a group that publishes the
+/// same console with and without headers (it says so in its name or its
+/// description): only then is a header the person's file has taken off
+/// when it is named for the DAT. Most DATs count files without the header
+/// although emulators want it there (NES, Atari 7800, Lynx), so a header
+/// is kept for any other DAT.
+pub fn headerless_dat(name: &str, description: &str) -> bool {
+    let says = |s: &str| s.to_lowercase().contains("headerless");
+    says(name) || says(description)
+}
+
 /// How many bytes of a file's start [`header_len`] looks at.
 pub const PEEK: usize = 128;
 
@@ -74,8 +101,12 @@ pub fn header_len(head: &[u8], size: u64) -> Option<usize> {
     if starts(b"NES\x1a") || starts(b"FDS\x1a") {
         return Some(16);
     }
-    // Atari 7800: a version byte, then the name, 128 bytes.
-    if head.len() > 10 && head[0] == 1 && &head[1..10] == b"ATARI7800" {
+    // Atari 7800: 128 bytes, told by the name after the version byte (any
+    // version: the later ones keep the layout) or by the text that ends the
+    // header.
+    if head.get(1..10) == Some(b"ATARI7800")
+        || head.get(100..128) == Some(b"ACTUAL CART DATA STARTS HERE")
+    {
         return Some(128);
     }
     // Atari Lynx: 64 bytes.
@@ -104,6 +135,12 @@ mod tests {
         a.extend_from_slice(&[0; 20]);
         assert_eq!(header_len(&a, 32_896), Some(128));
         assert_eq!(header_len(b"LYNX", 131_136), Some(64));
+        let mut v4 = vec![4u8];
+        v4.extend_from_slice(b"ATARI7800");
+        assert_eq!(header_len(&v4, 32_896), Some(128));
+        let mut end = vec![0u8; 100];
+        end.extend_from_slice(b"ACTUAL CART DATA STARTS HERE");
+        assert_eq!(header_len(&end, 32_896), Some(128));
         assert_eq!(header_len(&[0; 16], 524_800), Some(512));
         assert_eq!(header_len(&[0; 16], 8_704), Some(512));
         assert_eq!(header_len(&[0; 16], 524_288), None);

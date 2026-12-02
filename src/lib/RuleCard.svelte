@@ -98,8 +98,6 @@
       active: boolean;
       /** The DAT in use says which games are versions of one another. */
       families: boolean;
-      /** The DAT's games have several files, or share them: sets can be rebuilt. */
-      sets: boolean;
       /** What the card says of the DAT in use, or of the library's choice. */
       dat: RomDatState;
       onscan: () => void;
@@ -626,6 +624,10 @@
           </label>
           <p class="hint sub">{optHint("packAs")}</p>
         {/if}
+        <label class="check"><input type="checkbox" bind:checked={r.backup} /> <span>{label("backup")}<small>{optHint("backup")}</small></span></label>
+        <label class="check"><input type="checkbox" bind:checked={r.untrim} /> <span>{label("untrim")}<small>{optHint("untrim")}</small></span></label>
+        <label class="check"><input type="checkbox" bind:checked={r.unswap} /> <span>{label("unswap")}<small>{optHint("unswap")}</small></span></label>
+        <label class="check"><input type="checkbox" bind:checked={r.unheader} /> <span>{label("unheader")}<small>{optHint("unheader")}</small></span></label>
         <h4 class="sect">{t("sectFolders")}</h4>
         <p class="hint top">{t("romFoldersSectHint")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.byDat} /> <span>{label("byDat")}<small>{optHint("byDat")}</small></span></label>
@@ -659,13 +661,11 @@
           {:else if rom.scanned || rom.pending}
             <p class="hint">{t("romSummary", { identified: rom.identified, unknown: rom.unknown, pending: rom.pending })}</p>
           {/if}
-          {#if rom.sets}
-            <!-- Only for a DAT whose games have several files, or share them: with one file a game, renaming and sending to a folder already makes the collection. -->
-            <h4 class="sect">{t("romTools")}</h4>
-            <div class="movie-actions">
-              <button disabled={busy} onclick={() => rom.ontool("rebuild")}>{t("romRebuild")}</button>
-            </div>
-          {/if}
+          <!-- Any DAT: sets of several files, or one file a game written loose (links, the quarantine, files put right as the DAT's). -->
+          <h4 class="sect">{t("romTools")}</h4>
+          <div class="movie-actions">
+            <button disabled={busy} onclick={() => rom.ontool("rebuild")}>{t("romRebuild")}</button>
+          </div>
         {/if}
         </fieldset>
         {#if rom}
@@ -674,6 +674,7 @@
               <option value="" disabled>{t("romUtilitiesPick")}</option>
               <option value="chd">{t("romChd")}</option>
               <option value="patch">{t("romPatch")}</option>
+              <option value="adjust">{t("romAdjust")}</option>
               <option value="playlist">{t("romPlaylist")}</option>
             </select>
           </label>

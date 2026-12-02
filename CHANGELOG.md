@@ -7,6 +7,51 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
+- ROMs, **files put right as the DAT's when renaming** (user's request of
+  2026-12-02): a loose ROM found trimmed is written whole (with the DAT's
+  fill byte and size), an N64 image in another byte order can be written
+  as `.z64`, and a header is taken off when the DAT says it is headerless.
+  Three rule options: **Restore trimmed ROMs** (on), **N64 in the DAT's
+  order** (off), **Remove the header when the DAT is headerless** (on).
+  The file is written straight to its place and checked; the original
+  follows **Keep the original archives**. A row tag tells beforehand.
+- ROMs, **headers kept unless the DAT is headerless**: the rebuild wrote
+  every headered file without its header, which leaves NES, Atari 7800
+  and Lynx sets unplayable; it now keeps the header for any DAT that does
+  not say it is headerless.
+- ROMs, **rebuild for every DAT, with loose output**: *Rebuild sets…* is
+  shown for console DATs too, with a new **Loose files** format (a game
+  of one file is the file itself), so links (hard/soft), the quarantine
+  and the fixes above reach console collections. CLI `--format loose`.
+- ROMs, new utility **Adjust ROMs…** (CLI `rom adjust`): restore or trim
+  GBA/DS/3DS ROMs, put N64 images in any byte order, remove a header or
+  add one (SNES and Lynx made from the size; NES/FDS/7800 copied from
+  another file), beside the originals or replacing them (originals to
+  `_replaced`), undoable.
+- ROMs, **NES headers from the NES 2.0 database**: *Adjust ROMs…* (CLI
+  `rom adjust add-header --nes-db nes20db.xml`) builds the NES 2.0
+  header of a headerless NES ROM from the community database the person
+  downloads (not shipped), found by the ROM's SHA-1; the Famicom Disk
+  header is made from the size (`--kind fds`). The same option takes a
+  headered NES DAT that carries each ROM's header (`header="…"`). Atari 7800 headers of
+  later versions, and those told only by their closing text, are now
+  recognised.
+- ROMs, **rewritten archives go straight to their place** (user's request
+  of 2026-12-01): an archive rewritten after renaming (names inside, files
+  no DAT knows, format) is no longer moved to the destination and its old
+  copy sent back to `_replaced`: the renames leave it, and the new archive
+  is written from the source straight where it goes (names and format in
+  one write; one not rewritten after all is just moved). New option
+  **Keep the original archives** (on by default): sent elsewhere, the
+  original stays at the source; renamed in place, it goes to `_replaced`;
+  off, it is deleted once the new one is checked and no `_replaced` is
+  made (undo brings the new archive back to the old place, not the
+  original content); copied, it is never touched.
+- ROMs, **held back stays held back with folder patterns**: with the
+  rule's folders (`{region}/{letter}`) and a destination folder, versions
+  outside the game selection (1G1R, kinds of version, regions) and
+  archives falling short were sent anyway, because every game got a
+  folder; they now stay where they are unless sent by their mark.
 - ROMs, **game selection** (user's request of 2026-12-01): the card's
   "Game selection" section is always there (off until a DAT is in use) and
   its window has two parts. Left, for any DAT: the kinds of version, each

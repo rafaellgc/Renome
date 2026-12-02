@@ -17,6 +17,17 @@ fn paths() -> Arg {
 fn chd_args(c: Command) -> Command {
     c.arg(paths())
 }
+/// What every `rom adjust` change takes: the files or folders, where the
+/// new files go, and whether they replace the originals.
+fn adjust_args(c: Command) -> Command {
+    c.arg(paths()).arg(chd_out(false)).arg(
+        Arg::new("replace")
+            .long("replace")
+            .help(t("argRomAdjustReplace", &[]))
+            .action(ArgAction::SetTrue)
+            .conflicts_with("out-dir"),
+    )
+}
 fn chd_out(required: bool) -> Arg {
     Arg::new("out-dir")
         .long("out-dir")
@@ -587,7 +598,7 @@ fn rom() -> Command {
                     Arg::new("format")
                         .long("format")
                         .help(t("argRomRebuildFormat", &[]))
-                        .value_parser(["zip", "zip-zstd", "7z", "folders"])
+                        .value_parser(["zip", "zip-zstd", "7z", "folders", "loose"])
                         .default_value("zip"),
                 )
                 .arg(
@@ -671,6 +682,64 @@ fn rom() -> Command {
                         .action(ArgAction::SetTrue),
                 )
                 .arg(chd_out(false)),
+        )
+        .subcommand(
+            Command::new("adjust")
+                .about(t("cmdRomAdjust", &[]))
+                .subcommand_required(true)
+                .subcommand(
+                    adjust_args(Command::new("untrim").about(t("cmdRomAdjustUntrim", &[]))).arg(
+                        Arg::new("fill")
+                            .long("fill")
+                            .help(t("argRomAdjustFill", &[]))
+                            .value_parser(["00", "ff"]),
+                    ),
+                )
+                .subcommand(adjust_args(
+                    Command::new("trim").about(t("cmdRomAdjustTrim", &[])),
+                ))
+                .subcommand(
+                    adjust_args(Command::new("n64").about(t("cmdRomAdjustN64", &[]))).arg(
+                        Arg::new("to")
+                            .long("to")
+                            .help(t("argRomAdjustTo", &[]))
+                            .required(true)
+                            .value_parser(["z64", "v64", "n64"]),
+                    ),
+                )
+                .subcommand(adjust_args(
+                    Command::new("strip-header").about(t("cmdRomAdjustStrip", &[])),
+                ))
+                .subcommand(
+                    adjust_args(Command::new("add-header").about(t("cmdRomAdjustInsert", &[])))
+                        .arg(
+                            Arg::new("kind")
+                                .long("kind")
+                                .help(t("argRomAdjustKind", &[]))
+                                .value_parser(["snes", "lynx", "fds"]),
+                        )
+                        .arg(
+                            Arg::new("from")
+                                .long("from")
+                                .help(t("argRomAdjustFrom", &[]))
+                                .value_name("FILE")
+                                .value_parser(clap::value_parser!(std::path::PathBuf))
+                                .value_hint(clap::ValueHint::FilePath),
+                        )
+                        .arg(
+                            Arg::new("nes-db")
+                                .long("nes-db")
+                                .help(t("argRomAdjustNesDb", &[]))
+                                .value_name("XML")
+                                .value_parser(clap::value_parser!(std::path::PathBuf))
+                                .value_hint(clap::ValueHint::FilePath),
+                        )
+                        .group(
+                            clap::ArgGroup::new("header")
+                                .args(["kind", "from", "nes-db"])
+                                .required(true),
+                        ),
+                ),
         )
         .subcommand(
             Command::new("playlist")

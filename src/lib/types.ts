@@ -90,7 +90,7 @@ export type Rule =
   | {
       /** ROMs and disc images named by the DATs (one path per line in `dats`). */
       type: "rom"; dats: string; looseName: string; archiveName: string;
-      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string;
+      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; backup: boolean; untrim: boolean; unswap: boolean; unheader: boolean;
       /** One game per family, and how it is chosen (see Rust's `rom::select`). */
       oneGame: boolean; regions: string; outsideRegions: boolean; languages: string; kinds: string; criteria: string;
     }
@@ -906,6 +906,8 @@ export interface RomFile {
   extra?: number;
   /** For an archive that holds a whole game: the files inside with other names than the DAT's, (now, in the DAT). */
   inside?: [string, string][];
+  /** For a loose file: what it needs to be the DAT's file, written so when renamed (Rust's `headers::Fix`). */
+  fix?: { skip: number; swap: "Pairs" | "Words" | null; pad: [number, number] | null; size: number; crc32: number } | null;
   /** With one ROM per game: what became of its game in the choice. */
   pick?: RomPick;
 }
@@ -1067,6 +1069,21 @@ export interface RomPlanGame {
 }
 
 /** A rebuild plan at a glance: the counts and the first sets. */
+/** A change made to ROM files one by one (Rust's `rom::adjust::Action`). */
+export type RomAdjustAction =
+  | { kind: "untrim"; fill: number | null }
+  | { kind: "trim" }
+  | { kind: "n64"; to: "z64" | "v64" | "n64" }
+  | { kind: "strip" }
+  | { kind: "insert"; header: { kind: "snes" } | { kind: "lynx" } | { kind: "fds" } | { kind: "nesDb"; file: string } | { kind: "from"; file: string } };
+/** What it made (Rust's `adjust::Outcome`). */
+export interface RomAdjustOutcome {
+  items: { from: string; path: string; ok: boolean; text: string }[];
+  made: number;
+  replaced: number;
+  historyId: string | null;
+  stopped: boolean;
+}
 export interface RomChdOutcome {
   items: { path: string; ok: boolean; text: string; damaged: boolean }[];
   made: number;
@@ -1102,6 +1119,6 @@ export interface RomRebuilt {
 
 /** The options of a rebuild (the Rust ones). */
 export interface RomRebuildOptions {
-  dest: string; mode: "split" | "merged" | "nonMerged" | "standalone"; output: "zip" | "zipZstd" | "sevenZ" | "folders";
+  dest: string; mode: "split" | "merged" | "nonMerged" | "standalone"; output: "zip" | "zipZstd" | "sevenZ" | "folders" | "loose";
   byDat: boolean; partial: boolean; quarantine: string | null; link?: "copy" | "hard" | "soft";
 }

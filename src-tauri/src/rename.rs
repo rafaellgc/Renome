@@ -131,6 +131,12 @@ pub(crate) async fn apply(
     overrides: Overrides,
     mut view: View,
 ) -> Result<Applied, String> {
+    // The rules on, as the shared flow reads them.
+    let rules: Vec<Value> = steps
+        .iter()
+        .filter(|s| s.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+        .filter_map(|s| s.get("rule").cloned())
+        .collect();
     let steps = rule_steps(steps, &mut view)?;
     let sent = view.send_to.as_ref().map(|s| s.copy);
     let stop = stop_signal(&app);
@@ -146,7 +152,10 @@ pub(crate) async fn apply(
         view.protected = protected_dirs();
         // Recompute the preview here to apply exactly what is visible and valid right now.
         let plan = renome_core::preview(&s.files, &steps, &overrides, &view);
-        let ops = plan.operations();
+        // The archives rewritten after the renames are written straight to
+        // their place: the renames leave them (`flow::after::rom_direct`).
+        let direct = renome_services::flow::after::rom_direct(&rules, &plan);
+        let ops = renome_services::flow::after::operations(&plan, &direct);
         // The photo rule's "set the file date": each photo's date, by path.
         let touch: HashMap<PathBuf, i64> = plan
             .items
@@ -260,7 +269,8 @@ pub(crate) async fn after_rename(
         .or_else(|| state.shown.locked().clone())
         .unwrap_or_default();
     let moved: HashMap<PathBuf, PathBuf> = done.into_iter().collect();
-    let jobs = after::plan(&rules, &preview, &chosen, &moved);
+    let direct = after::rom_direct(&rules, &preview);
+    let jobs = after::plan_with(&rules, &preview, &chosen, &moved, &direct);
     let services = after::Services {
         tmdb_key,
         tmdb_lang,

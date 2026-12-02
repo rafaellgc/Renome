@@ -43,6 +43,20 @@ fn zip_is(path: &Path, zstd: bool) -> bool {
     })
 }
 
+/// Whether an archive is not in `output` yet (a zip's compression is read
+/// from it); not an archive: no.
+pub fn needs(path: &Path, output: Output) -> bool {
+    let Some(kind) = kind_of(path) else {
+        return false;
+    };
+    !match (output, kind) {
+        (Output::Zip, "zip") => zip_is(path, false),
+        (Output::ZipZstd, "zip") => zip_is(path, true),
+        (Output::SevenZ, "7z") => true,
+        _ => false,
+    }
+}
+
 /// The options a conversion of the folder `dir` runs with: the new
 /// archives beside the old ones, which go to `originals` (default
 /// `_replaced` in `dir`).
@@ -98,21 +112,17 @@ pub fn plan_files(
             return Ok(None);
         }
         progress(n as u64, total);
-        let Some(kind) = kind_of(path) else { continue };
-        let already = match (o.output, kind) {
-            (Output::Zip, "zip") => zip_is(path, false),
-            (Output::ZipZstd, "zip") => zip_is(path, true),
-            (Output::SevenZ, "7z") => true,
-            _ => false,
-        };
-        if already {
+        if kind_of(path).is_none() {
+            continue;
+        }
+        if !needs(path, o.output) {
             plan.totals.same += 1;
             continue;
         }
         let target = match o.output {
             Output::Zip | Output::ZipZstd => path.with_extension("zip"),
             Output::SevenZ => path.with_extension("7z"),
-            Output::Folders => path.with_extension(""),
+            Output::Folders | Output::Loose => path.with_extension(""),
         };
         let name = path
             .file_stem()

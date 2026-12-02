@@ -24,6 +24,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("chd", m)) => chd(m),
         Some(("playlist", m)) => playlist(m),
         Some(("patch", m)) => patch(m),
+        Some(("adjust", m)) => adjust(m),
         Some(("rename-inside", m)) => rename_inside(m),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
@@ -492,6 +493,7 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
     };
     let output = match m.get_one::<String>("format").map(String::as_str) {
         Some("folders") => Output::Folders,
+        Some("loose") => Output::Loose,
         Some("7z") => Output::SevenZ,
         Some("zip-zstd") => Output::ZipZstd,
         _ => Output::Zip,
@@ -509,6 +511,7 @@ fn rebuild(m: &ArgMatches) -> Result<Exit, String> {
             _ => rebuild::Link::Copy,
         },
         replaced: m.get_one::<PathBuf>("replaced").cloned(),
+        discard: false,
         ignore: many(m, "ignore").into_iter().cloned().collect(),
         extensions: many(m, "ext").into_iter().cloned().collect(),
         threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
@@ -806,6 +809,100 @@ fn patch(m: &ArgMatches) -> Result<Exit, String> {
         }
     }
     Ok(if done.items.iter().any(|i| !i.ok) {
+        Exit::Failed
+    } else {
+        Exit::Done
+    })
+}
+
+/// `rom adjust untrim|trim|n64|strip-header|add-header PATHS`: ROM files
+/// changed one by one, the new files beside the originals (or in
+/// `--out-dir`, or in their place with `--replace`); the work is
+/// `renome_services::adjust`.
+fn adjust(m: &ArgMatches) -> Result<Exit, String> {
+    use rom::adjust::{Action, Header, Order};
+    let Some((name, a)) = m.subcommand() else {
+        return Ok(Exit::Usage);
+    };
+    let text = |k: &str| a.get_one::<String>(k).map(String::as_str);
+    let action = match name {
+        "untrim" => Action::Untrim {
+            fill: match text("fill") {
+                Some("00") => Some(0),
+                Some("ff") => Some(0xFF),
+                _ => None,
+            },
+        },
+        "trim" => Action::Trim,
+        "n64" => Action::N64 {
+            to: match text("to") {
+                Some("v64") => Order::V64,
+                Some("n64") => Order::N64,
+                _ => Order::Z64,
+            },
+        },
+        "strip-header" => Action::Strip,
+        "add-header" => Action::Insert {
+            header: match (
+                a.get_one::<PathBuf>("from"),
+                a.get_one::<PathBuf>("nes-db"),
+                text("kind"),
+            ) {
+                (Some(f), _, _) => Header::From(f.clone()),
+                (None, Some(db), _) => Header::NesDb(db.clone()),
+                (None, None, Some("lynx")) => Header::Lynx,
+                (None, None, Some("fds")) => Header::Fds,
+                _ => Header::Snes,
+            },
+        },
+        _ => return Ok(Exit::Usage),
+    };
+    let inputs: Vec<PathBuf> = a
+        .get_many::<PathBuf>("paths")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    let out_dir = a.get_one::<PathBuf>("out-dir").cloned();
+    let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
+    let history = renome_core::History::new(renome_services::history_dir());
+    let progress = |done: u64, total: u64| {
+        if out::live() && total > 0 {
+            eprint!("\r{}   ", t("romScanning", &[("p", &(done * 100 / total))]));
+            if done == total {
+                eprintln!();
+            }
+        }
+    };
+    let done = renome_services::adjust::run(
+        &inputs,
+        &action,
+        out_dir.as_deref(),
+        a.get_flag("replace"),
+        &history,
+        &progress,
+        &crate::stop::requested,
+    );
+    if out::json() {
+        println!(
+            "{}",
+            serde_json::to_string(&done).map_err(|e| e.to_string())?
+        );
+    } else {
+        for i in &done.items {
+            if i.ok {
+                println!("{}: {}", out::path(&i.path), t("romAdjustMadeOne", &[]));
+            } else {
+                let (key, detail) = i.text.split_once(": ").unwrap_or((&i.text, ""));
+                out::error(&format!("{}: {} {detail}", out::path(&i.from), t(key, &[])));
+            }
+        }
+        out::note(&t("romAdjustDone", &[("n", &done.made)]));
+        if done.replaced > 0 {
+            out::note(&t("romAdjustReplacedN", &[("n", &done.replaced)]));
+        }
+    }
+    Ok(if done.stopped {
+        Exit::Stopped
+    } else if done.items.iter().any(|i| !i.ok) {
         Exit::Failed
     } else {
         Exit::Done

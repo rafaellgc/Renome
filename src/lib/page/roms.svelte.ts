@@ -11,7 +11,7 @@ import { notify } from "$lib/dialogs.svelte";
 import { saveSettings, settings } from "$lib/settings.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomRecognition, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
+import type { RomRecognition, RomAdjustAction, RomAdjustOutcome, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
 
 /** One ROM per game, as the rule says it (see `rules.rs`). */
@@ -48,7 +48,7 @@ export interface RomDatState {
 }
 
 /** The ROM windows. */
-export type RomTool = "library" | "select" | "report" | "rebuild" | "chd" | "playlist" | "patch" | "makeDat" | "diff";
+export type RomTool = "library" | "select" | "report" | "rebuild" | "chd" | "playlist" | "patch" | "adjust" | "makeDat" | "diff";
 
 export class Roms {
   #ctx: PageCtx;
@@ -82,6 +82,7 @@ export class Roms {
   /** What the other tools did last, or why they could not. */
   chdOutcome = $state<RomChdOutcome | null>(null);
   patchOutcome = $state<RomPatchOutcome | null>(null);
+  adjustOutcome = $state<RomAdjustOutcome | null>(null);
   playlistOutcome = $state<RomPlaylistOutcome | null>(null);
   /** A DAT made from a folder: its games and files. */
   madeDat = $state<{ games: number; files: number } | null>(null);
@@ -434,6 +435,7 @@ export class Roms {
     this.rebuildError = "";
     this.chdOutcome = null;
     this.patchOutcome = null;
+    this.adjustOutcome = null;
     this.playlistOutcome = null;
     this.madeDat = null;
     this.diffText = "";
@@ -550,6 +552,18 @@ export class Roms {
     this.toolError = "";
     try {
       this.patchOutcome = await api.romPatch(rom, patches, outDir, fixSums);
+    } catch (e) {
+      this.toolError = tError(e);
+    }
+  }
+
+  /** Changes the ROM files picked one by one (restored, trimmed, another order of bytes, a header off or on). */
+  async runAdjust(action: RomAdjustAction, inputs: string[], outDir: string | null, replace: boolean) {
+    if (this.progress || !inputs.length) return;
+    this.adjustOutcome = null;
+    this.toolError = "";
+    try {
+      this.adjustOutcome = await this.#run(() => api.romAdjust(action, inputs, outDir, replace));
     } catch (e) {
       this.toolError = tError(e);
     }

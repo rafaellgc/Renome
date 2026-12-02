@@ -15,15 +15,19 @@
 
   let dest = $state("");
   let mode = $state<RomRebuildOptions["mode"]>("split");
-  let output = $state<RomRebuildOptions["output"]>("zip");
+  /** Games of several files (arcade, discs): sets and their arrangement;
+   *  one file a game (a console): loose files by default, no arrangement. */
+  const multi = untrack(() => !!roms.active?.multi);
+  let output = $state<RomRebuildOptions["output"]>(multi ? "zip" : "loose");
   let byDat = $state(false);
   let partial = $state(false);
   let useQuarantine = $state(false);
   let quarantine = $state("");
   let link = $state<"copy" | "hard" | "soft">("copy");
 
-  /** Links only for sets in folders, and never with the quarantine (it moves the originals). */
-  const canLink = $derived(output === "folders" && !useQuarantine);
+  /** Links only for sets in folders or loose files, and never with the quarantine (it moves the originals). */
+  const filed = $derived(output === "folders" || output === "loose");
+  const canLink = $derived(filed && !useQuarantine);
   const options = (): RomRebuildOptions => ({ dest, mode, output, byDat, partial, quarantine: useQuarantine && quarantine ? quarantine : null, link: canLink ? link : "copy" });
   const ready = $derived(!!dest.trim() && (!useQuarantine || !!quarantine.trim()));
 
@@ -46,8 +50,10 @@
         <option value="zipZstd">{t("romRebuildZipZstd")}</option>
         <option value="sevenZ">{t("romRebuildSevenZ")}</option>
         <option value="folders">{t("romRebuildFolders")}</option>
+        <option value="loose">{t("romRebuildLoose")}</option>
       </select>
     </label>
+    {#if multi}
     <label class="grow">{t("romRebuildMode")}
       <select bind:value={mode}>
         <option value="split">{t("romRebuildSplit")}</option>
@@ -56,9 +62,10 @@
         <option value="standalone">{t("romRebuildStandalone")}</option>
       </select>
     </label>
+    {/if}
   </div>
-  <p class="hint">{t("romRebuildModeHint")}</p>
-  {#if output === "folders"}
+  {#if multi}<p class="hint">{t("romRebuildModeHint")}</p>{/if}
+  {#if filed}
     <label>{t("romRebuildLink")}
       <select bind:value={link} disabled={!canLink}>
         <option value="copy">{t("romRebuildLinkCopy")}</option>

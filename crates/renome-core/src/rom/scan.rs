@@ -53,6 +53,16 @@ pub struct Options {
     /// The name of an archive that holds a whole game.
     pub archive_name: String,
     pub dest: Option<Dest>,
+    /// A loose ROM found trimmed is written whole (filled up to the DAT's
+    /// size) when it is named.
+    pub untrim: bool,
+    /// A loose Nintendo 64 image in another order of bytes is written in
+    /// the DATs' order (and named `.z64`, as the DAT) when it is named.
+    pub unswap: bool,
+    /// A loose ROM found through what follows its header is written
+    /// without it when it is named, for a DAT that says it is headerless
+    /// ([`super::headers::headerless_dat`]).
+    pub unheader: bool,
 }
 
 impl Default for Options {
@@ -67,6 +77,9 @@ impl Default for Options {
             loose_name: "{file}".into(),
             archive_name: "{game}".into(),
             dest: None,
+            untrim: false,
+            unswap: false,
+            unheader: false,
         }
     }
 }
@@ -366,6 +379,12 @@ pub struct FileResult {
     /// files no DAT knows, which are left out (name now, empty).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inside: Vec<(String, String)>,
+    /// For a loose file: what it needs to be the DAT's file, when it is
+    /// written so as it is named (trimmed, another order of bytes, a
+    /// header the DAT does not count; see [`Options::untrim`] and the two
+    /// after it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<super::headers::Fix>,
     /// With one game per family: what became of its game in the choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<super::select::Pick>,
@@ -658,6 +677,10 @@ struct Found {
     refs: Vec<Ref>,
     /// A Nintendo 64 image found through the DATs' order of its bytes.
     swap: Option<super::headers::Swap>,
+    /// How it was found when not as it is: the header left off, the order
+    /// of bytes, the fill of a trimmed ROM (`size`/`crc32`: what it is
+    /// then).
+    fix: Option<super::headers::Fix>,
 }
 
 /// Characters a file name cannot have on some system, and the dots and
@@ -775,7 +798,9 @@ fn render(pattern: &str, dat: &Dat, e: &Entry, item: Option<&Item>) -> String {
     clean(&out)
 }
 
-pub(super) fn walk(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
+/// The files under `roots` (a file given is itself), with the root each
+/// is under.
+pub fn walk(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
     let mut out = Vec::new();
     for (r, root) in roots.iter().enumerate() {
         if root.is_file() {
@@ -1146,6 +1171,14 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
             };
             let mut hashes = i.hashes;
             let mut swap = None;
+            let mut fix = None;
+            let fixed = |h: &Hashes, skip: usize, swap, pad| super::headers::Fix {
+                skip,
+                swap,
+                pad,
+                size: h.size,
+                crc32: h.crc32,
+            };
             let mut refs = hashes
                 .as_ref()
                 .map(|h| index.candidates(h))
@@ -1153,12 +1186,13 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
             // Nothing as it is: the file may be a ROM with a header the DATs
             // do not count (it is named for what follows the header).
             if refs.is_empty()
-                && let Some((_, h)) = &i.headerless
+                && let Some((skip, h)) = &i.headerless
             {
                 let r = index.candidates(h);
                 if !r.is_empty() {
                     refs = r;
                     hashes = Some(*h);
+                    fix = Some(fixed(h, *skip, None, None));
                 }
             }
             // Or an image whose bytes are in another order.
@@ -1170,15 +1204,17 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
                     refs = r;
                     hashes = Some(*h);
                     swap = Some(*sw);
+                    fix = Some(fixed(h, 0, Some(*sw), None));
                 }
             }
             // Or a ROM whose end was left off.
             if refs.is_empty() {
-                for (_, h) in &i.padded {
+                for (fill, h) in &i.padded {
                     let r = index.candidates(h);
                     if !r.is_empty() {
                         refs = r;
                         hashes = Some(*h);
+                        fix = Some(fixed(h, 0, None, Some((*fill, h.size))));
                         break;
                     }
                 }
@@ -1189,6 +1225,7 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
                 hashes,
                 refs,
                 swap,
+                fix,
             });
         }
         if c.broken {
@@ -1201,6 +1238,7 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
                 hashes: None,
                 refs: Vec::new(),
                 swap: None,
+                fix: None,
             });
         }
     }
@@ -1340,6 +1378,11 @@ fn plan(
             missing,
             extra: if trimmed { unknown.len() } else { 0 },
             inside,
+            fix: if archive {
+                None
+            } else {
+                loose_fix(index, parts[0], &dat, &game, opts)
+            },
             pick: None,
         };
         // Two copies of one file: only the first is named.
@@ -1349,6 +1392,7 @@ fn plan(
         {
             result.fate = Fate::Repeated;
             result.name = None;
+            result.fix = None;
         }
         report.files.insert(path.to_path_buf(), result);
         if !archive
@@ -1469,6 +1513,27 @@ fn plan_left_alone(
         result.fate = Fate::Partial;
     }
     report.files.insert(path.to_path_buf(), result);
+}
+
+/// What a loose file needs to be written as the DAT's file, when the
+/// options say it is (a header only for a DAT that is headerless).
+fn loose_fix(
+    index: &Index,
+    f: &Found,
+    dat: &str,
+    game: &str,
+    opts: &Options,
+) -> Option<super::headers::Fix> {
+    f.fix.filter(|x| {
+        (x.pad.is_some() && opts.untrim)
+            || (x.swap.is_some() && opts.unswap)
+            || (x.skip > 0
+                && opts.unheader
+                && locate(index, f, dat, game).is_some_and(|r| {
+                    let d = index.dats[r.dat as usize];
+                    super::headers::headerless_dat(&d.name, &d.description)
+                }))
+    })
 }
 
 /// The reference of the DAT and game named, among what `f` was found to be.
@@ -1613,7 +1678,7 @@ fn loose_name(index: &Index, f: &Found, opts: &Options, report: &mut Report) -> 
             let entry = index.entry(*r);
             let name = render(&opts.loose_name, dat, entry, Some(index.item(*r)));
             (
-                swapped_extension(name, f.swap, &current),
+                swapped_extension(name, f.swap.filter(|_| !opts.unswap), &current),
                 dat,
                 entry.name.as_str(),
             )

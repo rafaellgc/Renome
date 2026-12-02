@@ -652,6 +652,20 @@ pub fn tags(i: &PreviewItem, warn_windows: bool) -> Vec<Tag> {
             line("romRowDroppedTip", r.extra),
         ));
     }
+    // A loose ROM written as the DAT's file when it is renamed.
+    if let Some(r) = &i.rom
+        && r.fate == renome_core::rom::Fate::Identified
+        && let Some(f) = &r.fix
+    {
+        let (key, tip) = if f.pad.is_some() {
+            ("romRowUntrim", "romRowUntrimTip")
+        } else if f.swap.is_some() {
+            ("romRowUnswap", "romRowUnswapTip")
+        } else {
+            ("romRowUnheader", "romRowUnheaderTip")
+        };
+        out.push(tag("name", line(key, 1), line(tip, 1)));
+    }
     // One game per family: a version kept with a better one in the DAT,
     // or a version outside the choice.
     if let Some(r) = &i.rom
@@ -762,6 +776,7 @@ pub fn troubles(r: &super::after::Report) -> Vec<Trouble> {
                 "packing" => ("romPackTitle", count("romPacksN")),
                 "romInside" => ("romInsideStage", count("romInsideN")),
                 "romConvert" => ("romConvertStage", count("romConvertedN")),
+                "romFix" => ("romFixStage", count("romFixedN")),
                 "subTools" => (
                     "subToolsTitle",
                     r.lines

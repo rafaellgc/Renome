@@ -57,6 +57,10 @@ pub enum Output {
     /// One 7z per game, every file compressed on its own (not solid), so
     /// one file can be read without unpacking the others.
     SevenZ,
+    /// A game of one file is that file, loose in the folder (what a
+    /// console's collection is); a game of several files is a folder, as
+    /// with [`Output::Folders`].
+    Loose,
 }
 
 /// How a loose file or a disk image gets into a set made as folders:
@@ -86,11 +90,18 @@ pub struct Options {
     /// Send the files used to this folder instead of leaving them
     /// (archives only when everything in them was used).
     pub quarantine: Option<PathBuf>,
-    /// Link instead of copy (folders only, loose files and disk images);
+    /// Link instead of copy (folders and loose output only, loose files
+    /// and disk images);
     /// where the system does not allow it, the file is copied.
     pub link: Link,
     /// Where what a new set replaces goes (default: `_replaced` in `dest`).
     pub replaced: Option<PathBuf>,
+    /// No copy of the originals is kept: what a new set replaces, and the
+    /// archive it was made of (each set from one archive of
+    /// [`Plan::movable`]), are deleted once the set is in its place. Undo
+    /// brings the new set back to where its archive was (the original
+    /// itself is gone). `quarantine` and `replaced` are not used.
+    pub discard: bool,
     pub ignore: Vec<String>,
     pub extensions: Vec<String>,
     pub threads: usize,
@@ -110,6 +121,7 @@ impl Default for Options {
             quarantine: None,
             link: Link::Copy,
             replaced: None,
+            discard: false,
             ignore: Vec::new(),
             extensions: Vec::new(),
             threads: 0,
@@ -791,6 +803,11 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
                 .collect(),
         ),
         (Output::SevenZ, false) => sevenz_contents(target),
+        (Output::Loose, false) => match items {
+            [i] if i.disk => return disk_action(target, i),
+            [i] => file_sum(target).map(|(size, crc)| vec![(i.name.clone(), size, crc)]),
+            _ => None,
+        },
         _ => None,
     };
     let Some(have) = have else {
@@ -805,6 +822,57 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
     } else {
         Action::Replace
     }
+}
+
+/// The size and CRC32 of whole files (with their header), loose or in a
+/// zip or 7z (read from its list); kept, an archive's list is read once.
+#[derive(Default)]
+struct Wholes {
+    lists: HashMap<PathBuf, Option<Contents>>,
+}
+
+/// What an archive holds: name, size, CRC of each file.
+type Contents = Vec<(String, u64, u32)>;
+
+impl Wholes {
+    fn of(&mut self, o: &Origin) -> Option<(u64, u32)> {
+        let Some(inner) = &o.inner else {
+            return file_sum(&o.path);
+        };
+        let list = self.lists.entry(o.path.clone()).or_insert_with(|| {
+            match o
+                .path
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .as_deref()
+            {
+                Some("zip") => zip_contents(&o.path),
+                Some("7z") => sevenz_contents(&o.path),
+                _ => None,
+            }
+        });
+        list.as_ref()?
+            .iter()
+            .find(|(n, _, _)| n == inner)
+            .map(|(_, size, crc)| (*size, *crc))
+    }
+}
+
+/// The size and CRC32 of a file.
+fn file_sum(path: &Path) -> Option<(u64, u32)> {
+    let mut f = File::open(path).ok()?;
+    let mut h = crc32fast::Hasher::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut size = 0u64;
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        size += n as u64;
+    }
+    Some((size, h.finalize()))
 }
 
 /// The name of a file as it was found: the last part of its path, or of its
@@ -1005,7 +1073,7 @@ pub fn plan(
         if o.quarantine.is_some() {
             return Err("romLinkQuarantine".into());
         }
-        if o.output != Output::Folders {
+        if !matches!(o.output, Output::Folders | Output::Loose) {
             return Err("romLinkFolders".into());
         }
     }
@@ -1022,7 +1090,9 @@ pub fn plan(
     let mut plan = Plan::default();
     let mut taken: HashSet<PathBuf> = HashSet::new();
     let mut used: HashMap<PathBuf, HashSet<Option<String>>> = HashMap::new();
+    let mut wholes = Wholes::default();
     for dat in dats {
+        let keep_headers = !super::headers::headerless_dat(&dat.name, &dat.description);
         let folder = if o.by_dat {
             o.dest.join(clean(&dat.name))
         } else {
@@ -1049,7 +1119,7 @@ pub fn plan(
                 };
                 match sources.find(si.item) {
                     Some(s) => {
-                        let it = PlanItem {
+                        let mut it = PlanItem {
                             name: if is_disk { disk_file(&rel) } else { rel },
                             size: s.hashes.size,
                             crc32: s.hashes.crc32,
@@ -1057,8 +1127,18 @@ pub fn plan(
                             disk: is_disk,
                             sha1: s.hashes.sha1.filter(|_| is_disk),
                         };
+                        // A header the DAT does not count stays, but for a
+                        // DAT that says it is headerless: emulators want it.
+                        if keep_headers
+                            && it.from.skip > 0
+                            && let Some((size, crc)) = wholes.of(&it.from)
+                        {
+                            it.from.skip = 0;
+                            it.size = size;
+                            it.crc32 = crc;
+                        }
                         // Beside the game's zip or 7z, a disk is a file of its own.
-                        if is_disk && o.output != Output::Folders {
+                        if is_disk && !matches!(o.output, Output::Folders | Output::Loose) {
                             disks.push(it);
                         } else {
                             items.push(it);
@@ -1132,10 +1212,16 @@ pub fn plan(
                 }
                 continue;
             }
-            let target = match o.output {
+            // Loose: a game of one file is the file; of several, a folder.
+            let own = match o.output {
+                Output::Loose if items.len() > 1 => Some(Output::Folders),
+                _ => None,
+            };
+            let target = match own.unwrap_or(o.output) {
                 Output::Zip | Output::ZipZstd => folder.join(format!("{file}.zip")),
                 Output::Folders => folder.join(&file),
                 Output::SevenZ => folder.join(format!("{file}.7z")),
+                Output::Loose => folder.join(&items[0].name),
             };
             if !taken.insert(PathBuf::from(target.to_string_lossy().to_lowercase())) {
                 plan.conflicts.push(Conflict {
@@ -1146,7 +1232,7 @@ pub fn plan(
                 });
                 continue;
             }
-            let action = action_for(&target, o.output, &items);
+            let action = action_for(&target, own.unwrap_or(o.output), &items);
             if complete {
                 plan.totals.complete += 1;
             } else {
@@ -1176,7 +1262,7 @@ pub fn plan(
                 items,
                 missing,
                 disk: false,
-                output: None,
+                output: own,
             });
         }
     }
@@ -1208,6 +1294,8 @@ pub struct Outcome {
     pub replaced: usize,
     pub same: usize,
     pub moved: usize,
+    /// Originals deleted (with [`Options::discard`]).
+    pub discarded: usize,
     /// (what, why: text keys or system messages).
     pub errors: Vec<(PathBuf, String)>,
     pub stopped: bool,
@@ -1477,6 +1565,15 @@ pub fn run(
         .filter(|g| g.action != Action::Same)
         .cloned()
         .collect();
+    // The one archive each set is made of (before the staging points the
+    // sets at what it takes out of 7z and RAR).
+    let sources: Vec<Option<PathBuf>> = todo
+        .iter()
+        .map(|g| {
+            let s = &g.items.first()?.from.path;
+            g.items.iter().all(|i| &i.from.path == s).then(|| s.clone())
+        })
+        .collect();
     let stage_dir = o.dest.join(format!(".renome-stage-{}", std::process::id()));
     let mut refs: Vec<&mut GamePlan> = todo.iter_mut().collect();
     match stage(&mut refs, &stage_dir, cancelled) {
@@ -1504,7 +1601,8 @@ pub fn run(
         // The sets written so far, of all (the moves after count bytes).
         (hooks.progress)(n as u64, todo.len() as u64);
         let temp = new_path(&g.target);
-        if g.disk
+        let output = g.output.unwrap_or(o.output);
+        if (g.disk || output == Output::Loose)
             && let Some(dir) = temp.parent()
         {
             // The folders this makes are the run's, so the undo takes them.
@@ -1525,7 +1623,6 @@ pub fn run(
         }
         let _ = fs::remove_file(&temp);
         let _ = fs::remove_dir_all(&temp);
-        let output = g.output.unwrap_or(o.output);
         let r: Result<bool, String> = match output {
             _ if g.disk => g
                 .items
@@ -1546,6 +1643,15 @@ pub fn run(
                     .map(|p| p.is_some())
             }
             Output::SevenZ => write_sevenz(&temp, &g.items, cancelled),
+            Output::Loose => match g.items.as_slice() {
+                [i] if i.disk => place_disk(o.link, &i.from.path, &temp, i.size, i.sha1),
+                [i] if linkable(o.link, i) => {
+                    place_file(o.link, &i.from.path, &temp, i.size, i.crc32)
+                }
+                [i] => copy_checked(&i.from.path, &temp, i.size, i.crc32),
+                _ => Err("romRebuildSource".to_string()),
+            }
+            .map(|()| true),
             Output::Folders => g
                 .items
                 .iter()
@@ -1594,7 +1700,7 @@ pub fn run(
     let mut replaced_at: HashMap<PathBuf, usize> = HashMap::new();
     for (n, _) in &built {
         let g = &todo[*n];
-        if g.action == Action::Replace {
+        if g.action == Action::Replace && !o.discard {
             let rel = g.target.strip_prefix(&o.dest).unwrap_or(&g.target);
             let mut to = replaced_dir.join(rel);
             let mut k = 1;
@@ -1619,7 +1725,7 @@ pub fn run(
     }
     let replaced_n = ops.len();
     let mut quarantined = 0usize;
-    if let Some(q) = &o.quarantine {
+    if let Some(q) = o.quarantine.as_ref().filter(|_| !o.discard) {
         // Only when every set that was to be made was made.
         if built.len() < todo.len() {
             out.errors
@@ -1662,6 +1768,10 @@ pub fn run(
         .min(quarantined);
     // 3. The sets into their places.
     let mut created: Vec<PathBuf> = Vec::new();
+    // Without copies: the archives each set was made of, gone once it is
+    // placed; undo brings the set back to where its archive was.
+    let movable: HashSet<&PathBuf> = plan.movable.iter().collect();
+    let mut back: Vec<Operation> = Vec::new();
     for (n, temp) in &built {
         let g = &todo[*n];
         let blocked = replaced_at
@@ -1674,15 +1784,57 @@ pub fn run(
             out.errors.push((g.target.clone(), "romPackExists".into()));
             continue;
         }
+        // Without copies, what the set replaces steps aside until the set
+        // is in, then goes.
+        let old = (o.discard && g.action == Action::Replace && g.target.exists()).then(|| {
+            let mut name = g.target.file_name().unwrap_or_default().to_os_string();
+            name.push(".renome-old");
+            g.target.with_file_name(name)
+        });
+        if let Some(old) = &old
+            && let Err(e) = fs::rename(&g.target, old)
+        {
+            let _ = fs::remove_file(temp);
+            let _ = fs::remove_dir_all(temp);
+            out.errors.push((g.target.clone(), e.to_string()));
+            continue;
+        }
         match fs::rename(temp, &g.target) {
             Ok(()) => {
+                if let Some(old) = &old {
+                    let _ = fs::remove_file(old);
+                    let _ = fs::remove_dir_all(old);
+                    out.discarded += 1;
+                }
+                let source = sources[*n]
+                    .as_ref()
+                    .filter(|s| o.discard && movable.contains(s) && **s != g.target);
+                if let Some(source) = source
+                    && fs::remove_file(source).is_ok()
+                {
+                    out.discarded += 1;
+                    // The set alone stands for its archive now: undo takes
+                    // it back there (with the set's own extension).
+                    let mut to = source.clone();
+                    if let Some(e) = g.target.extension() {
+                        to.set_extension(e);
+                    }
+                    back.push(Operation {
+                        from: to,
+                        to: g.target.clone(),
+                        copy: false,
+                        within: None,
+                    });
+                    out.made += 1;
+                    continue;
+                }
                 out.made += 1;
                 if g.action == Action::Replace {
                     out.replaced += 1;
                 }
                 match g.output.unwrap_or(o.output) {
                     _ if g.disk => created.push(g.target.clone()),
-                    Output::Zip | Output::ZipZstd | Output::SevenZ => {
+                    Output::Zip | Output::ZipZstd | Output::SevenZ | Output::Loose => {
                         created.push(g.target.clone())
                     }
                     Output::Folders => {
@@ -1704,11 +1856,19 @@ pub fn run(
                 }
             }
             Err(e) => {
+                if let Some(old) = &old {
+                    let _ = fs::rename(old, &g.target);
+                }
                 let _ = fs::remove_file(temp);
                 let _ = fs::remove_dir_all(temp);
                 out.errors.push((g.target.clone(), e.to_string()));
             }
         }
+    }
+    if let Some(id) = &id
+        && !back.is_empty()
+    {
+        let _ = history.add_moved(id, &back);
     }
     // New folders last: the undo takes the files first, deepest folder first.
     let mut dirs: Vec<PathBuf> = new_dirs.into_iter().filter(|d| d.exists()).collect();

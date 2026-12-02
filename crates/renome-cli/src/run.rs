@@ -557,7 +557,7 @@ fn finish(
     let (exit, report) = if preview.changed == 0 {
         (Exit::Done, renome_core::ApplyReport::default())
     } else {
-        rename(preview, to.map(|_| m.get_flag("copy")))?
+        rename(preview, rules_on, to.map(|_| m.get_flag("copy")))?
     };
     if !m.get_flag("no-server") {
         for note in runtime()?.block_on(crate::servers::tell(settings, &report.done)) {
@@ -594,11 +594,15 @@ fn finish(
 /// stderr; what failed is listed.
 fn rename(
     preview: &Preview,
+    rules: &[Value],
     sent: Option<bool>,
 ) -> Result<(Exit, renome_core::ApplyReport), String> {
     let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
     let history = renome_core::History::new(renome_services::history_dir());
-    let ops = preview.operations();
+    // The archives rewritten after the renames are written straight to
+    // their place: the renames leave them (`flow::after::rom_direct`).
+    let direct = renome_services::flow::after::rom_direct(rules, preview);
+    let ops = renome_services::flow::after::operations(preview, &direct);
     let touch: HashMap<PathBuf, i64> = preview
         .items
         .iter()

@@ -1297,6 +1297,28 @@ pub const RULES: &[RuleSpec] = &[
                 Some("romPackAsHint"),
             ),
             o(
+                "backup",
+                Kind::Bool,
+                YES,
+                "romBackup",
+                Some("romBackupHint"),
+            ),
+            o(
+                "untrim",
+                Kind::Bool,
+                YES,
+                "romUntrim",
+                Some("romUntrimHint"),
+            ),
+            o("unswap", Kind::Bool, NO, "romUnswap", Some("romUnswapHint")),
+            o(
+                "unheader",
+                Kind::Bool,
+                YES,
+                "romUnheader",
+                Some("romUnheaderHint"),
+            ),
+            o(
                 "oneGame",
                 Kind::Bool,
                 NO,

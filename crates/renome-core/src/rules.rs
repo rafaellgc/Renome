@@ -562,6 +562,23 @@ pub enum Rule {
         /// are converted to: `zip`, `zipZstd`, `sevenZ` or `folders`.
         #[serde(default = "rom_pack_as")]
         pack_as: String,
+        /// A rewritten archive's original is kept: left at the source when
+        /// the new one goes elsewhere, in `_replaced` when it is rewritten
+        /// in place. Off: deleted once the new one is checked.
+        #[serde(default = "yes")]
+        backup: bool,
+        /// A loose ROM found trimmed is written whole (filled up to the
+        /// DAT's size) as it is named.
+        #[serde(default = "yes")]
+        untrim: bool,
+        /// A loose Nintendo 64 image in another order of bytes (`.v64`,
+        /// `.n64`) is written in the DATs' order (`.z64`) as it is named.
+        #[serde(default)]
+        unswap: bool,
+        /// A loose ROM's header is taken off as it is named, for a DAT that
+        /// says it is headerless.
+        #[serde(default = "yes")]
+        unheader: bool,
         /// Which games are looked at: one term per line (text, `/regex/`,
         /// `region:Europe`, a leading `-` leaves out); see
         /// [`crate::rom::Filter`]. Empty: all.

@@ -1850,6 +1850,102 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cmdRomAdjust",
+        [
+            "Muda arquivos de ROM um a um, sem DAT: completar ou cortar (GBA, DS, 3DS), ordem de bytes do N64, tirar ou pôr cabeçalho. O arquivo novo vai ao lado do original (ou em --out-dir, ou no lugar dele com --replace); tudo entra no Histórico",
+            "Changes ROM files one by one, with no DAT: restore or trim (GBA, DS, 3DS), N64 byte order, remove or add a header. The new file goes beside the original (or in --out-dir, or in its place with --replace); it all goes into the History",
+            "Cambia archivos de ROM uno a uno, sin DAT: completar o recortar (GBA, DS, 3DS), orden de bytes del N64, quitar o poner cabecera. El archivo nuevo va al lado del original (o en --out-dir, o en su lugar con --replace); todo va al Historial",
+        ],
+    ),
+    (
+        "cmdRomAdjustUntrim",
+        [
+            "Devolve o fim de ROMs cortadas de GBA, DS e 3DS (DS e 3DS pelo cabeçalho, GBA até a próxima potência de 2)",
+            "Gives trimmed GBA, DS and 3DS ROMs their end back (DS and 3DS by their header, GBA up to the next power of 2)",
+            "Devuelve el final de ROMs recortadas de GBA, DS y 3DS (DS y 3DS por la cabecera, GBA hasta la siguiente potencia de 2)",
+        ],
+    ),
+    (
+        "cmdRomAdjustTrim",
+        [
+            "Corta o fim vazio de ROMs de GBA, DS e 3DS (nunca abaixo do que o cabeçalho diz que é usado)",
+            "Cuts off the empty end of GBA, DS and 3DS ROMs (never below what the header says is used)",
+            "Recorta el final vacío de ROMs de GBA, DS y 3DS (nunca por debajo de lo que la cabecera dice que se usa)",
+        ],
+    ),
+    (
+        "cmdRomAdjustN64",
+        [
+            "Grava imagens de Nintendo 64 em outra ordem de bytes",
+            "Writes Nintendo 64 images in another byte order",
+            "Escribe imágenes de Nintendo 64 en otro orden de bytes",
+        ],
+    ),
+    (
+        "cmdRomAdjustStrip",
+        [
+            "Tira o cabeçalho (iNES, FDS, Atari 7800, Lynx, bloco de 512 bytes das copiadoras)",
+            "Removes the header (iNES, FDS, Atari 7800, Lynx, the copiers' 512-byte block)",
+            "Quita la cabecera (iNES, FDS, Atari 7800, Lynx, bloque de 512 bytes de las copiadoras)",
+        ],
+    ),
+    (
+        "cmdRomAdjustInsert",
+        [
+            "Põe um cabeçalho: o do Super Nintendo ou do Lynx feito do tamanho, ou o de outro arquivo (--from)",
+            "Adds a header: the Super Nintendo or Lynx one made from the size, or another file's (--from)",
+            "Pone una cabecera: la de Super Nintendo o Lynx hecha del tamaño, o la de otro archivo (--from)",
+        ],
+    ),
+    (
+        "argRomAdjustFill",
+        [
+            "O byte que completa a ROM (sem ele: 00 para GBA, FF para DS e 3DS)",
+            "The byte that fills the ROM (without it: 00 for GBA, FF for DS and 3DS)",
+            "El byte que completa la ROM (sin él: 00 para GBA, FF para DS y 3DS)",
+        ],
+    ),
+    (
+        "argRomAdjustTo",
+        [
+            "A ordem: z64 (big-endian, a dos DATs), v64 (pares trocados) ou n64 (little-endian)",
+            "The order: z64 (big-endian, the DATs'), v64 (pairs swapped) or n64 (little-endian)",
+            "El orden: z64 (big-endian, el de los DATs), v64 (pares cambiados) o n64 (little-endian)",
+        ],
+    ),
+    (
+        "argRomAdjustKind",
+        [
+            "O cabeçalho feito do tamanho: snes (512 bytes), lynx (64 bytes) ou fds (16 bytes, Famicom Disk)",
+            "The header made from the size: snes (512 bytes), lynx (64 bytes) or fds (16 bytes, Famicom Disk)",
+            "La cabecera hecha del tamaño: snes (512 bytes), lynx (64 bytes) o fds (16 bytes, Famicom Disk)",
+        ],
+    ),
+    (
+        "argRomAdjustNesDb",
+        [
+            "Põe o cabeçalho de NES que a base NES 2.0 (nes20db.xml) ou um DAT de NES com cabeçalho dá à ROM",
+            "Puts in the NES header the NES 2.0 database (nes20db.xml) or a headered NES DAT gives the ROM",
+            "Pone la cabecera de NES que la base NES 2.0 (nes20db.xml) o un DAT de NES con cabecera da a la ROM",
+        ],
+    ),
+    (
+        "argRomAdjustFrom",
+        [
+            "Copia o cabeçalho deste arquivo (uma ROM com cabeçalho, ou um arquivo só com ele)",
+            "Copies the header of this file (a ROM with a header, or a file with only it)",
+            "Copia la cabecera de este archivo (una ROM con cabecera, o un archivo solo con ella)",
+        ],
+    ),
+    (
+        "argRomAdjustReplace",
+        [
+            "O arquivo novo fica no lugar do original, que vai para _replaced na pasta dele",
+            "The new file takes the original's place; the original goes to _replaced in its folder",
+            "El archivo nuevo queda en lugar del original, que va a _replaced en su carpeta",
+        ],
+    ),
+    (
         "cmdRomPatch",
         [
             "Aplica a uma ROM um ou mais patches (IPS, IPS32, UPS, BPS, PPF, xdelta), um depois do outro, na ordem dada, gerando uma cópia nova ao lado (ou em --out-dir); o original nunca é tocado e nada é sobrescrito",
@@ -2127,9 +2223,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "argRomLink",
         [
-            "Com --format folders: liga os arquivos e as imagens de disco aos originais em vez de copiar (hard: mesma unidade; soft: link simbólico); onde o sistema não deixa, copia. Não vale com --quarantine",
-            "With --format folders: links files and disk images to the originals instead of copying (hard: same volume; soft: symbolic link); where the system does not allow it, copies. Not with --quarantine",
-            "Con --format folders: enlaza los archivos y las imágenes de disco a los originales en vez de copiar (hard: mismo volumen; soft: enlace simbólico); donde el sistema no lo permite, copia. No vale con --quarantine",
+            "Com --format folders ou loose: liga os arquivos e as imagens de disco aos originais em vez de copiar (hard: mesma unidade; soft: link simbólico); onde o sistema não deixa, copia. Não vale com --quarantine, nem para arquivos que precisam ser corrigidos (dentro de compactados, cortados, com cabeçalho ou bytes trocados)",
+            "With --format folders or loose: links files and disk images to the originals instead of copying (hard: same volume; soft: symbolic link); where the system does not allow it, copies. Not with --quarantine, nor for files that must be put right (inside archives, trimmed, with a header or swapped bytes)",
+            "Con --format folders o loose: enlaza los archivos y las imágenes de disco a los originales en vez de copiar (hard: mismo volumen; soft: enlace simbólico); donde el sistema no lo permite, copia. No vale con --quarantine, ni para archivos que hay que corregir (dentro de comprimidos, recortados, con cabecera o bytes cambiados)",
         ],
     ),
     (
@@ -2322,9 +2418,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "argRomRebuildFormat",
         [
-            "Um zip (zip), um zip com Zstandard (zip-zstd), um 7z (7z) ou uma pasta (folders) por jogo",
-            "A zip (zip), a Zstandard zip (zip-zstd), a 7z (7z) or a folder (folders) per game",
-            "Un zip (zip), un zip con Zstandard (zip-zstd), un 7z (7z) o una carpeta (folders) por juego",
+            "Um zip (zip), um zip com Zstandard (zip-zstd), um 7z (7z) ou uma pasta (folders) por jogo; ou soltos (loose): o jogo de um arquivo só é o próprio arquivo, o de vários é uma pasta",
+            "A zip (zip), a Zstandard zip (zip-zstd), a 7z (7z) or a folder (folders) per game; or loose (loose): a game of one file is the file itself, one of several is a folder",
+            "Un zip (zip), un zip con Zstandard (zip-zstd), un 7z (7z) o una carpeta (folders) por juego; o sueltos (loose): el juego de un solo archivo es el propio archivo, el de varios es una carpeta",
         ],
     ),
     (

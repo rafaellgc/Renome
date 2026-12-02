@@ -787,7 +787,7 @@ fn a_file_with_a_header_the_dat_does_not_count_is_named_for_what_follows() {
 }
 
 #[test]
-fn a_header_inside_a_zip_is_cut_when_the_dat_does_not_count_it() {
+fn a_header_inside_a_zip_is_cut_for_a_headerless_dat() {
     use renome_core::apply::Hooks;
     use renome_core::rom::rebuild::{self, Options as Rb};
     use std::io::Write;
@@ -803,7 +803,7 @@ fn a_header_inside_a_zip_is_cut_when_the_dat_does_not_count_it() {
     z.write_all(&headered).unwrap();
     z.finish().unwrap();
     let xml = format!(
-        r#"<datafile><header><name>Made Up</name></header>
+        r#"<datafile><header><name>Made Up (Headerless)</name></header>
 <game name="Game"><rom name="Game.nes" size="4096" crc="{:08x}"/></game></datafile>"#,
         crc32fast::hash(&body)
     );
@@ -1168,7 +1168,7 @@ fn disk_images_are_copied_in_rebuild_beside_the_zip_or_inside_the_folder() {
 }
 
 #[test]
-fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
+fn rebuild_writes_a_file_without_the_header_for_a_headerless_dat() {
     use renome_core::apply::Hooks;
     use renome_core::rom::rebuild::{self, Options as Rb, Output};
     let d = tempfile::tempdir().unwrap();
@@ -1186,7 +1186,7 @@ fn rebuild_writes_a_file_without_the_header_the_dat_does_not_count() {
     std::fs::write(src.join("one.nes"), &one).unwrap();
     std::fs::write(src.join("two.bin"), &two).unwrap();
     let xml = format!(
-        r#"<datafile><header><name>Made Up</name></header>
+        r#"<datafile><header><name>Made Up (Headerless)</name></header>
 <game name="One"><rom name="one.rom" size="2048" crc="{:08x}"/></game>
 <game name="Two"><rom name="two.rom" size="900" crc="{:08x}"/></game></datafile>"#,
         crc32fast::hash(&body),
@@ -1783,4 +1783,146 @@ fn an_archive_with_a_whole_game_and_unknown_files_is_named_and_written_without_t
     history.undo(out.history_id.as_deref().unwrap()).unwrap();
     let z = zip::ZipArchive::new(std::fs::File::open(col.join("Game.zip")).unwrap()).unwrap();
     assert!(z.file_names().any(|n| n.is_ok_and(|n| n == "notes.pdf")));
+}
+
+/// A DAT that does not say it is headerless counts the file without its
+/// header, but the file keeps it (emulators want it): the rebuild writes
+/// it whole, as loose files too, and the rename leaves it as it is; a
+/// trimmed ROM renamed with `untrim` is to be written whole.
+#[test]
+fn headers_stay_but_for_a_headerless_dat_and_loose_output_writes_files() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let body = bytes(7, 4096);
+    let mut headered = b"NES\x1a\x02\x01\0\0\0\0\0\0\0\0\0\0".to_vec();
+    headered.extend_from_slice(&body);
+    let kept = bytes(3, 70_000);
+    let mut whole = kept.clone();
+    whole.resize(131_072, 0x00);
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("g.nes"), &headered).unwrap();
+    std::fs::write(src.join("t.gba"), &kept).unwrap();
+    let xml = |name: &str| {
+        format!(
+            r#"<datafile><header><name>{name}</name></header>
+<game name="Game"><rom name="Game.nes" size="4096" crc="{:08x}"/></game>
+<game name="Trim"><rom name="Trim.gba" size="131072" crc="{:08x}"/></game></datafile>"#,
+            crc32fast::hash(&body),
+            crc32fast::hash(&whole)
+        )
+    };
+    for (name, want) in [("Made Up", &headered), ("Made Up (Headerless)", &body)] {
+        let dats = vec![dat::parse(&xml(name)).unwrap()];
+        let opts = Options {
+            untrim: true,
+            unheader: true,
+            ..Options::default()
+        };
+        let r = rom::scan(
+            &dats,
+            std::slice::from_ref(&src),
+            &opts,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        let fix = |f: &str| r.files[&src.join(f)].fix;
+        assert_eq!(fix("g.nes").is_some(), *want == body, "{name}");
+        let t = fix("t.gba").unwrap();
+        assert_eq!((t.pad, t.size), (Some((0, 131_072)), 131_072));
+        let out = d.path().join(format!("out {name}"));
+        let history = History::new(d.path().join(format!("hist {name}")));
+        let o = Rb {
+            dest: out.clone(),
+            output: Output::Loose,
+            ..Rb::default()
+        };
+        let p = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        let done = rebuild::run(&p, &o, &history, &Hooks::none(), &|| false);
+        assert!(done.errors.is_empty(), "{:?}", done.errors);
+        assert_eq!(
+            &std::fs::read(out.join("Game.nes")).unwrap(),
+            want,
+            "{name}"
+        );
+        assert_eq!(std::fs::read(out.join("Trim.gba")).unwrap(), whole);
+        // Made again: what is there is the same.
+        let again = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(again.totals.same, 2, "{name}: {:?}", again.totals);
+        history.undo(done.history_id.as_deref().unwrap()).unwrap();
+        assert!(!out.join("Game.nes").exists());
+    }
+}
+
+/// Loose output links the files that need nothing done to them.
+#[cfg(unix)]
+#[test]
+fn loose_output_links_whole_files() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Link, Options as Rb, Output};
+    let d = tempfile::tempdir().unwrap();
+    let a = bytes(11, 3000);
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("x.bin"), &a).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Alpha"><rom name="Alpha.bin" size="3000" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    for link in [Link::Hard, Link::Soft] {
+        let out = d.path().join(format!("out-{link:?}"));
+        let o = Rb {
+            dest: out.clone(),
+            output: Output::Loose,
+            link,
+            ..Rb::default()
+        };
+        let p = rebuild::plan(
+            &dats,
+            std::slice::from_ref(&src),
+            &o,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
+        let history = History::new(d.path().join(format!("hist-{link:?}")));
+        let done = rebuild::run(&p, &o, &history, &Hooks::none(), &|| false);
+        assert!(done.errors.is_empty(), "{:?}", done.errors);
+        let made = out.join("Alpha.bin");
+        assert_eq!(std::fs::read(&made).unwrap(), a);
+        let meta = std::fs::symlink_metadata(&made).unwrap();
+        match link {
+            Link::Soft => assert!(meta.file_type().is_symlink()),
+            _ => {
+                use std::os::unix::fs::MetadataExt;
+                assert_eq!(meta.nlink(), 2);
+            }
+        }
+    }
 }

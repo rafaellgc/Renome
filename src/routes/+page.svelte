@@ -35,6 +35,7 @@
   import RomReport from "$lib/RomReport.svelte";
   import RomRebuild from "$lib/RomRebuild.svelte";
   import RomChd from "$lib/RomChd.svelte";
+  import RomAdjust from "$lib/RomAdjust.svelte";
   import RomPlaylist from "$lib/RomPlaylist.svelte";
   import RomPatch from "$lib/RomPatch.svelte";
   import RomLibrary from "$lib/RomLibrary.svelte";
@@ -186,7 +187,7 @@
     const counted = (label: string, p: { done: number; total: number }, stop: boolean) => ({ label, done: p.done, total: p.total, stop });
     if (afterProgress) {
       const p = afterProgress;
-      const label = ({ covers: "coversWriting", tags: "tagsWriting", audioTags: "tagsWriting", inside: "insideWriting", packing: "romPacking", romInside: "romInsideWriting", romConvert: "romConvertWriting", subTools: "subToolsWorking", subtitles: "subsWriting" } as Record<string, string>)[p.stage] ?? "sidecarsWriting";
+      const label = ({ covers: "coversWriting", tags: "tagsWriting", audioTags: "tagsWriting", inside: "insideWriting", packing: "romPacking", romInside: "romInsideWriting", romConvert: "romConvertWriting", romFix: "romFixWriting", subTools: "subToolsWorking", subtitles: "subsWriting" } as Record<string, string>)[p.stage] ?? "sidecarsWriting";
       return { label: t(label as "insideWriting", { done: p.done, total: p.total }), done: p.done + Math.min(p.part ?? 0, 0.99), total: p.total, stop: p.stage === "subTools" || p.stage === "subtitles" };
     }
     if (subs.progress)
@@ -1322,7 +1323,6 @@
                   onscan: () => roms.scan(),
                   active: !!roms.active,
                   families: !!roms.active?.parentClone,
-                  sets: !!roms.active?.multi,
                   dat: roms.datState,
                   ontool: (tool) => roms.openTool(tool),
                 }
@@ -1740,6 +1740,8 @@
   <RomPlaylist {roms} onclose={() => roms.close()} />
 {:else if roms.tool === "patch"}
   <RomPatch {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "adjust"}
+  <RomAdjust {roms} onclose={() => roms.close()} />
 {:else if roms.tool === "makeDat"}
   <RomMakeDat {roms} onclose={() => roms.close()} />
 {:else if roms.tool === "diff"}

@@ -144,27 +144,103 @@ struct Pair<'a> {
     to: PathBuf,
     item: &'a PreviewItem,
     renamed: bool,
+    /// Not moved by the renames: an archive rewritten straight from where
+    /// it is (`from`) to where it goes (`to`, not there yet); see
+    /// [`rom_direct`].
+    direct: bool,
 }
 
-fn pairs<'a>(preview: &'a Preview, moved: &HashMap<PathBuf, PathBuf>) -> Vec<Pair<'a>> {
+impl Pair<'_> {
+    /// Where the file is now: read from here.
+    fn now(&self) -> &PathBuf {
+        if self.direct { self.from } else { &self.to }
+    }
+}
+
+fn pairs<'a>(
+    preview: &'a Preview,
+    moved: &HashMap<PathBuf, PathBuf>,
+    direct: &HashSet<PathBuf>,
+) -> Vec<Pair<'a>> {
     preview
         .items
         .iter()
+        // Held back (sent to another folder, it stays): nothing is written.
+        .filter(|i| !i.unidentified)
         .filter_map(|i| match moved.get(&i.path) {
             Some(to) => Some(Pair {
                 from: &i.path,
                 to: to.clone(),
                 item: i,
                 renamed: true,
+                direct: false,
+            }),
+            None if direct.contains(&i.path) => Some(Pair {
+                from: &i.path,
+                to: i.target(),
+                item: i,
+                renamed: true,
+                direct: true,
             }),
             None => (i.status == Status::Unchanged).then(|| Pair {
                 from: &i.path,
                 to: i.path.clone(),
                 item: i,
                 renamed: false,
+                direct: false,
             }),
         })
         .collect()
+}
+
+/// The archives of the ROM rule that are rewritten after the renames
+/// (their files inside take the DAT's names, files no DAT knows leave, or
+/// they change format), and the loose ROMs written as the DAT's file
+/// (trimmed, swapped, with a header; see `FileResult::fix`): the renames
+/// leave them where they are, and the new file is written straight where
+/// the file goes, the original staying at the source (or going, without
+/// the backup). A RAR is only rewritten to change its format.
+pub fn rom_direct(rules: &[Value], preview: &Preview) -> HashSet<PathBuf> {
+    let rom = Opts::of(rules, "rom");
+    if !rom.on() {
+        return HashSet::new();
+    }
+    let format = rom_format(&rom);
+    preview
+        .items
+        .iter()
+        .filter(|i| i.status == Status::Ok && !i.unidentified && !i.is_dir)
+        .filter(|i| {
+            i.rom.as_ref().is_some_and(|r| {
+                r.fate == renome_core::rom::Fate::Identified
+                    && if is_archive_name(&i.path) {
+                        !r.inside.is_empty() && ext(&i.path) != "rar"
+                            || format.is_some_and(|f| renome_core::rom::convert::needs(&i.path, f))
+                    } else {
+                        // A loose ROM written as the DAT's file.
+                        r.fix.is_some()
+                    }
+            })
+        })
+        .map(|i| i.path.clone())
+        .collect()
+}
+
+/// The renames to make: those of the list, but the archives rewritten
+/// straight to their place ([`rom_direct`]).
+pub fn operations(
+    preview: &Preview,
+    direct: &HashSet<PathBuf>,
+) -> Vec<renome_core::apply::Operation> {
+    let mut ops = preview.operations();
+    // Nor an old folder that holds one of them: it is read there after.
+    ops.retain(|op| {
+        !direct.contains(&op.from)
+            && !direct
+                .iter()
+                .any(|d| d.starts_with(&op.from) && *d != op.from)
+    });
+    ops
 }
 
 /// What is written, file by file (each where it is after renaming).
@@ -187,15 +263,27 @@ pub struct Jobs {
     /// Games made into zips (ROM rule).
     pub rom_packs: Vec<RomPack>,
     /// Archives whose files inside take the DAT's names (ROM rule): where
-    /// each is after the renames, and (name now, name in the DAT).
+    /// each is now, and (name now, name in the DAT).
     pub rom_inside: Vec<(PathBuf, Vec<(String, String)>)>,
     /// The format the games are packed in, and the archives of the list
-    /// (where each is after the renames) to bring to it (ROM rule).
+    /// (where each is now) to bring to it (ROM rule).
     pub rom_format: Option<renome_core::rom::rebuild::Output>,
     pub rom_convert: Vec<PathBuf>,
-    /// Where the archives the two above replace go: `_replaced` in the
-    /// folder the games came from (none: beside them, where they are).
+    /// Where the archives the two above replace in place go: `_replaced`
+    /// in the folder the games came from (none: beside them, where they
+    /// are).
     pub rom_originals: Option<PathBuf>,
+    /// The archives the renames left where they are, and where each goes:
+    /// written there (see [`rom_direct`]); one not rewritten after all is
+    /// moved there.
+    pub rom_to: Vec<(PathBuf, PathBuf, Option<PathBuf>)>,
+    /// Loose ROMs written as the DAT's file: where each is now, where it
+    /// goes, and what it needs (ROM rule).
+    pub rom_fix: Vec<(PathBuf, PathBuf, renome_core::rom::headers::Fix)>,
+    /// Originals kept (the rule's `backup`).
+    pub rom_backup: bool,
+    /// The list is copied, not moved: originals stay whatever `backup`.
+    pub rom_copy: bool,
 }
 
 /// The format the Game rule packs its games in, when it packs them.
@@ -222,9 +310,9 @@ fn rom_convert_jobs(pairs: &[Pair]) -> Vec<PathBuf> {
                 .rom
                 .as_ref()
                 .is_some_and(|r| r.fate == renome_core::rom::Fate::Identified)
-                && is_archive_name(&p.to)
+                && is_archive_name(p.now())
         })
-        .map(|p| p.to.clone())
+        .map(|p| p.now().clone())
         .collect()
 }
 
@@ -237,7 +325,7 @@ fn rom_convert_count(files: &[PathBuf], format: renome_core::rom::rebuild::Outpu
         .filter(|p| match format {
             Output::Zip | Output::ZipZstd => ext(p) != "zip",
             Output::SevenZ => ext(p) != "7z",
-            Output::Folders => true,
+            Output::Folders | Output::Loose => true,
         })
         .count()
 }
@@ -245,12 +333,26 @@ fn rom_convert_count(files: &[PathBuf], format: renome_core::rom::rebuild::Outpu
 /// The archives of the list (where they are after the renames) whose
 /// files inside have other names than the DAT's: renaming a game renames
 /// what it holds too.
+fn rom_fix_jobs(pairs: &[Pair]) -> Vec<(PathBuf, PathBuf, renome_core::rom::headers::Fix)> {
+    pairs
+        .iter()
+        .filter(|p| !p.item.is_dir && !is_archive_name(p.from))
+        .filter_map(|p| {
+            let r = p.item.rom.as_ref()?;
+            let fix = r
+                .fix
+                .filter(|_| r.fate == renome_core::rom::Fate::Identified)?;
+            Some((p.now().clone(), p.to.clone(), fix))
+        })
+        .collect()
+}
+
 fn rom_inside_jobs(pairs: &[Pair]) -> Vec<(PathBuf, Vec<(String, String)>)> {
     pairs
         .iter()
         .filter_map(|p| {
             let r = p.item.rom.as_ref()?;
-            (!r.inside.is_empty()).then(|| (p.to.clone(), r.inside.clone()))
+            (!r.inside.is_empty()).then(|| (p.now().clone(), r.inside.clone()))
         })
         .collect()
 }
@@ -277,6 +379,85 @@ fn rom_originals<'a>(moved_from: impl Iterator<Item = &'a Path>) -> Option<PathB
 pub struct RomPack {
     pub zip: PathBuf,
     pub members: Vec<(PathBuf, String)>,
+}
+
+/// How the archives of the list are made again (their names inside, their
+/// format): each straight where it goes (`to`; not there: where it is),
+/// from where it is. Its original: renamed where the list is, to
+/// `originals` (or `_replaced` beside it) with the backup, deleted
+/// without; sent to another folder, it stays where it is with the backup
+/// or when the list is copied, deleted otherwise.
+pub struct Rewrite {
+    pub to: HashMap<PathBuf, PathBuf>,
+    /// The archives sent to another folder (moved or copied).
+    pub sent: HashSet<PathBuf>,
+    pub originals: Option<PathBuf>,
+    pub backup: bool,
+    pub copy: bool,
+    pub format: Option<renome_core::rom::rebuild::Output>,
+}
+
+impl Rewrite {
+    /// Points each archive of `plan` (made of one archive, where it is) at
+    /// where it goes, in `format` when given (else as the plan says). One
+    /// whose place is taken is not made (a conflict).
+    fn place(
+        &self,
+        plan: &mut renome_core::rom::rebuild::Plan,
+        format: Option<renome_core::rom::rebuild::Output>,
+    ) {
+        use renome_core::rom::rebuild::{Action, Conflict, Output};
+        let mut kept = Vec::new();
+        for mut g in std::mem::take(&mut plan.games) {
+            let Some(from) = g.items.first().map(|i| i.from.path.clone()) else {
+                continue;
+            };
+            if let Some(f) = format {
+                g.output = Some(f);
+            }
+            let ext = match g.output {
+                Some(Output::Zip | Output::ZipZstd) => Some("zip"),
+                Some(Output::SevenZ) => Some("7z"),
+                Some(Output::Folders) => Some(""),
+                Some(Output::Loose) | None => None,
+            };
+            let mut target = self
+                .to
+                .get(&from)
+                .cloned()
+                .unwrap_or_else(|| g.target.clone());
+            match ext {
+                Some(e) => {
+                    target.set_extension(e);
+                }
+                None => {
+                    if let Some(e) = g.target.extension() {
+                        target.set_extension(e);
+                    }
+                }
+            }
+            if target == from {
+                g.action = Action::Replace;
+            } else if target.exists() {
+                plan.conflicts.push(Conflict {
+                    dat: String::new(),
+                    game: from.to_string_lossy().into_owned(),
+                    item: String::new(),
+                    why: "name".into(),
+                });
+                plan.movable.retain(|m| *m != from);
+                continue;
+            } else {
+                g.action = Action::Create;
+                if !plan.movable.contains(&from) {
+                    plan.movable.push(from.clone());
+                }
+            }
+            g.target = target;
+            kept.push(g);
+        }
+        plan.games = kept;
+    }
 }
 
 /// The games whose every file (that can be found) is among the files
@@ -342,6 +523,8 @@ pub struct Counts {
     pub rom_inside: usize,
     /// Archives converted to the collection's format.
     pub rom_convert: usize,
+    /// Loose ROMs written as the DAT's file.
+    pub rom_fix: usize,
     /// Files with work besides the renames (named right already): what
     /// the Rename button counts beside the renames.
     pub besides: usize,
@@ -543,6 +726,7 @@ impl Counts {
             ("confirmInside", self.inside + self.video_tags),
             ("confirmSubTools", self.sub_tools),
             ("confirmSubs", self.subtitles),
+            ("confirmRomFix", self.rom_fix),
             ("confirmRomPacks", self.rom_packs),
             ("confirmRomInside", self.rom_inside),
             ("confirmRomConvert", self.rom_convert),
@@ -564,6 +748,7 @@ impl Jobs {
             subtitles: self.subtitles.iter().map(|w| w.langs.len()).sum(),
             rom_packs: self.rom_packs.len(),
             rom_inside: self.rom_inside.len(),
+            rom_fix: self.rom_fix.len(),
             rom_convert: self
                 .rom_format
                 .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
@@ -580,6 +765,7 @@ impl Jobs {
                 + self.subtitles.len()
                 + self.rom_packs.len()
                 + self.rom_inside.len()
+                + self.rom_fix.len()
                 + self
                     .rom_format
                     .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
@@ -642,8 +828,20 @@ pub fn plan(
     chosen: &Chosen,
     moved: &HashMap<PathBuf, PathBuf>,
 ) -> Jobs {
+    plan_with(rules, preview, chosen, moved, &HashSet::new())
+}
+
+/// [`plan`], with the archives the renames left to be rewritten straight
+/// to their place (`direct`: [`rom_direct`] of the list, as renamed).
+pub fn plan_with(
+    rules: &[Value],
+    preview: &Preview,
+    chosen: &Chosen,
+    moved: &HashMap<PathBuf, PathBuf>,
+    direct: &HashSet<PathBuf>,
+) -> Jobs {
     let k = Kinds::of(rules);
-    let pairs = pairs(preview, moved);
+    let pairs = pairs(preview, moved, direct);
     let mut jobs = Jobs {
         trash: trash_job(&k, preview, moved),
         ..Jobs::default()
@@ -679,6 +877,7 @@ pub fn plan(
         jobs.rom_packs = rom_pack_jobs(&pairs);
     }
     if k.rom.on() {
+        jobs.rom_fix = rom_fix_jobs(&pairs);
         jobs.rom_inside = rom_inside_jobs(&pairs);
         jobs.rom_format = rom_format(&k.rom);
         if jobs.rom_format.is_some() {
@@ -690,6 +889,13 @@ pub fn plan(
                 .filter(|p| p.renamed && p.item.rom.is_some())
                 .map(|p| p.from.as_path()),
         );
+        jobs.rom_to = pairs
+            .iter()
+            .filter(|p| p.direct)
+            .map(|p| (p.from.clone(), p.to.clone(), p.item.within.clone()))
+            .collect();
+        jobs.rom_backup = k.rom.bool("backup");
+        jobs.rom_copy = preview.copy;
     }
     jobs
 }
@@ -934,11 +1140,12 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
             .filter(|i| i.status == Status::Ok)
             .map(|i| (i.path.clone(), i.target()))
             .collect();
-        let all = pairs(preview, &going);
+        let all = pairs(preview, &going, &HashSet::new());
         if rom.bool("pack") {
             c.rom_packs = rom_pack_jobs(&all).len();
         }
         c.rom_inside = rom_inside_jobs(&all).len();
+        c.rom_fix = rom_fix_jobs(&all).len();
         if let Some(f) = rom_format(&rom) {
             c.rom_convert = rom_convert_count(&rom_convert_jobs(&all), f);
         }
@@ -956,6 +1163,7 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
                 to: i.path.clone(),
                 item: i,
                 renamed: i.status != Status::Unchanged,
+                direct: false,
             })
             .collect();
         subtitle_writes(chosen, &all)
@@ -1204,6 +1412,9 @@ pub struct Report {
     /// Archives converted to the collection's format.
     #[serde(skip_serializing_if = "is_zero")]
     pub rom_converted: usize,
+    /// Loose ROMs written as the DAT's file.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rom_fixed: usize,
     /// Downloads left today on OpenSubtitles.
     pub remaining: Option<i64>,
     pub troubles: Vec<Trouble>,
@@ -1239,6 +1450,7 @@ impl Report {
             ("tagsN", self.tags),
             ("audioTagsN", self.audio_tags),
             ("insideN", self.inside),
+            ("romFixedN", self.rom_fixed),
             ("romPacksN", self.rom_packs),
             ("romInsideN", self.rom_inside),
             ("romConvertedN", self.rom_converted),
@@ -1303,14 +1515,48 @@ pub async fn run(
     w.video_tags(jobs.video_tags).await;
     w.sub_tools(jobs.sub_tools).await;
     w.subtitles(jobs.subtitles).await;
+    let rw = Rewrite {
+        to: jobs
+            .rom_to
+            .iter()
+            .map(|(a, b, _)| (a.clone(), b.clone()))
+            .collect(),
+        sent: jobs
+            .rom_to
+            .iter()
+            .filter(|(_, _, within)| within.is_some())
+            .map(|(a, _, _)| a.clone())
+            .collect(),
+        originals: jobs.rom_originals,
+        backup: jobs.rom_backup,
+        copy: jobs.rom_copy,
+        format: jobs.rom_format,
+    };
+    // Loose ROMs first: a game made into a zip after takes them as fixed.
+    let fixed = w.rom_fix(jobs.rom_fix, &rw);
+    let fix_left: Vec<_> = jobs
+        .rom_to
+        .iter()
+        .filter(|(from, _, _)| !is_archive_name(from))
+        .cloned()
+        .collect();
+    w.rom_left(&fix_left, &fixed, jobs.rom_copy);
     let packed = w.rom_packs(jobs.rom_packs);
-    w.rom_inside(jobs.rom_inside, jobs.rom_originals.clone());
+    let mut rewritten = w.rom_inside(jobs.rom_inside, &rw);
     if let Some(format) = jobs.rom_format {
         // The zips just made too: they are zips, the format may be another.
         let mut files = jobs.rom_convert;
+        files.retain(|f| !rewritten.contains(f));
         files.extend(packed);
-        w.rom_convert(files, format, jobs.rom_originals);
+        rewritten.extend(w.rom_convert(files, format, &rw));
     }
+    let archives_left: Vec<_> = jobs
+        .rom_to
+        .iter()
+        .filter(|(from, _, _)| is_archive_name(from))
+        .cloned()
+        .collect();
+    w.rom_left(&archives_left, &rewritten, jobs.rom_copy);
     host.report("after-stage", json!({ "stage": Value::Null }));
     w.out.lines = w.out.lines();
     w.out
@@ -1489,19 +1735,19 @@ impl Work<'_> {
         }
     }
 
-    /// The archives whose files inside have other names than the DAT's
-    /// are written again with the DAT's names, in their own format, where
-    /// they are; the old ones go to `originals` (default `_replaced` in
-    /// their folder; one
-    /// History entry of their own: undo puts them back). A RAR cannot be
-    /// written and is left as it is.
+    /// The archives whose files have other names than the DAT's are made
+    /// again with the DAT's names (and without the files no DAT knows), in
+    /// the run's format when there is one, each where it goes (see
+    /// [`Rewrite`]; one History entry of their own: undo takes them back).
+    /// A RAR cannot be written and is left as it is. The archives
+    /// rewritten, as they were.
     fn rom_inside(
         &mut self,
         jobs: Vec<(PathBuf, Vec<(String, String)>)>,
-        originals: Option<PathBuf>,
-    ) {
+        rw: &Rewrite,
+    ) -> HashSet<PathBuf> {
         if jobs.is_empty() {
-            return;
+            return HashSet::new();
         }
         stage(self.host, "romInside", jobs.len());
         let stop = self.host.stop_signal();
@@ -1511,27 +1757,26 @@ impl Work<'_> {
         let report = |done: u64| {
             host.report("inside-progress", json!({ "done": done, "total": total }));
         };
-        let plan = match renome_core::rom::convert::plan_inside(
+        let mut plan = match renome_core::rom::convert::plan_inside(
             &jobs,
             &mut |done, _| report(done / 2),
             &*stop,
         ) {
             Ok(Some(p)) => p,
-            Ok(None) => return,
+            Ok(None) => return HashSet::new(),
             Err(e) => {
                 self.out.trouble("romInside", 0, vec![(String::new(), e)]);
-                return;
+                return HashSet::new();
             }
         };
+        rw.place(&mut plan, rw.format);
         let mut errors: Vec<(String, String)> = plan
             .conflicts
             .iter()
             .map(|c| (c.game.clone(), format!("romInsideSkip_{}", c.why)))
             .collect();
-        // Written: the second half of the way.
         let half = total / 2;
         let games = plan.games.len().max(1) as u64;
-        // The sets written (the moves after them count bytes: not said).
         let progress = |done: u64, all: u64| {
             if all == games {
                 host.report(
@@ -1540,21 +1785,85 @@ impl Work<'_> {
                 );
             }
         };
-        let options = renome_core::rom::convert::inside_options(&jobs, originals);
-        let hooks = renome_core::apply::Hooks {
-            progress: &progress,
-            stop: &*stop,
-        };
-        let out = renome_core::rom::rebuild::run(&plan, &options, self.history, &hooks, &*stop);
-        errors.extend(
-            out.errors
-                .iter()
-                .map(|(p, e)| (p.display().to_string(), e.clone())),
-        );
-        if !out.stopped {
-            self.out.rom_inside = out.made;
+        let output = rw.format.unwrap_or_default();
+        let (made, done, stopped) = self.rewrite(plan, output, rw, &progress, &mut errors);
+        if !stopped {
+            self.out.rom_inside = made;
         }
         self.out.trouble("romInside", self.out.rom_inside, errors);
+        done
+    }
+
+    /// The loose ROMs written as the DAT's file (the end of a trimmed one
+    /// given back, the bytes put in the DATs' order, the header taken off),
+    /// each where it goes (see [`Rewrite`]; one History entry of their own:
+    /// undo takes them back). The files written, as they were.
+    fn rom_fix(
+        &mut self,
+        jobs: Vec<(PathBuf, PathBuf, renome_core::rom::headers::Fix)>,
+        rw: &Rewrite,
+    ) -> HashSet<PathBuf> {
+        use renome_core::rom::rebuild::{Action, GamePlan, Origin, Output, Plan, PlanItem};
+        let jobs: Vec<_> = jobs.into_iter().filter(|(p, _, _)| p.is_file()).collect();
+        if jobs.is_empty() {
+            return HashSet::new();
+        }
+        stage(self.host, "romFix", jobs.len());
+        let mut plan = Plan::default();
+        for (now, to, fix) in &jobs {
+            let name = to
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            plan.games.push(GamePlan {
+                dat: String::new(),
+                name: name.clone(),
+                target: to.clone(),
+                action: if now == to {
+                    Action::Replace
+                } else {
+                    Action::Create
+                },
+                complete: true,
+                items: vec![PlanItem {
+                    name,
+                    size: fix.size,
+                    crc32: fix.crc32,
+                    from: Origin {
+                        path: now.clone(),
+                        inner: None,
+                        skip: fix.skip,
+                        swap: fix.swap,
+                        pad: fix.pad,
+                        text: None,
+                    },
+                    disk: false,
+                    sha1: None,
+                }],
+                missing: Vec::new(),
+                disk: false,
+                output: Some(Output::Loose),
+            });
+        }
+        rw.place(&mut plan, None);
+        let mut errors: Vec<(String, String)> = plan
+            .conflicts
+            .iter()
+            .map(|c| (c.game.clone(), format!("romConvertSkip_{}", c.why)))
+            .collect();
+        let host = self.host;
+        let games = plan.games.len().max(1) as u64;
+        let progress = |done: u64, all: u64| {
+            if all == games {
+                host.report("inside-progress", json!({ "done": done, "total": games }));
+            }
+        };
+        let (made, done, stopped) = self.rewrite(plan, Output::Loose, rw, &progress, &mut errors);
+        if !stopped {
+            self.out.rom_fixed = made;
+        }
+        self.out.trouble("romFix", self.out.rom_fixed, errors);
+        done
     }
 
     /// The games whose files are all there become zips: each is written
@@ -1625,33 +1934,34 @@ impl Work<'_> {
     }
 
     /// The archives of the list not in the collection's format are
-    /// converted to it, each where it is; the old ones go to `originals`
-    /// (default `_replaced` in their folder; one History entry of their
-    /// own: undo puts them back).
+    /// converted to it, each where it goes (see [`Rewrite`]; one History
+    /// entry of their own: undo takes them back). The archives converted,
+    /// as they were.
     fn rom_convert(
         &mut self,
         files: Vec<PathBuf>,
         format: renome_core::rom::rebuild::Output,
-        originals: Option<PathBuf>,
-    ) {
+        rw: &Rewrite,
+    ) -> HashSet<PathBuf> {
         let files: Vec<PathBuf> = files.into_iter().filter(|p| p.is_file()).collect();
         if files.is_empty() {
-            return;
+            return HashSet::new();
         }
         let stop = self.host.stop_signal();
         let host = self.host;
-        let options = renome_core::rom::convert::files_options(&files, format, originals);
-        let plan =
+        let options = renome_core::rom::convert::files_options(&files, format, None);
+        let mut plan =
             match renome_core::rom::convert::plan_files(&files, &options, &mut |_, _| {}, &*stop) {
                 Ok(Some(p)) => p,
-                Ok(None) => return,
+                Ok(None) => return HashSet::new(),
                 Err(e) => {
                     self.out.trouble("romConvert", 0, vec![(String::new(), e)]);
-                    return;
+                    return HashSet::new();
                 }
             };
+        rw.place(&mut plan, None);
         if plan.games.is_empty() && plan.conflicts.is_empty() {
-            return;
+            return HashSet::new();
         }
         stage(self.host, "romConvert", plan.games.len());
         let mut errors: Vec<(String, String)> = plan
@@ -1665,34 +1975,142 @@ impl Work<'_> {
                 host.report("inside-progress", json!({ "done": done, "total": games }));
             }
         };
-        let hooks = renome_core::apply::Hooks {
-            progress: &progress,
-            stop: &*stop,
-        };
-        let out = renome_core::rom::rebuild::run(&plan, &options, self.history, &hooks, &*stop);
-        errors.extend(
-            out.errors
-                .iter()
-                .map(|(p, e)| (p.display().to_string(), e.clone())),
-        );
-        if !out.stopped {
-            // The window follows each archive to its new name.
-            for g in &plan.games {
-                if let Some(from) = g.items.first().map(|i| i.from.path.clone())
-                    && from != g.target
-                {
-                    self.out.moved.push(renome_core::apply::Operation {
-                        from,
-                        to: g.target.clone(),
-                        copy: false,
-                        within: None,
-                    });
-                }
-            }
-            self.out.rom_converted = out.made;
+        let (made, done, stopped) = self.rewrite(plan, format, rw, &progress, &mut errors);
+        if !stopped {
+            self.out.rom_converted = made;
         }
         self.out
             .trouble("romConvert", self.out.rom_converted, errors);
+        done
+    }
+
+    /// Runs a plan of archives made again (see [`Rewrite`]): those that
+    /// stay in their folder apart from those that go to another, each with
+    /// what becomes of its original. How many were made, the archives made
+    /// again (as they were) and whether it was stopped.
+    fn rewrite(
+        &mut self,
+        plan: renome_core::rom::rebuild::Plan,
+        output: renome_core::rom::rebuild::Output,
+        rw: &Rewrite,
+        progress: &(dyn Fn(u64, u64) + Sync),
+        errors: &mut Vec<(String, String)>,
+    ) -> (usize, HashSet<PathBuf>, bool) {
+        use renome_core::rom::rebuild::Plan;
+        let stop = self.host.stop_signal();
+        let source = |g: &renome_core::rom::rebuild::GamePlan| {
+            g.items
+                .first()
+                .map(|i| i.from.path.clone())
+                .unwrap_or_default()
+        };
+        let (away, here): (Vec<_>, Vec<_>) = plan
+            .games
+            .into_iter()
+            .partition(|g| rw.sent.contains(&source(g)));
+        let (mut made, mut done, mut stopped) = (0, HashSet::new(), false);
+        for (games, in_place) in [(here, true), (away, false)] {
+            if games.is_empty() || stopped {
+                continue;
+            }
+            let sources: HashSet<PathBuf> = games.iter().map(&source).collect();
+            let targets: Vec<PathBuf> = games.iter().map(|g| g.target.clone()).collect();
+            let mut o = renome_core::rom::convert::files_options(
+                &targets,
+                output,
+                rw.originals.clone().filter(|_| in_place),
+            );
+            if in_place {
+                // In its own folder: the original goes to `_replaced`, or
+                // is deleted.
+                o.discard = !rw.backup;
+            } else {
+                // Elsewhere: the original stays where it is (copied, or
+                // kept), or is deleted.
+                o.quarantine = None;
+                o.discard = !rw.backup && !rw.copy;
+            }
+            let part = Plan {
+                movable: plan
+                    .movable
+                    .iter()
+                    .filter(|m| sources.contains(*m))
+                    .cloned()
+                    .collect(),
+                games,
+                ..Plan::default()
+            };
+            let hooks = renome_core::apply::Hooks {
+                progress,
+                stop: &*stop,
+            };
+            let out = renome_core::rom::rebuild::run(&part, &o, self.history, &hooks, &*stop);
+            errors.extend(
+                out.errors
+                    .iter()
+                    .map(|(p, e)| (p.display().to_string(), e.clone())),
+            );
+            stopped |= out.stopped;
+            made += out.made;
+            for g in &part.games {
+                let from = source(g);
+                let placed = g.target.exists()
+                    && (g.action == renome_core::rom::rebuild::Action::Replace
+                        || !out.errors.iter().any(|(p, _)| *p == g.target));
+                if !placed {
+                    continue;
+                }
+                // The window follows each archive to its new place.
+                if from != g.target {
+                    self.out.moved.push(renome_core::apply::Operation {
+                        from: from.clone(),
+                        to: g.target.clone(),
+                        copy: rw.copy,
+                        within: None,
+                    });
+                }
+                done.insert(from);
+            }
+        }
+        (made, done, stopped)
+    }
+
+    /// The archives the renames left to be rewritten that were not after
+    /// all (nothing to change, a RAR, unreadable, stopped): moved (or
+    /// copied) where they go, as the renames would have.
+    fn rom_left(
+        &mut self,
+        to: &[(PathBuf, PathBuf, Option<PathBuf>)],
+        rewritten: &HashSet<PathBuf>,
+        copy: bool,
+    ) {
+        let ops: Vec<renome_core::apply::Operation> = to
+            .iter()
+            .filter(|(from, to, _)| !rewritten.contains(from) && from.is_file() && !to.exists())
+            .map(|(from, to, within)| renome_core::apply::Operation {
+                from: from.clone(),
+                to: to.clone(),
+                copy,
+                within: within.clone(),
+            })
+            .collect();
+        if ops.is_empty() {
+            return;
+        }
+        let stop = self.host.stop_signal();
+        let hooks = renome_core::apply::Hooks {
+            progress: &|_, _| {},
+            stop: &*stop,
+        };
+        let r = self.history.apply_with(&ops, &hooks);
+        self.out.moved.extend(r.done);
+        let errors: Vec<(String, String)> = r
+            .errors
+            .iter()
+            .map(|e| (e.from.display().to_string(), e.detail.clone()))
+            .collect();
+        self.out
+            .trouble("romLeft", ops.len() - errors.len(), errors);
     }
 
     async fn tv_sidecars(&mut self, items: Vec<tmdb::TvSidecarItem>) {
@@ -1812,6 +2230,377 @@ impl Work<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A zip of `(name, bytes)`.
+    fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (n, b) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    fn names_in(path: &Path) -> Vec<String> {
+        let mut z = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        (0..z.len())
+            .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
+            .collect()
+    }
+
+    fn any_replaced(dir: &Path) -> bool {
+        walkdir::WalkDir::new(dir)
+            .into_iter()
+            .flatten()
+            .any(|e| e.file_name() == "_replaced")
+    }
+
+    /// A game's archive whose file inside takes the DAT's name, renamed by
+    /// the ROM rule (to `Jogo (USA).zip`, in a `USA` folder when `send`
+    /// to `out`), renamed and rewritten as the window does. The folder, the
+    /// History, the archive as it was and where it goes.
+    fn rewrite_case(
+        send: bool,
+        copy: bool,
+        backup: bool,
+        inner_to: &str,
+    ) -> (tempfile::TempDir, renome_core::History, PathBuf, PathBuf) {
+        rewrite_as(send, copy, backup, inner_to, None)
+    }
+
+    /// [`rewrite_case`], in a format (`packAs`) when given; an empty
+    /// `inner_to`: the names inside are the DAT's already.
+    fn rewrite_as(
+        send: bool,
+        copy: bool,
+        backup: bool,
+        inner_to: &str,
+        format: Option<&str>,
+    ) -> (tempfile::TempDir, renome_core::History, PathBuf, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("baixando");
+        let out = d.path().join("Jogos");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        let old = src.join("velho.zip");
+        zip_of(
+            &old,
+            &[("velho.bin", b"conteudo do jogo"), ("leiame.txt", b"x")],
+        );
+        let mut rule = json!({ "type": "rom", "folders": "{region}", "backup": backup });
+        if let Some(f) = format {
+            rule["pack"] = json!(true);
+            rule["packAs"] = json!(f);
+        }
+        let steps: Vec<renome_core::Step> = serde_json::from_value(json!([
+            { "enabled": true, "only": "", "rule": rule }
+        ]))
+        .unwrap();
+        let files = renome_core::scan(
+            std::slice::from_ref(&src),
+            &renome_core::ScanOptions::default(),
+            &HashSet::new(),
+        )
+        .files;
+        let mut view = renome_core::View {
+            send_to: send.then(|| renome_core::plan::SendTo {
+                dir: out.clone(),
+                copy,
+            }),
+            ..renome_core::View::default()
+        };
+        view.roms.insert(
+            old.clone(),
+            renome_core::rom::FileResult {
+                fate: renome_core::rom::Fate::Identified,
+                dat: "Sistema".into(),
+                game: "Jogo (USA)".into(),
+                name: Some("Jogo (USA).zip".into()),
+                inside: if inner_to.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![
+                        ("velho.bin".into(), inner_to.into()),
+                        ("leiame.txt".into(), String::new()),
+                    ]
+                },
+                ..Default::default()
+            },
+        );
+        let preview = renome_core::preview(&files, &steps, &HashMap::new(), &view);
+        let target = preview.items[0].target();
+        let rules = vec![rule];
+        let direct = rom_direct(&rules, &preview);
+        assert!(direct.contains(&old));
+        assert!(
+            operations(&preview, &direct).is_empty(),
+            "the renames leave it"
+        );
+        let history = renome_core::History::new(d.path().join("historico"));
+        let jobs = plan_with(
+            &rules,
+            &preview,
+            &Chosen::default(),
+            &HashMap::new(),
+            &direct,
+        );
+        let (mb, dg, ol) = (
+            crate::musicbrainz::Client::default(),
+            crate::discogs::Client::default(),
+            crate::openlibrary::Client::default(),
+        );
+        let services = Services {
+            tmdb_key: String::new(),
+            tmdb_lang: String::new(),
+            mb: &mb,
+            dg: &dg,
+            ol: &ol,
+            subs: Default::default(),
+        };
+        tokio::runtime::Runtime::new().unwrap().block_on(run(
+            &crate::Quiet,
+            &history,
+            None,
+            false,
+            &rules,
+            jobs,
+            &services,
+        ));
+        (d, history, old, target)
+    }
+
+    /// A trimmed loose ROM (`velho.gba`, 5 bytes of 8) renamed by the ROM
+    /// rule to `name` (none: named right already), sent to `out` when
+    /// `send`, as the window does. The folder, the History, the file as it
+    /// was, where it goes, and the whole ROM.
+    fn fix_case(
+        send: bool,
+        backup: bool,
+        name: Option<&str>,
+    ) -> (
+        tempfile::TempDir,
+        renome_core::History,
+        PathBuf,
+        PathBuf,
+        Vec<u8>,
+    ) {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("baixando");
+        let out = d.path().join("Jogos");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        let old = src.join(name.map_or("Jogo (USA).gba", |_| "velho.gba"));
+        std::fs::write(&old, b"abcde").unwrap();
+        let whole = b"abcde\0\0\0".to_vec();
+        let folders = if send { "{region}" } else { "" };
+        let rule = json!({ "type": "rom", "folders": folders, "backup": backup });
+        let steps: Vec<renome_core::Step> = serde_json::from_value(json!([
+            { "enabled": true, "only": "", "rule": rule }
+        ]))
+        .unwrap();
+        let files = renome_core::scan(
+            std::slice::from_ref(&src),
+            &renome_core::ScanOptions::default(),
+            &HashSet::new(),
+        )
+        .files;
+        let mut view = renome_core::View {
+            send_to: send.then(|| renome_core::plan::SendTo {
+                dir: out.clone(),
+                copy: false,
+            }),
+            ..renome_core::View::default()
+        };
+        view.roms.insert(
+            old.clone(),
+            renome_core::rom::FileResult {
+                fate: renome_core::rom::Fate::Identified,
+                dat: "Sistema".into(),
+                game: "Jogo (USA)".into(),
+                name: name.map(String::from),
+                fix: Some(renome_core::rom::headers::Fix {
+                    pad: Some((0, 8)),
+                    size: 8,
+                    crc32: 0x8b6089c8,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        let preview = renome_core::preview(&files, &steps, &HashMap::new(), &view);
+        let target = preview.items[0].target();
+        let rules = vec![rule];
+        let direct = rom_direct(&rules, &preview);
+        let history = renome_core::History::new(d.path().join("historico"));
+        let report = renome_core::apply::History::apply_with(
+            &history,
+            &operations(&preview, &direct),
+            &renome_core::apply::Hooks::none(),
+        );
+        let moved: HashMap<PathBuf, PathBuf> = report
+            .done
+            .iter()
+            .map(|o| (o.from.clone(), o.to.clone()))
+            .collect();
+        let jobs = plan_with(&rules, &preview, &Chosen::default(), &moved, &direct);
+        assert_eq!(jobs.rom_fix.len(), 1);
+        let (mb, dg, ol) = (
+            crate::musicbrainz::Client::default(),
+            crate::discogs::Client::default(),
+            crate::openlibrary::Client::default(),
+        );
+        let services = Services {
+            tmdb_key: String::new(),
+            tmdb_lang: String::new(),
+            mb: &mb,
+            dg: &dg,
+            ol: &ol,
+            subs: Default::default(),
+        };
+        let r = tokio::runtime::Runtime::new().unwrap().block_on(run(
+            &crate::Quiet,
+            &history,
+            report.history_id,
+            false,
+            &rules,
+            jobs,
+            &services,
+        ));
+        assert_eq!(r.rom_fixed, 1, "{:?}", r.troubles);
+        (d, history, old, target, whole)
+    }
+
+    #[test]
+    fn a_trimmed_rom_renamed_in_place_is_written_whole() {
+        let (d, h, old, target, whole) = fix_case(false, true, Some("Jogo (USA).gba"));
+        assert!(target.ends_with("baixando/Jogo (USA).gba"), "{target:?}");
+        assert_eq!(std::fs::read(&target).unwrap(), whole);
+        assert!(!old.exists());
+        // The original kept in `_replaced` at the source.
+        let kept: Vec<Vec<u8>> = std::fs::read_dir(d.path().join("baixando/_replaced"))
+            .unwrap()
+            .flatten()
+            .map(|e| std::fs::read(e.path()).unwrap())
+            .collect();
+        assert_eq!(kept, [b"abcde".to_vec()]);
+        undo_all(&h);
+        assert!(!target.exists());
+        assert_eq!(std::fs::read(&old).unwrap(), b"abcde");
+    }
+
+    #[test]
+    fn a_trimmed_rom_sent_elsewhere_leaves_the_original() {
+        let (d, h, old, target, whole) = fix_case(true, true, Some("Jogo (USA).gba"));
+        assert!(target.ends_with("Jogos/USA/Jogo (USA).gba"), "{target:?}");
+        assert_eq!(std::fs::read(&target).unwrap(), whole);
+        assert_eq!(std::fs::read(&old).unwrap(), b"abcde", "untouched");
+        assert!(!any_replaced(d.path()));
+        undo_all(&h);
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_trimmed_rom_named_right_is_written_whole_where_it_is() {
+        let (d, h, old, target, whole) = fix_case(false, false, None);
+        assert_eq!(target, old);
+        assert_eq!(std::fs::read(&old).unwrap(), whole);
+        assert!(!any_replaced(d.path()), "no backup asked");
+        let _ = h;
+    }
+
+    fn undo_all(h: &renome_core::History) {
+        for e in h.list() {
+            h.undo(&e.id).unwrap();
+        }
+    }
+
+    #[test]
+    fn sent_with_the_backup_the_original_stays_at_the_source() {
+        let (d, h, old, target) = rewrite_case(true, false, true, "Jogo (USA).bin");
+        assert!(target.ends_with("Jogos/USA/Jogo (USA).zip"), "{target:?}");
+        assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
+        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"], "untouched");
+        assert!(!any_replaced(d.path()));
+        undo_all(&h);
+        assert!(!target.exists());
+        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
+    }
+
+    #[test]
+    fn sent_without_the_backup_the_original_goes() {
+        let (d, h, old, target) = rewrite_case(true, false, false, "Jogo (USA).bin");
+        assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
+        assert!(!old.exists());
+        assert!(!any_replaced(d.path()));
+        // Undo brings the new archive back where the old one was.
+        undo_all(&h);
+        assert!(!target.exists());
+        assert_eq!(names_in(&old), ["Jogo (USA).bin"]);
+    }
+
+    #[test]
+    fn copied_the_original_stays_even_without_the_backup() {
+        let (d, _h, old, target) = rewrite_case(true, true, false, "Jogo (USA).bin");
+        assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
+        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
+        assert!(!any_replaced(d.path()));
+    }
+
+    #[test]
+    fn renamed_in_place_the_backup_is_in_replaced() {
+        let (d, h, old, target) = rewrite_case(false, false, true, "Jogo (USA).bin");
+        assert!(
+            target.ends_with("baixando/USA/Jogo (USA).zip"),
+            "{target:?}"
+        );
+        assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
+        assert!(!old.exists());
+        assert!(any_replaced(d.path()));
+        undo_all(&h);
+        assert!(!target.exists());
+        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
+    }
+
+    #[test]
+    fn renamed_in_place_without_the_backup_nothing_is_kept() {
+        let (d, _h, old, target) = rewrite_case(false, false, false, "Jogo (USA).bin");
+        assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
+        assert!(!old.exists());
+        assert!(!any_replaced(d.path()));
+    }
+
+    #[test]
+    fn converted_straight_to_where_it_goes() {
+        // Only the format changes.
+        let (d, h, old, target) = rewrite_as(true, false, true, "", Some("sevenZ"));
+        let made = target.with_extension("7z");
+        assert!(made.is_file() && !target.exists(), "{made:?}");
+        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
+        assert!(!any_replaced(d.path()));
+        undo_all(&h);
+        assert!(!made.exists());
+        // The names inside and the format at once: one archive written.
+        let (_d, _h, old, target) =
+            rewrite_as(true, false, false, "Jogo (USA).bin", Some("zipZstd"));
+        assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
+        assert!(!old.exists());
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&target).unwrap()).unwrap();
+        assert_eq!(
+            z.by_index_raw(0).unwrap().compression(),
+            zip::CompressionMethod::Zstd
+        );
+    }
+
+    #[test]
+    fn an_archive_not_rewritten_after_all_is_moved_as_it_is() {
+        // A name inside that cannot be written: the archive is not made
+        // again, and goes where it goes as the renames would have sent it.
+        let (_d, _h, old, target) = rewrite_case(true, false, false, "..");
+        assert!(!old.exists());
+        assert_eq!(names_in(&target), ["velho.bin", "leiame.txt"]);
+    }
 
     #[test]
     fn replaced_archives_stay_where_the_games_came_from() {

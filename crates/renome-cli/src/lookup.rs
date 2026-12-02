@@ -1617,7 +1617,8 @@ pub async fn after(
         .iter()
         .map(|op| (op.from.clone(), op.to.clone()))
         .collect();
-    let jobs = flow::after::plan(rules, preview, chosen, &moved);
+    let direct = flow::after::rom_direct(rules, preview);
+    let jobs = flow::after::plan_with(rules, preview, chosen, &moved, &direct);
     let (tmdb_key, tmdb_lang) = match found {
         Some(Found::Movies(m)) => (m.key.clone(), m.lang.clone()),
         Some(Found::Series(s)) => (s.key.clone(), s.lang.clone()),

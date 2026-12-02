@@ -7,6 +7,7 @@
 //! line prints them.
 
 pub mod acoustid;
+pub mod adjust;
 pub mod after;
 pub mod anilist;
 pub mod chd;

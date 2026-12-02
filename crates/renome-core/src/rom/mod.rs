@@ -2,6 +2,7 @@
 //! DAT files a user brings, then named for what they are and reported on.
 //! The window and the command line use this and nothing else (SPEC §2.7).
 
+pub mod adjust;
 pub mod chd;
 pub mod chdtool;
 pub mod convert;
@@ -15,6 +16,7 @@ pub mod hash;
 pub mod headers;
 pub mod library;
 pub mod naming;
+pub mod nesdb;
 pub mod pack;
 pub mod patch;
 pub mod playlist;

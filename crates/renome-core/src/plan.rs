@@ -1046,11 +1046,28 @@ fn place_own_folders(
 /// Sent elsewhere: the files no rule (or song) gave a folder keep the
 /// subfolders below the folder they were added with.
 fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo, view: &View) {
-    // What goes with a work, or stays behind, is not "unidentified".
+    // What goes with a work, or stays behind, is not "unidentified". The
+    // ROM rule's folders give every game one, the held back too (outside
+    // the choice, falling short): those stay where they are unless the
+    // person said to send them.
+    let send_anyway =
+        |i: &PreviewItem| view.move_all_unidentified || view.move_unidentified.contains(&i.path);
     for i in items
         .iter_mut()
         .filter(|i| i.dest.is_some() || i.stays_behind)
     {
+        if i.unidentified && i.rom.is_some() && !i.stays_behind {
+            if send_anyway(i) {
+                i.unidentified_ok = true;
+            } else {
+                i.dest = None;
+                i.folder = None;
+                if i.new_name == i.original && i.status == Status::Ok {
+                    i.status = Status::Unchanged;
+                }
+                continue;
+            }
+        }
         i.unidentified = false;
     }
     let base: HashMap<&Path, &Path> = files
@@ -5247,6 +5264,70 @@ mod tests {
         view.move_unidentified.insert(files[1].path.clone());
         let p = preview(&files, &steps, &HashMap::new(), &view);
         assert!(p.items[1].unidentified_ok && p.items[1].dest.is_some());
+    }
+
+    #[test]
+    fn rom_folders_do_not_send_what_is_held_back() {
+        // The rule's folders give every game one: a version outside the
+        // choice, or an archive that falls short, still stays.
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("baixando");
+        let library = d.path().join("Jogos");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(&old, &["a.zip", "b.zip", "c.zip", "d.zip"]);
+        let steps = vec![Step {
+            enabled: true,
+            only: String::new(),
+            rule: serde_json::from_value(
+                serde_json::json!({ "type": "rom", "folders": "{region}/{letter}" }),
+            )
+            .unwrap(),
+        }];
+        let mut view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        let result = |game: &str, fate, pick| crate::rom::FileResult {
+            fate,
+            dat: "Sistema".into(),
+            game: game.into(),
+            pick,
+            ..Default::default()
+        };
+        use crate::rom::{Fate, select::Pick};
+        for (f, r) in files.iter().zip([
+            result("Jogo (USA)", Fate::Identified, Some(Pick::Keep)),
+            result("Jogo (Brazil)", Fate::Identified, Some(Pick::Outside)),
+            result("Jogo (USA) (Beta)", Fate::Identified, Some(Pick::Outside)),
+            result("Outro (Europe)", Fate::Partial, None),
+        ]) {
+            view.roms.insert(f.path.clone(), r);
+        }
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert!(p.items[0].dest.is_some() && !p.items[0].unidentified);
+        for held in &p.items[1..] {
+            assert!(held.unidentified, "{:?}", held.path);
+            assert!(held.dest.is_none(), "{:?}", held.dest);
+            assert_eq!(held.target(), held.path);
+        }
+        assert_eq!(p.operations().len(), 1, "nothing to do for the held back");
+        assert_eq!(p.unidentified, 3);
+
+        // Said yes for one: it goes, to its folder.
+        view.move_unidentified.insert(files[1].path.clone());
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert!(p.items[1].unidentified_ok && !p.items[1].unidentified);
+        assert!(
+            p.items[1]
+                .dest
+                .as_ref()
+                .is_some_and(|d| d.ends_with("Brazil/J"))
+        );
+        assert_eq!(p.unidentified, 2);
     }
 
     #[test]

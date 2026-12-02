@@ -477,6 +477,45 @@ pub(crate) async fn rom_chd(
     .await?
 }
 
+/// ROM files changed one by one (restored, trimmed, put in another order
+/// of bytes, a header taken off or put in: `renome_services::adjust`);
+/// `rom-progress` by file; one History entry.
+#[tauri::command]
+pub(crate) async fn rom_adjust(
+    app: AppHandle,
+    action: rom::adjust::Action,
+    inputs: Vec<PathBuf>,
+    out_dir: Option<PathBuf>,
+    replace: bool,
+) -> Result<renome_services::adjust::Outcome, String> {
+    let stop = stop_signal(&app);
+    let emitter = app.clone();
+    in_background(app, move |state| {
+        let _disk = state.busy_disk.locked();
+        let _lock = renome_services::RenameLock::take(|| ()).ok();
+        let last = std::cell::Cell::new(Instant::now());
+        let progress = |done: u64, total: u64| {
+            if last.get().elapsed() > Duration::from_millis(150) || done == total {
+                last.set(Instant::now());
+                let _ = emitter.emit(
+                    "rom-progress",
+                    serde_json::json!({ "done": done, "total": total }),
+                );
+            }
+        };
+        Ok(renome_services::adjust::run(
+            &inputs,
+            &action,
+            out_dir.as_deref(),
+            replace,
+            &state.history,
+            &progress,
+            &|| stop(),
+        ))
+    })
+    .await?
+}
+
 /// Patched copies of the ROMs picked, one for each patch that is for it
 /// (`renome_services::patch`); one History entry.
 #[tauri::command]

@@ -1589,6 +1589,14 @@ impl History {
         self.write(id, &j)
     }
 
+    /// Records moves already made some other way (a file written at `to`
+    /// standing for the one at `from`, deleted): undo moves each back.
+    pub fn add_moved(&self, id: &str, ops: &[Operation]) -> Result<(), String> {
+        let mut j = self.read(id)?;
+        j.ops.extend_from_slice(ops);
+        self.write(id, &j)
+    }
+
     /// Records zips made of games along with a rename: undo puts their
     /// files back and takes the zips away.
     pub fn add_packs(&self, id: &str, packs: Vec<crate::rom::Packed>) -> Result<(), String> {
