@@ -1,6 +1,7 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import Icon from "./Icon.svelte";
+  import RomPath from "./RomPath.svelte";
   import { LOCALES, t, type Key } from "./i18n";
   import { TABLE, choicesOf, comicPreset, comicPresetOf, limitsOf, menuOf, type ComicPreset } from "./rules";
   import { settings } from "./settings.svelte";
@@ -588,6 +589,7 @@
       {:else if r.type === "rom"}
         {@const busy = !!rom?.progress}
         <p class="hint top">{t("romRuleHint")}</p>
+        <p class="hint"><button class="link" onclick={() => rom?.ontool("sources")}>{t("romSourcesLink")}</button></p>
         {#if rom}
           {@const d = rom.dat}
           <h4 class="sect">{t("romSectDat")}</h4>
@@ -631,6 +633,11 @@
         <label class="check"><input type="checkbox" bind:checked={r.untrim} /> <span>{label("untrim")}<small>{optHint("untrim")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.unswap} /> <span>{label("unswap")}<small>{optHint("unswap")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.unheader} /> <span>{label("unheader")}<small>{optHint("unheader")}</small></span></label>
+        <label class="check"><input type="checkbox" bind:checked={r.dropUnknown} /> <span>{label("dropUnknown")}<small>{optHint("dropUnknown")}</small></span></label>
+        {#if r.dropUnknown}
+          <label class="check sub"><input type="checkbox" bind:checked={r.unknownQuarantine} /> <span>{label("unknownQuarantine")}<small>{optHint("unknownQuarantine")}</small></span></label>
+          {#if r.unknownQuarantine}<div class="sub"><RomPath label={label("unknownDir")} bind:value={r.unknownDir} /></div>{/if}
+        {/if}
         <h4 class="sect">{t("sectFolders")}</h4>
         <p class="hint top">{t("romFoldersSectHint")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.byDat} /> <span>{label("byDat")}<small>{optHint("byDat")}</small></span></label>
@@ -1179,6 +1186,8 @@
   .error { margin: 0; font-size: var(--fs-sm); color: var(--danger); }
   .sep { white-space: pre; }
   .hint.top { margin: 0; }
+  .hint .link { border: none; background: none; height: auto; padding: 0; color: var(--accent); font-size: inherit; }
+  .hint .link:hover:not(:disabled) { background: none; text-decoration: underline; }
   label.colon { flex: none; align-self: flex-start; }
   label.colon input { width: 90px; }
   label.check span { display: flex; flex-direction: column; }

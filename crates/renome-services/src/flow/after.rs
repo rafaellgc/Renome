@@ -280,6 +280,11 @@ pub struct Jobs {
     /// Loose ROMs written as the DAT's file: where each is now, where it
     /// goes, and what it needs (ROM rule).
     pub rom_fix: Vec<(PathBuf, PathBuf, renome_core::rom::headers::Fix)>,
+    /// Files no DAT knows (ROM rule's `dropUnknown`): where each is now;
+    /// they go to the trash, or to the quarantine folder when it is on.
+    pub rom_drop: Vec<PathBuf>,
+    /// The quarantine folder for them (none: the trash).
+    pub rom_quarantine: Option<PathBuf>,
     /// Originals kept (the rule's `backup`).
     pub rom_backup: bool,
     /// The list is copied, not moved: originals stay whatever `backup`.
@@ -344,6 +349,30 @@ fn rom_fix_jobs(pairs: &[Pair]) -> Vec<(PathBuf, PathBuf, renome_core::rom::head
                 .filter(|_| r.fate == renome_core::rom::Fate::Identified)?;
             Some((p.now().clone(), p.to.clone(), fix))
         })
+        .collect()
+}
+
+/// The folder the unknown files are moved to, when the quarantine is on
+/// and has a folder.
+fn rom_quarantine(rom: &Opts) -> Option<PathBuf> {
+    let dir = rom.text("unknownDir");
+    (rom.bool("unknownQuarantine") && !dir.trim().is_empty()).then(|| PathBuf::from(dir.trim()))
+}
+
+/// The files no DAT knows (where they are after the renames): the rule
+/// sends them to the trash. Only what the scan found unknown: a file not
+/// looked at yet, left out, unreadable or only partly known stays.
+fn rom_drop_jobs(pairs: &[Pair]) -> Vec<PathBuf> {
+    pairs
+        .iter()
+        .filter(|p| !p.item.is_dir)
+        .filter(|p| {
+            p.item
+                .rom
+                .as_ref()
+                .is_some_and(|r| r.fate == renome_core::rom::Fate::Unknown)
+        })
+        .map(|p| p.now().clone())
         .collect()
 }
 
@@ -525,6 +554,8 @@ pub struct Counts {
     pub rom_convert: usize,
     /// Loose ROMs written as the DAT's file.
     pub rom_fix: usize,
+    /// Files no DAT knows, sent to the trash.
+    pub rom_drop: usize,
     /// Files with work besides the renames (named right already): what
     /// the Rename button counts beside the renames.
     pub besides: usize,
@@ -675,7 +706,7 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
             names: vec![("suffix", vec!["leftoverSuffix".into()])],
             ..Line::default()
         }),
-        always: !preview.left_folders.is_empty() || ads > 0,
+        always: !preview.left_folders.is_empty() || ads > 0 || counts.rom_drop > 0,
         held: held_lines,
     }
 }
@@ -730,6 +761,7 @@ impl Counts {
             ("confirmRomPacks", self.rom_packs),
             ("confirmRomInside", self.rom_inside),
             ("confirmRomConvert", self.rom_convert),
+            ("confirmRomDrop", self.rom_drop),
         ])
     }
 }
@@ -749,6 +781,7 @@ impl Jobs {
             rom_packs: self.rom_packs.len(),
             rom_inside: self.rom_inside.len(),
             rom_fix: self.rom_fix.len(),
+            rom_drop: self.rom_drop.len(),
             rom_convert: self
                 .rom_format
                 .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
@@ -766,6 +799,7 @@ impl Jobs {
                 + self.rom_packs.len()
                 + self.rom_inside.len()
                 + self.rom_fix.len()
+                + self.rom_drop.len()
                 + self
                     .rom_format
                     .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
@@ -879,6 +913,10 @@ pub fn plan_with(
     if k.rom.on() {
         jobs.rom_fix = rom_fix_jobs(&pairs);
         jobs.rom_inside = rom_inside_jobs(&pairs);
+        if k.rom.bool("dropUnknown") {
+            jobs.rom_drop = rom_drop_jobs(&pairs);
+            jobs.rom_quarantine = rom_quarantine(&k.rom);
+        }
         jobs.rom_format = rom_format(&k.rom);
         if jobs.rom_format.is_some() {
             jobs.rom_convert = rom_convert_jobs(&pairs);
@@ -1146,6 +1184,11 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
         }
         c.rom_inside = rom_inside_jobs(&all).len();
         c.rom_fix = rom_fix_jobs(&all).len();
+        c.rom_drop = if rom.bool("dropUnknown") {
+            rom_drop_jobs(&all).len()
+        } else {
+            0
+        };
         if let Some(f) = rom_format(&rom) {
             c.rom_convert = rom_convert_count(&rom_convert_jobs(&all), f);
         }
@@ -1415,6 +1458,9 @@ pub struct Report {
     /// Loose ROMs written as the DAT's file.
     #[serde(skip_serializing_if = "is_zero")]
     pub rom_fixed: usize,
+    /// Files no DAT knows, sent to the trash.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rom_dropped: usize,
     /// Downloads left today on OpenSubtitles.
     pub remaining: Option<i64>,
     pub troubles: Vec<Trouble>,
@@ -1451,6 +1497,7 @@ impl Report {
             ("audioTagsN", self.audio_tags),
             ("insideN", self.inside),
             ("romFixedN", self.rom_fixed),
+            ("romDroppedN", self.rom_dropped),
             ("romPacksN", self.rom_packs),
             ("romInsideN", self.rom_inside),
             ("romConvertedN", self.rom_converted),
@@ -1502,6 +1549,7 @@ pub async fn run(
         w.out.lines = w.out.lines();
         return w.out;
     }
+    w.rom_drop(&jobs.rom_drop, jobs.rom_quarantine.as_deref());
     w.movie_sidecars(jobs.movie_sidecars).await;
     w.covers(jobs.covers).await;
     w.playlists(jobs.playlists);
@@ -1588,6 +1636,61 @@ impl Work<'_> {
         self.out.kept_lists += r.kept;
         let done = self.out.sidecars;
         self.out.trouble("sidecars", done, r.errors);
+    }
+
+    /// The files no DAT knows go to the quarantine folder (moved, and
+    /// undone from the History) or, without one, to the trash (which keeps
+    /// them: they can be put back from there).
+    fn rom_drop(&mut self, files: &[PathBuf], quarantine: Option<&Path>) {
+        if let Some(dir) = quarantine {
+            let ops: Vec<renome_core::apply::Operation> = files
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.is_file())
+                .map(|(k, f)| {
+                    let name = f.file_name().unwrap_or_default().to_string_lossy();
+                    let mut to = dir.join(name.as_ref());
+                    if to.exists() {
+                        to = dir.join(format!("{k:05}-{name}"));
+                    }
+                    renome_core::apply::Operation {
+                        from: f.clone(),
+                        to,
+                        copy: false,
+                        within: None,
+                    }
+                })
+                .collect();
+            if ops.is_empty() {
+                return;
+            }
+            let stop = self.host.stop_signal();
+            let hooks = renome_core::apply::Hooks {
+                progress: &|_, _| {},
+                stop: &*stop,
+            };
+            let r = self.history.apply_with(&ops, &hooks);
+            self.out.rom_dropped += r.done.len();
+            self.out.moved.extend(r.done);
+            let errors: Vec<(String, String)> = r
+                .errors
+                .iter()
+                .map(|e| (e.from.display().to_string(), e.detail.clone()))
+                .collect();
+            self.out.trouble("romDrop", self.out.rom_dropped, errors);
+            return;
+        }
+        let mut failed = Vec::new();
+        for f in files {
+            match renome_core::files::to_trash(f) {
+                Ok(()) => {
+                    self.out.rom_dropped += 1;
+                    self.out.trashed.push(f.clone());
+                }
+                Err(e) => failed.push((f.display().to_string(), e)),
+            }
+        }
+        self.out.trouble("romDrop", self.out.rom_dropped, failed);
     }
 
     /// The release's adverts go to the trash.
@@ -2734,5 +2837,82 @@ mod tests {
         assert!(m.bool("embedCover"));
         assert!(!m.bool("playlist"));
         assert!(!Opts::of(&rules, "movie").bool("nfo"));
+    }
+
+    fn unknown_case(
+        quarantine: bool,
+    ) -> (tempfile::TempDir, renome_core::History, PathBuf, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let (unknown, known) = (d.path().join("lixo.bin"), d.path().join("jogo.bin"));
+        std::fs::write(&unknown, b"x").unwrap();
+        std::fs::write(&known, b"y").unwrap();
+        let files = renome_core::scan(
+            &[d.path().to_path_buf()],
+            &renome_core::ScanOptions::default(),
+            &HashSet::new(),
+        )
+        .files;
+        let mut view = renome_core::View::default();
+        for (p, fate) in [
+            (&unknown, renome_core::rom::Fate::Unknown),
+            (&known, renome_core::rom::Fate::Identified),
+        ] {
+            view.roms.insert(
+                p.clone(),
+                renome_core::rom::FileResult {
+                    fate,
+                    ..Default::default()
+                },
+            );
+        }
+        let steps: Vec<renome_core::Step> = serde_json::from_value(json!([
+            { "enabled": true, "only": "", "rule": { "type": "rom", "dropUnknown": true } }
+        ]))
+        .unwrap();
+        let preview = renome_core::preview(&files, &steps, &HashMap::new(), &view);
+        let pairs = pairs(&preview, &HashMap::new(), &HashSet::new());
+        // Only what the scan found unknown goes.
+        assert_eq!(rom_drop_jobs(&pairs), vec![unknown.clone()]);
+        let q = d.path().join("quarentena");
+        let (mb, dg, ol) = (
+            crate::musicbrainz::Client::default(),
+            crate::discogs::Client::default(),
+            crate::openlibrary::Client::default(),
+        );
+        let services = Services {
+            tmdb_key: String::new(),
+            tmdb_lang: String::new(),
+            mb: &mb,
+            dg: &dg,
+            ol: &ol,
+            subs: Default::default(),
+        };
+        let history = renome_core::History::new(d.path().join("historico"));
+        let jobs = Jobs {
+            rom_drop: vec![unknown.clone()],
+            rom_quarantine: quarantine.then(|| q.clone()),
+            ..Jobs::default()
+        };
+        let r = tokio::runtime::Runtime::new().unwrap().block_on(run(
+            &crate::Quiet,
+            &history,
+            None,
+            false,
+            &[],
+            jobs,
+            &services,
+        ));
+        assert_eq!(r.rom_dropped, 1, "{:?}", r.troubles);
+        assert!(known.exists());
+        (d, history, unknown, q)
+    }
+
+    #[test]
+    fn an_unknown_file_goes_to_the_quarantine_and_comes_back_with_the_undo() {
+        let (_d, h, unknown, q) = unknown_case(true);
+        assert!(!unknown.exists());
+        assert!(q.join("lixo.bin").exists());
+        undo_all(&h);
+        assert!(unknown.exists());
     }
 }

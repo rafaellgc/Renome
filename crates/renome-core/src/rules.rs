@@ -588,6 +588,17 @@ pub enum Rule {
         /// are never counted as missing either way).
         #[serde(default)]
         show_nodump: bool,
+        /// Files no DAT knows are sent to the trash as the list is renamed
+        /// (only what the scan found unknown).
+        #[serde(default)]
+        drop_unknown: bool,
+        /// Instead of the trash, the unknown files are moved to
+        /// `unknown_dir` (a quarantine; undone from the History).
+        #[serde(default)]
+        unknown_quarantine: bool,
+        /// The quarantine folder for the unknown files.
+        #[serde(default)]
+        unknown_dir: String,
         /// Which games are looked at: one term per line (text, `/regex/`,
         /// `region:Europe`, a leading `-` leaves out); see
         /// [`crate::rom::Filter`]. Empty: all.

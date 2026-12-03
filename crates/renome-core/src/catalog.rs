@@ -1335,6 +1335,21 @@ pub const RULES: &[RuleSpec] = &[
                 Some("romShowNodumpHint"),
             ),
             o(
+                "dropUnknown",
+                Kind::Bool,
+                NO,
+                "romDropUnknown",
+                Some("romDropUnknownHint"),
+            ),
+            o(
+                "unknownQuarantine",
+                Kind::Bool,
+                NO,
+                "romUnknownQuarantine",
+                Some("romUnknownQuarantineHint"),
+            ),
+            o("unknownDir", Kind::Text, EMPTY, "romQuarantineDir", None),
+            o(
                 "arrangement",
                 ARRANGEMENT,
                 EMPTY,

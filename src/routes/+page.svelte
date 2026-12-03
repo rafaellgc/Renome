@@ -43,6 +43,7 @@
   import RomMakeDat from "$lib/RomMakeDat.svelte";
   import RomDiff from "$lib/RomDiff.svelte";
   import RomCollections from "$lib/RomCollections.svelte";
+  import RomDatSources from "$lib/RomDatSources.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -1741,7 +1742,9 @@
   <Help bind:tab={help} onclose={() => (help = null)} />
 {/if}
 
-{#if roms.tool === "select"}
+{#if roms.tool === "sources"}
+  <RomDatSources onclose={() => roms.close()} />
+{:else if roms.tool === "select"}
   <RomSelect {roms} onclose={() => roms.close()} />
 {:else if roms.tool === "library"}
   <RomLibrary {roms} onclose={() => roms.close()} />

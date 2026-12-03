@@ -8,6 +8,18 @@ changed in the code between releases and is kept for the unreleased work.
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 ### Changes
 
+- ROMs: a **Where to find DAT files?** link under the Game card's first
+  paragraph opens a window that says what a DAT is and lists the projects
+  that publish them (No-Intro, Redump, TOSEC, MAME, Progetto-SNAPS, FBNeo,
+  libretro), with address and description. In **My collections**, a green
+  dot marks a collection the last exam found complete and a yellow one a
+  collection with ROMs missing.
+- ROMs: new option **Delete unknown files when renaming** (`dropUnknown`).
+  Files the scan found unknown (not unexamined, ignored, unreadable or an
+  archive with a known part) go to the Trash as the list is renamed, or, with
+  **quarantine** on (`unknownQuarantine`, `unknownDir`), are moved to that
+  folder and the History undoes it. The question before renaming says how
+  many.
 - ROMs: the percentage of an exam moves file by file for zips too. A zip
   is read by the CRCs in its index, so none of its bytes were counted and a
   collection of zips never examined stayed at 0% and jumped to 100%; each
