@@ -44,6 +44,7 @@
   import RomDiff from "$lib/RomDiff.svelte";
   import RomCollections from "$lib/RomCollections.svelte";
   import RomDatSources from "$lib/RomDatSources.svelte";
+  import RomSheets from "$lib/RomSheets.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -326,6 +327,10 @@
   let addMenu = $state(false);
   /** Another folder the files go to (moved or copied); for this session only. */
   let sendTo = $state<{ dir: string; copy: boolean } | null>(null);
+  /** The destination is the open collection's folder (set when it was opened,
+   *  kept after each rename): a file added later that belongs to the
+   *  collection is sent there, even when it is named right already. */
+  let sendIsCollection = $state(false);
   /** Files TMDB did not identify that the person said to send anyway. */
   let sendUnidentified = $state<Set<string>>(new Set());
   function toggleUnidentified(path: string) {
@@ -531,6 +536,9 @@
     await clearAll();
     steps = await loadSteps([$state.snapshot(c.step) as Step], t("romCollectionOpened", { name: c.name }), true);
     if (c.folder) await addPaths([c.folder]);
+    // What the collection owns and is added later goes to its folder.
+    sendTo = c.folder ? { dir: c.folder, copy: false } : null;
+    sendIsCollection = !!c.folder;
     await roms.scan();
   }
   roms.collectionOpener = openCollection;
@@ -551,7 +559,10 @@
   async function pickSendTo(copy: boolean) {
     sendMenu = false;
     const r = await open({ directory: true, multiple: false, title: t(copy ? "sendCopyTo" : "sendMoveTo") });
-    if (typeof r === "string") sendTo = { dir: r, copy };
+    if (typeof r === "string") {
+      sendTo = { dir: r, copy };
+      sendIsCollection = false;
+    }
   }
 
   async function removeSelected() {
@@ -570,6 +581,10 @@
     // "N files added" and the like no longer say anything.
     notice = "";
     await api.clearFiles();
+    if (sendIsCollection) {
+      sendTo = null;
+      sendIsCollection = false;
+    }
     forget(null);
     selected = new Set();
     overrides = {};
@@ -709,7 +724,7 @@
       // The list now holds what was sent: sending it again would send it
       // once more, so the files stay where they are until chosen again.
       if (preview.changed) {
-        sendTo = null;
+        if (!sendIsCollection) sendTo = null;
         sendUnidentified = new Set();
       }
       overrides = {};
@@ -1272,7 +1287,7 @@
       </button>
       {#if sendMenu}
         <div class="menu right" role="menu" use:menuNav>
-          <button role="menuitemradio" aria-checked={!sendTo} onclick={() => ((sendTo = null), (sendMenu = false))}><span class="tick">{#if !sendTo}<Icon name="check" size={14} />{/if}</span>{t("sendHere")}</button>
+          <button role="menuitemradio" aria-checked={!sendTo} onclick={() => ((sendTo = null), (sendIsCollection = false), (sendMenu = false))}><span class="tick">{#if !sendTo}<Icon name="check" size={14} />{/if}</span>{t("sendHere")}</button>
           <button role="menuitemradio" aria-checked={!!sendTo && !sendTo.copy} onclick={() => pickSendTo(false)}><span class="tick">{#if sendTo && !sendTo.copy}<Icon name="check" size={14} />{/if}</span>{t("sendMoveTo")}</button>
           <button role="menuitemradio" aria-checked={!!sendTo?.copy} onclick={() => pickSendTo(true)}><span class="tick">{#if sendTo?.copy}<Icon name="check" size={14} />{/if}</span>{t("sendCopyTo")}</button>
         </div>
@@ -1742,7 +1757,9 @@
   <Help bind:tab={help} onclose={() => (help = null)} />
 {/if}
 
-{#if roms.tool === "sources"}
+{#if roms.tool === "sheets"}
+  <RomSheets {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "sources"}
   <RomDatSources onclose={() => roms.close()} />
 {:else if roms.tool === "select"}
   <RomSelect {roms} onclose={() => roms.close()} />

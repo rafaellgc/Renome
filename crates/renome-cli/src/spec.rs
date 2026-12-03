@@ -538,6 +538,14 @@ fn rom_options(c: Command) -> Command {
                 .value_parser(["split", "merged", "non-merged", "standalone"]),
         )
         .arg(
+            Arg::new("sheets")
+                .long("sheets")
+                .help(t("argRomSheets", &[]))
+                .value_name("PATH")
+                .value_parser(clap::value_parser!(String))
+                .action(ArgAction::Append),
+        )
+        .arg(
             Arg::new("name")
                 .long("name")
                 .help(t("argRomName", &[]))

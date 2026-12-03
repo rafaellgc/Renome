@@ -110,6 +110,7 @@ pub enum ExtMode {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+#[allow(clippy::large_enum_variant)]
 pub enum Rule {
     Replace {
         find: String,
@@ -592,6 +593,11 @@ pub enum Rule {
         /// (only what the scan found unknown).
         #[serde(default)]
         drop_unknown: bool,
+        /// Where the track sheets (`.cue`, `.gdi`) are kept, one path per
+        /// line: a game that lacks only a sheet the DAT lists gets the one
+        /// that is exactly it, as it is named.
+        #[serde(default)]
+        sheets: String,
         /// Instead of the trash, the unknown files are moved to
         /// `unknown_dir` (a quarantine; undone from the History).
         #[serde(default)]

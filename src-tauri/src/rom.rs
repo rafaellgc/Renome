@@ -101,6 +101,16 @@ pub(crate) async fn rom_scan(
     .await?
 }
 
+/// What the sheet library holds and how much of what the DATs in use list
+/// it has.
+#[tauri::command]
+pub(crate) async fn rom_sheets_summary(
+    app: AppHandle,
+    rule: renome_core::rules::Rule,
+) -> Result<rom::sheets::Summary, String> {
+    in_background(app, move |_| rom::sheets_summary(&rule)).await?
+}
+
 /// The last scan's report at a glance: the counts, the DATs with a file of
 /// the list and how long each list is. Small whatever the DATs hold.
 #[tauri::command]

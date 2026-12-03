@@ -360,6 +360,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         drop_vanished,
         stop_search,
         rom_dat_files,
+        rom_sheets_summary,
         rom_recognize,
         rom_choices,
         rom_scan,

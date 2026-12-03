@@ -7,11 +7,153 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use super::hash::{Hashes, hash_stream};
+use super::scan::Want;
 
 /// Whether a file name is a track sheet.
 pub fn is_sheet(name: &str) -> bool {
     let n = name.to_lowercase();
     n.ends_with(".cue") || n.ends_with(".gdi")
+}
+
+/// The track sheets the person keeps (the ones the project that made the
+/// DAT publishes): found by what they hold, never by name. A sheet a DAT
+/// lists and nobody has as listed is taken from here when a file of the
+/// library has exactly its size and hashes.
+#[derive(Debug, Default)]
+pub struct Library {
+    by_size: HashMap<u64, Vec<PathBuf>>,
+    /// What each file holds, read once.
+    read: std::cell::RefCell<HashMap<PathBuf, Option<Hashes>>>,
+}
+
+/// A sheet is small: a bigger file is not one.
+const MAX_SHEET: u64 = 1 << 20;
+
+impl Library {
+    /// The sheets under `lines` (files, or folders searched below).
+    pub fn new(lines: &[PathBuf]) -> Library {
+        let mut lib = Library::default();
+        for (p, _) in super::scan::walk(lines) {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+            if !name.is_some_and(|n| is_sheet(&n)) {
+                continue;
+            }
+            if let Ok(m) = std::fs::metadata(&p)
+                && m.len() <= MAX_SHEET
+            {
+                lib.by_size.entry(m.len()).or_default().push(p);
+            }
+        }
+        lib
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_size.is_empty()
+    }
+
+    /// How many sheets the library holds.
+    pub fn len(&self) -> usize {
+        self.by_size.values().map(Vec::len).sum()
+    }
+
+    fn hashes(&self, p: &Path) -> Option<Hashes> {
+        let mut read = self.read.borrow_mut();
+        *read.entry(p.to_path_buf()).or_insert_with(|| {
+            let mut f = std::fs::File::open(p).ok()?;
+            hash_stream(&mut f, true, &|_| true).ok().flatten()
+        })
+    }
+
+    /// The sheet that is, byte for byte as far as size and every hash the
+    /// DAT gives say, the file `want` describes. A DAT that gives no hash
+    /// at all finds nothing.
+    pub fn find(&self, want: &Want) -> Option<PathBuf> {
+        let size = want.size?;
+        if want.crc32.is_none() && want.md5.is_none() && want.sha1.is_none() {
+            return None;
+        }
+        self.by_size.get(&size)?.iter().find_map(|p| {
+            let h = self.hashes(p)?;
+            (want.crc32.is_none_or(|c| c == h.crc32)
+                && want.md5.is_none_or(|m| Some(m) == h.md5)
+                && want.sha1.is_none_or(|s| Some(s) == h.sha1))
+            .then(|| p.clone())
+        })
+    }
+}
+
+/// One line of the library (a folder, or a file) and what it holds.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub path: String,
+    pub exists: bool,
+    pub cue: usize,
+    pub gdi: usize,
+}
+
+/// What the library holds and what it does for the DATs in use.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub places: Vec<Place>,
+    /// Sheets the DATs list (with their hashes), and how many of them the
+    /// library has exactly.
+    pub wanted: usize,
+    pub found: usize,
+}
+
+/// The library `lines` against the DATs `dats`.
+pub fn summary(lines: &[PathBuf], dats: &[super::Dat]) -> Summary {
+    let places = lines
+        .iter()
+        .map(|l| {
+            let (mut cue, mut gdi) = (0, 0);
+            for (p, _) in super::scan::walk(std::slice::from_ref(l)) {
+                match p.extension().map(|e| e.to_string_lossy().to_lowercase()) {
+                    Some(e) if e == "cue" => cue += 1,
+                    Some(e) if e == "gdi" => gdi += 1,
+                    _ => {}
+                }
+            }
+            Place {
+                path: l.display().to_string(),
+                exists: l.exists(),
+                cue,
+                gdi,
+            }
+        })
+        .collect();
+    let lib = Library::new(lines);
+    let (mut wanted, mut found) = (0, 0);
+    for item in dats
+        .iter()
+        .flat_map(|d| d.entries.iter())
+        .flat_map(|e| e.items.iter())
+        .filter(|i| is_sheet(&i.name) && i.has_hash() && i.status != super::dat::Status::NoDump)
+    {
+        wanted += 1;
+        if !lib.is_empty()
+            && lib
+                .find(&Want {
+                    size: item.size,
+                    crc32: item.crc32,
+                    md5: item.md5,
+                    sha1: item.sha1,
+                })
+                .is_some()
+        {
+            found += 1;
+        }
+    }
+    Summary {
+        places,
+        wanted,
+        found,
+    }
 }
 
 fn token(s: &str, from: usize) -> Option<(Range<usize>, Range<usize>)> {

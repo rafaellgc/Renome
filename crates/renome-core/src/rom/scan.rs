@@ -69,6 +69,9 @@ pub struct Options {
     /// How the sets are kept (see [`super::rebuild::Mode`]): the exam is by
     /// set, against what that arrangement asks of each. `None`: not by set.
     pub arrangement: Option<super::rebuild::Mode>,
+    /// Where the track sheets (`.cue`, `.gdi`) the person keeps are: a
+    /// game that lacks only a sheet the DAT lists is told the one to put.
+    pub sheets: Vec<PathBuf>,
 }
 
 impl Default for Options {
@@ -87,6 +90,7 @@ impl Default for Options {
             unswap: false,
             unheader: false,
             arrangement: None,
+            sheets: Vec::new(),
         }
     }
 }
@@ -407,6 +411,21 @@ pub struct FileResult {
     /// With one game per family: what became of its game in the choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<super::select::Pick>,
+    /// For a loose file of a game that lacks track sheets the DAT lists:
+    /// those the person's sheet library has exactly as listed, to be put
+    /// beside the game as it is named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheets: Vec<SheetFill>,
+}
+
+/// A track sheet the library has for a game that lacks it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetFill {
+    /// Its name in the DAT (the last part).
+    pub name: String,
+    /// The file of the library that is it.
+    pub from: PathBuf,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1350,6 +1369,39 @@ fn to_found(containers: &[Container], index: &Index) -> Vec<Found> {
     out
 }
 
+/// The sheets of a game that nobody has as the DAT lists and the library
+/// does.
+fn sheet_fills(
+    index: &Index,
+    r: Ref,
+    have: Option<&HashSet<u32>>,
+    lib: &super::sheets::Library,
+) -> Vec<SheetFill> {
+    index
+        .entry(r)
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(n, i)| {
+            i.status != Status::NoDump
+                && super::sheets::is_sheet(&i.name)
+                && !have.is_some_and(|h| h.contains(&(*n as u32)))
+        })
+        .filter_map(|(_, i)| {
+            let from = lib.find(&Want {
+                size: i.size,
+                crc32: i.crc32,
+                md5: i.md5,
+                sha1: i.sha1,
+            })?;
+            Some(SheetFill {
+                name: base(&i.name).to_string(),
+                from,
+            })
+        })
+        .collect()
+}
+
 /// The renames (and sends) that give the identified files their names.
 fn plan(
     index: &Index,
@@ -1382,6 +1434,7 @@ fn plan(
             })
             .count()
     };
+    let sheet_lib = (!opts.sheets.is_empty()).then(|| super::sheets::Library::new(&opts.sheets));
     // The files of each container.
     let mut by_path: BTreeMap<&Path, Vec<&Found>> = BTreeMap::new();
     for f in found {
@@ -1489,7 +1542,14 @@ fn plan(
                 loose_fix(index, parts[0], &dat, &game, opts)
             },
             pick: None,
+            sheets: Vec::new(),
         };
+        if !archive
+            && let Some(lib) = &sheet_lib
+            && let Some(r) = locate(index, parts[0], &dat, &game)
+        {
+            result.sheets = sheet_fills(index, r, game_have.get(&(r.dat, r.entry)), lib);
+        }
         // Two copies of one file: only the first is named.
         if !archive
             && let Some(h) = &parts[0].hashes
@@ -1938,6 +1998,76 @@ mod tests {
         let p = dir.join(name);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, data).unwrap();
+    }
+
+    /// A disc game: one track and its sheet.
+    fn disc_dat(sheet: &[u8]) -> (String, Vec<u8>) {
+        let track = bytes(7, 400);
+        let dat = format!(
+            r#"<?xml version="1.0"?><datafile><header><name>Discs</name></header>
+<game name="Disc Tale"><rom name="Disc Tale (Track 1).bin" size="{}" crc="{}"/><rom name="Disc Tale.cue" size="{}" crc="{}"/></game>
+</datafile>"#,
+            track.len(),
+            hex8(&track),
+            sheet.len(),
+            hex8(sheet),
+        );
+        (dat, track)
+    }
+
+    #[test]
+    fn a_game_lacking_only_its_sheet_is_told_the_one_the_library_has() {
+        let sheet = b"FILE \"Disc Tale (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n";
+        let (dat, track) = disc_dat(sheet);
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "disc/old name.bin", &track);
+        // An old version of the sheet, beside it; and two in the library:
+        // another game's, and the right one under another name.
+        put(
+            d.path(),
+            "disc/Disc Tale.cue",
+            b"FILE \"old name.bin\" BINARY\r\n",
+        );
+        put(d.path(), "sheets/other/x.cue", b"FILE \"x.bin\" BINARY\r\n");
+        put(d.path(), "sheets/Disc Tale (v2).cue", sheet);
+        let opts = Options {
+            sheets: vec![d.path().join("sheets")],
+            ..Options::default()
+        };
+        let r = run(&dat, &d.path().join("disc"), &opts);
+        let bin = r.files.get(&d.path().join("disc/old name.bin")).unwrap();
+        assert_eq!(bin.fate, Fate::Identified);
+        assert_eq!(bin.missing, 1);
+        assert_eq!(
+            bin.sheets,
+            vec![SheetFill {
+                name: "Disc Tale.cue".into(),
+                from: d.path().join("sheets/Disc Tale (v2).cue"),
+            }]
+        );
+        // Without the library, nothing is told.
+        let r = run(&dat, &d.path().join("disc"), &Options::default());
+        assert!(
+            r.files[&d.path().join("disc/old name.bin")]
+                .sheets
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_sheet_the_game_has_as_listed_is_not_filled() {
+        let sheet = b"FILE \"Disc Tale (Track 1).bin\" BINARY\r\n";
+        let (dat, track) = disc_dat(sheet);
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "disc/Disc Tale (Track 1).bin", &track);
+        put(d.path(), "disc/Disc Tale.cue", sheet);
+        put(d.path(), "sheets/a.cue", sheet);
+        let opts = Options {
+            sheets: vec![d.path().join("sheets")],
+            ..Options::default()
+        };
+        let r = run(&dat, &d.path().join("disc"), &opts);
+        assert!(r.files.values().all(|f| f.sheets.is_empty()));
     }
 
     #[test]

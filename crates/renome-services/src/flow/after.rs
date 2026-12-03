@@ -285,6 +285,9 @@ pub struct Jobs {
     pub rom_drop: Vec<PathBuf>,
     /// The quarantine folder for them (none: the trash).
     pub rom_quarantine: Option<PathBuf>,
+    /// Track sheets the person's library has for games that lack them:
+    /// where each goes, and the library's file.
+    pub rom_sheets: Vec<(PathBuf, PathBuf)>,
     /// Originals kept (the rule's `backup`).
     pub rom_backup: bool,
     /// The list is copied, not moved: originals stay whatever `backup`.
@@ -350,6 +353,35 @@ fn rom_fix_jobs(pairs: &[Pair]) -> Vec<(PathBuf, PathBuf, renome_core::rom::head
             Some((p.now().clone(), p.to.clone(), fix))
         })
         .collect()
+}
+
+/// The track sheets of the person's library that games of the list lack:
+/// where each goes (beside the game, as it is named) and the library's
+/// file.
+fn rom_sheet_jobs(pairs: &[Pair]) -> Vec<(PathBuf, PathBuf)> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for p in pairs
+        .iter()
+        .filter(|p| !p.item.is_dir && !is_archive_name(p.from))
+    {
+        let Some(r) = p.item.rom.as_ref() else {
+            continue;
+        };
+        let Some(dir) = p.to.parent() else {
+            continue;
+        };
+        if r.fate != renome_core::rom::Fate::Identified {
+            continue;
+        }
+        for s in &r.sheets {
+            let dest = dir.join(&s.name);
+            if seen.insert(dest.clone()) {
+                out.push((dest, s.from.clone()));
+            }
+        }
+    }
+    out
 }
 
 /// The folder the unknown files are moved to, when the quarantine is on
@@ -556,6 +588,8 @@ pub struct Counts {
     pub rom_fix: usize,
     /// Files no DAT knows, sent to the trash.
     pub rom_drop: usize,
+    /// Track sheets put beside the games that lack them.
+    pub rom_sheets: usize,
     /// Files with work besides the renames (named right already): what
     /// the Rename button counts beside the renames.
     pub besides: usize,
@@ -762,6 +796,7 @@ impl Counts {
             ("confirmRomInside", self.rom_inside),
             ("confirmRomConvert", self.rom_convert),
             ("confirmRomDrop", self.rom_drop),
+            ("confirmRomSheets", self.rom_sheets),
         ])
     }
 }
@@ -782,6 +817,7 @@ impl Jobs {
             rom_inside: self.rom_inside.len(),
             rom_fix: self.rom_fix.len(),
             rom_drop: self.rom_drop.len(),
+            rom_sheets: self.rom_sheets.len(),
             rom_convert: self
                 .rom_format
                 .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
@@ -800,6 +836,7 @@ impl Jobs {
                 + self.rom_inside.len()
                 + self.rom_fix.len()
                 + self.rom_drop.len()
+                + self.rom_sheets.len()
                 + self
                     .rom_format
                     .map_or(0, |f| rom_convert_count(&self.rom_convert, f)),
@@ -913,6 +950,7 @@ pub fn plan_with(
     if k.rom.on() {
         jobs.rom_fix = rom_fix_jobs(&pairs);
         jobs.rom_inside = rom_inside_jobs(&pairs);
+        jobs.rom_sheets = rom_sheet_jobs(&pairs);
         if k.rom.bool("dropUnknown") {
             jobs.rom_drop = rom_drop_jobs(&pairs);
             jobs.rom_quarantine = rom_quarantine(&k.rom);
@@ -1184,6 +1222,7 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
         }
         c.rom_inside = rom_inside_jobs(&all).len();
         c.rom_fix = rom_fix_jobs(&all).len();
+        c.rom_sheets = rom_sheet_jobs(&all).len();
         c.rom_drop = if rom.bool("dropUnknown") {
             rom_drop_jobs(&all).len()
         } else {
@@ -1461,6 +1500,9 @@ pub struct Report {
     /// Files no DAT knows, sent to the trash.
     #[serde(skip_serializing_if = "is_zero")]
     pub rom_dropped: usize,
+    /// Track sheets put beside the games that lacked them.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rom_sheeted: usize,
     /// Downloads left today on OpenSubtitles.
     pub remaining: Option<i64>,
     pub troubles: Vec<Trouble>,
@@ -1498,6 +1540,7 @@ impl Report {
             ("insideN", self.inside),
             ("romFixedN", self.rom_fixed),
             ("romDroppedN", self.rom_dropped),
+            ("romSheetsN", self.rom_sheeted),
             ("romPacksN", self.rom_packs),
             ("romInsideN", self.rom_inside),
             ("romConvertedN", self.rom_converted),
@@ -1589,6 +1632,7 @@ pub async fn run(
         .cloned()
         .collect();
     w.rom_left(&fix_left, &fixed, jobs.rom_copy);
+    w.rom_sheets(&jobs.rom_sheets, jobs.rom_backup);
     let packed = w.rom_packs(jobs.rom_packs);
     let mut rewritten = w.rom_inside(jobs.rom_inside, &rw);
     if let Some(format) = jobs.rom_format {
@@ -1636,6 +1680,86 @@ impl Work<'_> {
         self.out.kept_lists += r.kept;
         let done = self.out.sidecars;
         self.out.trouble("sidecars", done, r.errors);
+    }
+
+    /// The sheets the library has for games that lack them are put beside
+    /// them. A sheet of the same name already there (an old version) goes
+    /// to `_replaced` (or to the trash, without the backup) first; each one
+    /// is read again once in place, to be sure it is the library's.
+    fn rom_sheets(&mut self, jobs: &[(PathBuf, PathBuf)], backup: bool) {
+        let jobs: Vec<&(PathBuf, PathBuf)> =
+            jobs.iter().filter(|(_, from)| from.is_file()).collect();
+        if jobs.is_empty() {
+            return;
+        }
+        let stop = self.host.stop_signal();
+        let hooks = renome_core::apply::Hooks {
+            progress: &|_, _| {},
+            stop: &*stop,
+        };
+        let mut errors: Vec<(String, String)> = Vec::new();
+        // The old versions first.
+        let mut aside = Vec::new();
+        for (dest, _) in &jobs {
+            if dest.symlink_metadata().is_err() {
+                continue;
+            }
+            if backup {
+                let name = dest.file_name().unwrap_or_default().to_string_lossy();
+                let dir = dest.parent().unwrap_or(Path::new("")).join("_replaced");
+                let mut to = dir.join(name.as_ref());
+                let mut n = 1;
+                while to.exists() {
+                    to = dir.join(format!("{n}-{name}"));
+                    n += 1;
+                }
+                aside.push(renome_core::apply::Operation {
+                    from: dest.clone(),
+                    to,
+                    copy: false,
+                    within: None,
+                });
+            } else if let Err(e) = renome_core::files::to_trash(dest) {
+                errors.push((dest.display().to_string(), e));
+            }
+        }
+        if !aside.is_empty() {
+            let r = self.history.apply_with(&aside, &hooks);
+            self.out.moved.extend(r.done);
+            errors.extend(
+                r.errors
+                    .iter()
+                    .map(|e| (e.from.display().to_string(), e.detail.clone())),
+            );
+        }
+        let ops: Vec<renome_core::apply::Operation> = jobs
+            .iter()
+            .filter(|(dest, _)| dest.symlink_metadata().is_err())
+            .map(|(dest, from)| renome_core::apply::Operation {
+                from: from.clone(),
+                to: dest.clone(),
+                copy: true,
+                within: None,
+            })
+            .collect();
+        let r = self.history.apply_with(&ops, &hooks);
+        errors.extend(
+            r.errors
+                .iter()
+                .map(|e| (e.from.display().to_string(), e.detail.clone())),
+        );
+        let put = r
+            .done
+            .iter()
+            .filter(|op| std::fs::read(&op.to).ok() == std::fs::read(&op.from).ok())
+            .count();
+        for op in &r.done {
+            if std::fs::read(&op.to).ok() != std::fs::read(&op.from).ok() {
+                errors.push((op.to.display().to_string(), "sheet differs".into()));
+            }
+        }
+        self.out.rom_sheeted = put;
+        self.out.trouble("romSheets", put, errors);
     }
 
     /// The files no DAT knows go to the quarantine folder (moved, and
@@ -2914,5 +3038,60 @@ mod tests {
         assert!(q.join("lixo.bin").exists());
         undo_all(&h);
         assert!(unknown.exists());
+    }
+
+    #[test]
+    fn a_sheet_of_the_library_replaces_an_old_one_and_the_undo_brings_it_back() {
+        let d = tempfile::tempdir().unwrap();
+        let jogo = d.path().join("Jogo");
+        let lib = d.path().join("folhas");
+        std::fs::create_dir_all(&jogo).unwrap();
+        std::fs::create_dir_all(&lib).unwrap();
+        let (old, right) = (jogo.join("Jogo.cue"), lib.join("certa.cue"));
+        std::fs::write(&old, b"velha").unwrap();
+        std::fs::write(&right, b"certa").unwrap();
+        // A game with no sheet at all gets one too.
+        let (none, other) = (jogo.join("Outro.cue"), lib.join("outra.cue"));
+        std::fs::write(&other, b"outra").unwrap();
+        let (mb, dg, ol) = (
+            crate::musicbrainz::Client::default(),
+            crate::discogs::Client::default(),
+            crate::openlibrary::Client::default(),
+        );
+        let services = Services {
+            tmdb_key: String::new(),
+            tmdb_lang: String::new(),
+            mb: &mb,
+            dg: &dg,
+            ol: &ol,
+            subs: Default::default(),
+        };
+        let history = renome_core::History::new(d.path().join("historico"));
+        let jobs = Jobs {
+            rom_sheets: vec![(old.clone(), right.clone()), (none.clone(), other.clone())],
+            rom_backup: true,
+            ..Jobs::default()
+        };
+        let r = tokio::runtime::Runtime::new().unwrap().block_on(run(
+            &crate::Quiet,
+            &history,
+            None,
+            false,
+            &[],
+            jobs,
+            &services,
+        ));
+        assert_eq!(r.rom_sheeted, 2, "{:?}", r.troubles);
+        assert_eq!(std::fs::read(&old).unwrap(), b"certa");
+        assert_eq!(std::fs::read(&none).unwrap(), b"outra");
+        assert_eq!(
+            std::fs::read(jogo.join("_replaced/Jogo.cue")).unwrap(),
+            b"velha"
+        );
+        // The library is not touched.
+        assert!(right.exists() && other.exists());
+        undo_all(&history);
+        assert_eq!(std::fs::read(&old).unwrap(), b"velha");
+        assert!(!none.exists());
     }
 }

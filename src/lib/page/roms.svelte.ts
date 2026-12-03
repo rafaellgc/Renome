@@ -74,7 +74,7 @@ export interface RomDatState {
 }
 
 /** The ROM windows. */
-export type RomTool = "library" | "select" | "report" | "rebuild" | "chd" | "playlist" | "patch" | "adjust" | "makeDat" | "diff" | "collections" | "sources";
+export type RomTool = "library" | "select" | "report" | "rebuild" | "chd" | "playlist" | "patch" | "adjust" | "makeDat" | "diff" | "collections" | "sources" | "sheets";
 
 export class Roms {
   #ctx: PageCtx;

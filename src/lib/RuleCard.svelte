@@ -613,7 +613,7 @@
             {/if}
           </div>
           {#if !rom.active}<p class="hint">{t("romDatNeeded")}</p>{/if}
-          <div class="movie-actions"><button onclick={() => rom.ontool("collections")}>{t("romCollections")}</button></div>
+          <div class="movie-actions"><button onclick={() => rom.ontool("collections")}>{t("romCollections")}</button><button onclick={() => rom.ontool("sheets")}>{t("romSheetsButton")}</button></div>
         {/if}
         <fieldset class="gate" disabled={!rom?.active}>
         <h4 class="sect">{t("sectName")}</h4>

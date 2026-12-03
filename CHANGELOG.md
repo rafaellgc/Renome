@@ -8,6 +8,22 @@ changed in the code between releases and is kept for the unreleased work.
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 ### Changes
 
+- ROMs, **My collections**: opening a collection now makes its folder the
+  destination of the rename ("Move to" shows it), as if chosen in the
+  menu. A file added later that the collection's DAT knows goes to the
+  collection's folder (with the rule's names and folders), even when it is
+  already named right; what is in the folder, sub folders included, stays;
+  what no DAT knows stays where it is. Choosing another destination (or
+  "In the same folder"), or clearing the list, drops it.
+- ROMs, **sheet library** (`sheets` option, `--sheets PATH`, "Track sheets"
+  button in the DAT block): folders with the `.cue` and `.gdi` files the
+  DAT's project publishes. A disc game that only lacks its sheet, or has
+  an old version of it, gets on renaming the sheet the DAT lists, found by
+  size and hashes (never by name) and checked after it is copied; an old
+  one goes to `_replaced`; the History undoes it. The window lists the
+  folders with their counts and how many of the sheets the DAT in use lists
+  the library has. Not for sheets inside archives or a missing track; the
+  rebuild does not use it yet.
 - ROMs: a **Where to find DAT files?** link under the Game card's first
   paragraph opens a window that says what a DAT is and lists the projects
   that publish them (No-Intro, Redump, TOSEC, MAME, Progetto-SNAPS, FBNeo,

@@ -27,6 +27,13 @@ pub fn arrangement_of(name: &str) -> Option<super::rebuild::Mode> {
     }
 }
 
+/// The sheet library of a ROM rule against the DATs it names.
+pub fn sheets_summary(rule: &Rule) -> Result<super::sheets::Summary, String> {
+    let (_, opts) = options_of(rule).ok_or("romNoRule")?;
+    let dats = dats_of(rule).unwrap_or_default();
+    Ok(super::sheets::summary(&opts.sheets, &dats))
+}
+
 /// The DAT files a ROM rule names, and the scan's options as the rule has
 /// them. `None` for any other rule.
 pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
@@ -43,6 +50,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         unheader,
         show_nodump,
         arrangement,
+        sheets,
         ..
     } = rule
     else {
@@ -73,6 +81,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         unheader: *unheader,
         show_nodump: *show_nodump,
         arrangement: arrangement_of(arrangement),
+        sheets: lines(sheets).into_iter().map(PathBuf::from).collect(),
         ..Options::default()
     };
     Some((paths, opts))

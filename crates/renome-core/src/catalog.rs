@@ -1335,6 +1335,13 @@ pub const RULES: &[RuleSpec] = &[
                 Some("romShowNodumpHint"),
             ),
             o(
+                "sheets",
+                Kind::Lines,
+                EMPTY,
+                "romSheets",
+                Some("romSheetsHint"),
+            ),
+            o(
                 "dropUnknown",
                 Kind::Bool,
                 NO,

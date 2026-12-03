@@ -5331,6 +5331,52 @@ mod tests {
     }
 
     #[test]
+    fn a_rom_named_right_outside_the_library_is_sent_and_one_inside_stays() {
+        // A collection's folder as the destination: a file already named as
+        // the DAT says, but elsewhere, is still sent (the rename is on for
+        // it); one already in the folder, even in a sub folder, stays.
+        let d = tempfile::tempdir().unwrap();
+        let downloads = d.path().join("downloads");
+        let library = d.path().join("Jogos");
+        fs::create_dir_all(&downloads).unwrap();
+        fs::create_dir_all(library.join("Sub")).unwrap();
+        let outside = entries(&downloads, &["Jogo (USA).zip"]);
+        let inside = entries(&library.join("Sub"), &["Outro (USA).zip"]);
+        let steps = vec![Step {
+            enabled: true,
+            only: String::new(),
+            rule: serde_json::from_value(serde_json::json!({ "type": "rom" })).unwrap(),
+        }];
+        let mut files = outside;
+        files.extend(inside);
+        // Added as the person did: the folder `Jogos` for the library's.
+        files[1].base = library.clone();
+        let mut view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        for f in &files {
+            view.roms.insert(
+                f.path.clone(),
+                crate::rom::FileResult {
+                    fate: crate::rom::Fate::Identified,
+                    dat: "Sistema".into(),
+                    game: "Jogo (USA)".into(),
+                    ..Default::default()
+                },
+            );
+        }
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert_eq!(p.items[0].status, Status::Ok, "{:?}", p.items[0].problem);
+        assert_eq!(p.items[0].target(), library.join("Jogo (USA).zip"));
+        assert_eq!(p.items[1].status, Status::Unchanged);
+        assert_eq!(p.operations().len(), 1);
+    }
+
+    #[test]
     fn a_video_tmdb_did_not_identify_is_not_sent_without_a_yes() {
         let d = tempfile::tempdir().unwrap();
         let old = d.path().join("baixando").join("Lancamento");

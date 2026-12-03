@@ -2737,6 +2737,24 @@ are preferred to archived ones.
     with the DAT's; kept only when size and codes equal the DAT item's
     (`Origin.text`, staged like a header-less copy). The scan alone does
     not rewrite sheets.
+  - **Sheet library** (`Rule::Rom.sheets`, `--sheets PATH` repeated, the
+    Track sheets window `rom_sheets_summary`): folders of `.cue`/`.gdi`
+    files (≤ 1 MiB, found by `rom::scan::walk`), looked up by what they
+    hold: `sheets::Library::find(&Want)` takes the file whose size and
+    every hash the DAT gives equal the item's (never by name; an item
+    with no hash finds nothing). In the scan, each loose file of an
+    identified game gets `FileResult.sheets` (name in the DAT, library
+    file) for the game's sheet items nobody has as listed (an old
+    version found is an unknown file, so the item counts as missing).
+    Renaming (`flow::after`, `rom_sheet_jobs` → `Work::rom_sheets`)
+    puts each beside the game as it is named, after the loose files'
+    renames and before the packs: an existing file of that name goes to
+    `_replaced` (the trash without `backup`) in its own History entry,
+    then the sheet is copied (`Operation.copy`) and read back to check
+    it equals the library's file. The question says how many
+    (`confirmRomSheets`), the notice says how many were put
+    (`romSheetsN`). Not done: sheets inside archives, a missing track,
+    the rebuild (it still only rewrites the person's own sheet).
   - **Convert** (`rom::convert`): a `rebuild::Plan` built from the
     archives of a folder (items `Origin{path, inner}`, same names); the
     run is `rebuild::run` as it is (staging, write beside, read back,

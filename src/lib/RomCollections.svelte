@@ -62,11 +62,13 @@
       {#each roms.collections as c (c.id)}
         <li class:here={roms.collectionId === c.id}>
           <div class="what">
-            {#if c.exam && c.exam.games}
+            <span class="head">
+              {#if c.exam && c.exam.games}
               {@const whole = c.exam.complete >= c.exam.games}
               <span class="dot" class:whole class:short={!whole} title={t(whole ? "romCollectionWhole" : "romCollectionShort")} role="img" aria-label={t(whole ? "romCollectionWhole" : "romCollectionShort")}></span>
             {/if}
-            <b>{c.name}</b>{#if roms.collectionId === c.id} <small class="tag">{t("romCollectionCurrent")}</small>{/if}
+              <b>{c.name}</b>{#if roms.collectionId === c.id} <small class="tag">{t("romCollectionCurrent")}</small>{/if}
+            </span>
             <small class="muted">{c.datName}</small>
             <small class="muted mono" title={c.folder}>{c.folder}</small>
             <small>
@@ -97,8 +99,9 @@
   .cols li.here { border-color: var(--accent); }
   .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head { display: flex; align-items: center; gap: 6px; }
   .tag { color: var(--accent); }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
   .dot.whole { background: var(--success); }
   .dot.short { background: var(--warn); }
 </style>

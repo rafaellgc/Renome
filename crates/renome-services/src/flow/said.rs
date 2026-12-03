@@ -810,6 +810,7 @@ pub fn troubles(r: &super::after::Report) -> Vec<Trouble> {
                 "romConvert" => ("romConvertStage", count("romConvertedN")),
                 "romFix" => ("romFixStage", count("romFixedN")),
                 "romDrop" => ("romDropStage", count("romDroppedN")),
+                "romSheets" => ("romSheetsStage", count("romSheetsN")),
                 "subTools" => (
                     "subToolsTitle",
                     r.lines

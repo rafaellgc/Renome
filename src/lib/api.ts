@@ -101,6 +101,7 @@ export const api = {
   /** The missing items as CSV: where, under what name, the rows. */
   exportMissing: () => invoke<{ dir: string | null; group: string | null; nameKey: string; rows: Cell[][] }>("export_missing"),
   /** The DATs the lines name (files, and the files of folders), each with its name and games, or why it is not one. */
+  romSheetsSummary: (rule: Rule) => invoke<{ places: { path: string; exists: boolean; cue: number; gdi: number }[]; wanted: number; found: number }>("rom_sheets_summary", { rule }),
   romDatFiles: (paths: string[]) => invoke<RomDatFile[]>("rom_dat_files", { paths }),
   /** Which DATs of the library know the files (`rom-recognize-progress` as it reads); null when stopped. */
   romRecognize: (dats: string[], paths: string[]) => invoke<RomRecognition | null>("rom_recognize", { dats, paths }),

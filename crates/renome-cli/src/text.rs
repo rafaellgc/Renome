@@ -1454,6 +1454,14 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argRomSheets",
+        [
+            "Pasta com folhas de trilhas (.cue e .gdi), repetível: um jogo de disco a que só falta a folha, ou que tem uma versão antiga, recebe ao renomear a que o DAT pede (achada pelo conteúdo)",
+            "Folder of track sheets (.cue and .gdi), repeatable: a disc game that only lacks its sheet, or has an old version, gets on renaming the one the DAT asks for (found by content)",
+            "Carpeta de hojas de pistas (.cue y .gdi), repetible: un juego de disco al que solo le falta la hoja, o que tiene una versión antigua, recibe al renombrar la que pide el DAT (hallada por contenido)",
+        ],
+    ),
+    (
         "argRomList",
         [
             "Só a lista dos jogos: present (completos) ou missing (não completos), um por linha",

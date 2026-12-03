@@ -54,6 +54,15 @@ fn arrangement(m: &ArgMatches) -> Option<&'static str> {
     }
 }
 
+/// The folders of track sheets asked for (`--sheets`, repeated).
+fn sheet_folders(m: &ArgMatches) -> Vec<String> {
+    m.try_get_many::<String>("sheets")
+        .ok()
+        .flatten()
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default()
+}
+
 fn options(m: &ArgMatches) -> Result<Options, String> {
     let mut o = Options {
         ignore: many(m, "ignore").into_iter().cloned().collect(),
@@ -63,6 +72,7 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
         show_nodump: !m.get_flag("no-nodump"),
         gentle: m.get_flag("gentle"),
         arrangement: arrangement(m).and_then(rom::arrangement_of),
+        sheets: sheet_folders(m).into_iter().map(PathBuf::from).collect(),
         ..Options::default()
     };
     if let Some(n) = m.get_one::<String>("name") {
@@ -256,6 +266,7 @@ fn rename(m: &ArgMatches) -> Result<Exit, String> {
     if let Some(a) = arrangement(m) {
         rule.insert("arrangement".into(), json!(a));
     }
+    rule.insert("sheets".into(), json!(sheet_folders(m).join("\n")));
     if let Some(n) = m.get_one::<String>("name") {
         rule.insert("looseName".into(), json!(n));
     }

@@ -38,10 +38,11 @@ pub use filter::Filter;
 pub use hash::{Container, HashStore, Hashes};
 pub use pack::{Member, Packed, Source};
 pub use rule::{
-    arrangement_of, dats_of, fixdats_for, folder_name, options_of, scan_files, trim_memory,
+    arrangement_of, dats_of, fixdats_for, folder_name, options_of, scan_files, sheets_summary,
+    trim_memory,
 };
 pub use scan::{
     DatReport, Dest, EntryReport, Expected, Fate, FileResult, Hint, ItemReport, Left, Options,
-    Place, Report, SetIssue, SetState, State, Totals, Unknown, Verdict, Want, check_folders,
-    check_template, folder_levels, scan,
+    Place, Report, SetIssue, SetState, SheetFill, State, Totals, Unknown, Verdict, Want,
+    check_folders, check_template, folder_levels, scan,
 };
