@@ -1053,6 +1053,32 @@ pub fn scan(
         .changed
         .sort_by(|a, b| a.path.cmp(&b.path).then(a.inner.cmp(&b.inner)));
 
+    // An archive that lacks only track sheets the library has exactly: it
+    // counts as the whole game (the sheets go in when it is renamed).
+    let sheet_lib = (!opts.sheets.is_empty()).then(|| super::sheets::Library::new(&opts.sheets));
+    let listed = found.len();
+    if let Some(lib) = &sheet_lib {
+        let mut by_archive: BTreeMap<&Path, Vec<&Found>> = BTreeMap::new();
+        for f in found.iter().filter(|f| f.place.inner.is_some()) {
+            by_archive
+                .entry(f.place.path.as_path())
+                .or_default()
+                .push(f);
+        }
+        let stand_ins: Vec<Found> = by_archive
+            .values()
+            .flat_map(|parts| {
+                let known: Vec<&Found> = parts
+                    .iter()
+                    .copied()
+                    .filter(|f| !f.refs.is_empty())
+                    .collect();
+                archive_fills(&index, &known, Some(lib))
+            })
+            .map(|(f, _)| f)
+            .collect();
+        found.extend(stand_ins);
+    }
     // What each game has.
     let mut have: HashMap<Ref, Vec<usize>> = HashMap::new();
     for (n, f) in found.iter().enumerate() {
@@ -1259,7 +1285,15 @@ pub fn scan(
     report.repeated = same.into_values().filter(|g| g.len() > 1).collect();
 
     // Renames and sends.
-    let extras = plan(&index, &found, &root_of, roots, opts, &mut report);
+    let extras = plan(
+        &index,
+        &found[..listed],
+        sheet_lib.as_ref(),
+        &root_of,
+        roots,
+        opts,
+        &mut report,
+    );
     for ((d, e), places) in extras {
         report.dats[d as usize].entries[e as usize].extras = places;
     }
@@ -1271,11 +1305,14 @@ pub fn scan(
     }
 
     if let Some(mode) = opts.arrangement {
-        setexam::examine(&index, &found, mode, &mut report, &mut t);
+        setexam::examine(&index, &found[..listed], mode, &mut report, &mut t);
     }
     t.files = containers.len();
     t.bytes = containers.iter().map(|c| c.size).sum();
-    t.identified = found.iter().filter(|f| !f.refs.is_empty()).count();
+    t.identified = found[..listed]
+        .iter()
+        .filter(|f| !f.refs.is_empty())
+        .count();
     t.unknown = report.unknown.len();
     t.repeated = report.repeated.len();
     t.ignored = report.ignored.len();
@@ -1408,6 +1445,7 @@ fn sheet_fills(
 fn plan(
     index: &Index,
     found: &[Found],
+    sheet_lib: Option<&super::sheets::Library>,
     root_of: &HashMap<PathBuf, usize>,
     roots: &[PathBuf],
     opts: &Options,
@@ -1436,7 +1474,6 @@ fn plan(
             })
             .count()
     };
-    let sheet_lib = (!opts.sheets.is_empty()).then(|| super::sheets::Library::new(&opts.sheets));
     // The files of each container.
     let mut by_path: BTreeMap<&Path, Vec<&Found>> = BTreeMap::new();
     for f in found {
@@ -1456,7 +1493,7 @@ fn plan(
         // An archive that lacks only track sheets the library has exactly:
         // they are written inside, and it is the whole game.
         let filled = if archive {
-            archive_fills(index, parts, sheet_lib.as_ref())
+            archive_fills(index, parts, sheet_lib)
         } else {
             Vec::new()
         };
@@ -1563,7 +1600,7 @@ fn plan(
             sheets: filled.into_iter().map(|(_, s)| s).collect(),
         };
         if !archive
-            && let Some(lib) = &sheet_lib
+            && let Some(lib) = sheet_lib
             && let Some(r) = locate(index, parts[0], &dat, &game)
         {
             result.sheets = sheet_fills(index, r, game_have.get(&(r.dat, r.entry)), lib);
@@ -2181,11 +2218,16 @@ mod tests {
             z.inside.last(),
             Some(&("Disc Tale v1.cue".to_string(), String::new()))
         );
+        // The report counts the game as whole: the sheet goes in when it
+        // is renamed. The files listed are only the archive's.
+        assert_eq!((r.totals.complete, r.totals.partial), (1, 0));
+        assert_eq!(r.totals.files, 1);
         // The sheet the library does not have: left alone as before.
         let r = run(&dat, &d.path().join("disc"), &Options::default());
         let z = &r.files[&d.path().join("disc/Disc Tale v1.zip")];
         assert_ne!(z.fate, Fate::Identified);
         assert!(z.sheets.is_empty());
+        assert_eq!((r.totals.complete, r.totals.partial), (0, 1));
     }
 
     #[test]
