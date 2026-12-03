@@ -97,6 +97,7 @@
   <div class="row">
     <button class="primary-soft" disabled={working} onclick={() => add(false)}>{t("romSheetsAddFiles")}</button>
     <button disabled={working} onclick={() => add(true)}>{t("romSheetsAddFolder")}</button>
+    <button disabled={working} onclick={() => api.romOpenStore("sheets").catch((e) => (notice = String(e)))}>{t("romOpenFolder")}</button>
     {#if working}<span class="muted">{t("romSheetsCopying")}</span>{/if}
   </div>
   {#if notice}<p class="muted">{notice}</p>{/if}

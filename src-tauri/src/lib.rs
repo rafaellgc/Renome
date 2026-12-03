@@ -375,6 +375,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         rom_dat_files,
         rom_sheets_summary,
         rom_store_dir,
+        rom_open_store,
         rom_dat_import,
         rom_sheets_import,
         rom_sheet_sets,

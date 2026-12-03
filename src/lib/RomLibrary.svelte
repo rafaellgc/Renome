@@ -131,6 +131,7 @@
   <div class="row">
     <button disabled={working} onclick={() => add(false)}>{t("romAddDat")}</button>
     <button disabled={working} onclick={() => add(true)}>{t("romAddDatFolder")}</button>
+    <button onclick={() => api.romOpenStore("dats").catch((e) => (notice = String(e)))}>{t("romOpenFolder")}</button>
     <label class="keep" title={t("romKeepVersionsHint")}><input type="checkbox" bind:checked={keepAll} /> {t("romKeepVersions")}</label>
     <span class="grow"></span>
     <button onclick={() => roms.openTool("makeDat")}>{t("romMakeDat")}</button>

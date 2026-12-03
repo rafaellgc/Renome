@@ -107,6 +107,7 @@ export const api = {
   romSheetsImport: (paths: string[]) => invoke<{ copied: number; reused: number; sets: string[]; skipped: [string, string][] }>("rom_sheets_import", { paths }),
   romSheetSets: () => invoke<{ project: string; system: string; path: string; cue: number; gdi: number }[]>("rom_sheet_sets"),
   romStoreForget: (path: string) => invoke<void>("rom_store_forget", { path }),
+  romOpenStore: (kind: "dats" | "sheets") => invoke<void>("rom_open_store", { kind }),
   romSettingsBackup: () => invoke<string>("rom_settings_backup"),
   romDatFiles: (paths: string[]) => invoke<RomDatFile[]>("rom_dat_files", { paths }),
   /** Which DATs of the library know the files (`rom-recognize-progress` as it reads); null when stopped. */

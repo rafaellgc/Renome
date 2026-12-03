@@ -145,6 +145,19 @@ pub(crate) fn rom_store_dir() -> StoreDirs {
     }
 }
 
+/// Opens the program's folder of DATs (`"dats"`) or track sheets
+/// (`"sheets"`) in the file manager, made first if it is not there yet.
+#[tauri::command]
+pub(crate) fn rom_open_store(app: AppHandle, kind: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir =
+        renome_services::rom_library_dir().join(if kind == "dats" { "dats" } else { "sheets" });
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// Copies DATs (files, folders, zips) into the program's library, by
 /// project and system.
 #[tauri::command]
