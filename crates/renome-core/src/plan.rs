@@ -1062,7 +1062,9 @@ fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo, view: 
             } else {
                 i.dest = None;
                 i.folder = None;
-                if i.new_name == i.original && i.status == Status::Ok {
+                // Held back, it stays as it is: nothing is renamed either.
+                if i.status == Status::Ok {
+                    i.new_name = i.original.clone();
                     i.status = Status::Unchanged;
                 }
                 continue;
@@ -1096,6 +1098,11 @@ fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo, view: 
                 i.unidentified = false;
                 i.unidentified_ok = true;
             } else {
+                // A ROM held back stays as it is: not renamed either.
+                if i.rom.is_some() && i.status == Status::Ok {
+                    i.new_name = i.original.clone();
+                    i.status = Status::Unchanged;
+                }
                 continue;
             }
         }
@@ -2737,7 +2744,11 @@ impl<'a> Batch<'a> {
                     && rom.as_ref().is_some_and(|r| {
                         // Outside the one-game-per-title choice: it stays
                         // where it is, as one not identified does.
-                        r.fate.unidentified() || r.pick == Some(crate::rom::select::Pick::Outside)
+                        // A second copy of a game stays too: the collection
+                        // holds one.
+                        r.fate.unidentified()
+                            || r.fate == crate::rom::Fate::Repeated
+                            || r.pick == Some(crate::rom::select::Pick::Outside)
                     }),
             unidentified_ok: false,
             rom,

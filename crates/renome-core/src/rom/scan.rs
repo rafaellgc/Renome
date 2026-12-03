@@ -1509,6 +1509,9 @@ fn plan(
     }
     let mut wanted_ops: Vec<(PathBuf, PathBuf, String)> = Vec::new();
     let mut taken_content: HashSet<(u64, u32)> = HashSet::new();
+    // The games already given to a file (one file each): a second one of
+    // the same game is a copy, wherever it is.
+    let mut taken_games: HashSet<(String, String)> = HashSet::new();
     for (path, parts) in &by_path {
         let archive = parts.iter().any(|f| f.place.inner.is_some());
         // An archive with a whole game and files no DAT knows: it is named
@@ -1641,13 +1644,20 @@ fn plan(
             result.fate = Fate::Repeated;
             result.name = None;
             result.fix = None;
+        } else if (archive || result.game_files <= 1)
+            && !taken_games.insert((dat.clone(), game.clone()))
+        {
+            result.fate = Fate::Repeated;
+            result.name = None;
+            result.fix = None;
+            result.inside.clear();
+            result.sheets.clear();
         }
         report.files.insert(path.to_path_buf(), result);
-        if !archive
-            && report
-                .files
-                .get(*path)
-                .is_some_and(|r| r.fate == Fate::Repeated)
+        if report
+            .files
+            .get(*path)
+            .is_some_and(|r| r.fate == Fate::Repeated)
             && (rename || opts.dest.is_some())
         {
             report.left.push(Left {

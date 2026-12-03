@@ -9,6 +9,7 @@
 //! how good the dump is, the name in the parent and the BIOS it belongs
 //! to. Anything else is ignored.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -557,6 +558,8 @@ fn parse_xml(text: &str) -> Result<Dat, String> {
         dat.name = "MAME".into();
         dat.version = root.attribute("build").unwrap_or_default().to_string();
     }
+    let mut ids: HashMap<String, String> = HashMap::new();
+    let mut by_id: Vec<(usize, String)> = Vec::new();
     for n in root.children().filter(|n| n.is_element()) {
         match n.tag_name().name() {
             "header" => {
@@ -577,10 +580,27 @@ fn parse_xml(text: &str) -> Result<Dat, String> {
             "game" | "machine" | "resource" => {
                 let e = entry(n, &mut dat.skipped);
                 if !e.name.is_empty() {
+                    if let Some(id) = n.attribute("id").filter(|s| !s.is_empty()) {
+                        ids.insert(id.to_string(), e.name.clone());
+                    }
+                    if e.parent.is_none()
+                        && let Some(of) = n.attribute("cloneofid").filter(|s| !s.is_empty())
+                    {
+                        by_id.push((dat.entries.len(), of.to_string()));
+                    }
                     dat.entries.push(e);
                 }
             }
             _ => {}
+        }
+    }
+    // A DAT that names the parent by `id` (`cloneofid`) and not by name
+    // still has its families.
+    for (i, of) in by_id {
+        if let Some(name) = ids.get(&of)
+            && *name != dat.entries[i].name
+        {
+            dat.entries[i].parent = Some(name.clone());
         }
     }
     Ok(dat)
@@ -683,6 +703,20 @@ mod tests {
         assert_eq!(project_of(&d), "Someone");
         d.url = "https://www.example.org/".into();
         assert_eq!(project_of(&d), "example.org");
+    }
+
+    #[test]
+    fn a_parent_named_by_id_is_found() {
+        let d = parse(
+            r#"<datafile><header><name>T</name></header>
+<game name="A (USA)" id="1"><rom name="a" size="1" crc="00ff"/></game>
+<game name="A (Europe)" id="2" cloneofid="1"><rom name="b" size="2" crc="00ff"/></game>
+<game name="Lost" id="3" cloneofid="99"><rom name="c" size="3" crc="00ff"/></game></datafile>"#,
+        )
+        .unwrap();
+        assert_eq!(d.entries[0].parent, None);
+        assert_eq!(d.entries[1].parent.as_deref(), Some("A (USA)"));
+        assert_eq!(d.entries[2].parent, None);
     }
 
     #[test]

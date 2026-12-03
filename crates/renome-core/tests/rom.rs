@@ -273,7 +273,10 @@ fn with_a_destination_the_unknown_stay_until_the_person_says() {
     let c = row(&p, "c-unknown.bin");
     assert!(c.unidentified);
     assert_eq!(c.dest, None);
-    assert_eq!(p.unidentified, 1);
+    // The copy of a file already sent stays too: the folder holds one.
+    let b = row(&p, "b-copy.bin");
+    assert!(b.unidentified && b.dest.is_none());
+    assert_eq!(p.unidentified, 2);
     // The person says to send it anyway.
     let found = scan(
         std::slice::from_ref(&root),
@@ -1994,4 +1997,48 @@ fn an_archive_lacking_its_sheet_is_rewritten_with_the_librarys_and_is_then_whole
     let r = &rep.files[&col.join("Tale.zip")];
     assert_eq!(r.fate, renome_core::rom::Fate::Identified);
     assert!(r.inside.is_empty() && r.sheets.is_empty() && r.missing == 0);
+}
+
+#[test]
+fn two_zips_of_one_game_in_different_folders_send_only_one_to_the_collection() {
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let a = bytes(2, 500);
+    let root = d.path().join("roms");
+    for folder in ["one", "two"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        let mut z =
+            zip::ZipWriter::new(std::fs::File::create(root.join(folder).join("g.zip")).unwrap());
+        z.start_file("beta.rom", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(&a).unwrap();
+        z.finish().unwrap();
+    }
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Beta Run"><rom name="beta.rom" size="{}" crc="{:08x}"/></game></datafile>"#,
+        a.len(),
+        crc32fast::hash(&a)
+    );
+    let dat_path = d.path().join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    let to = plan::SendTo {
+        dir: d.path().join("library"),
+        copy: false,
+    };
+    let p = rule_preview(&root, &rule(&dat_path, false), Some(to));
+    let moving = p
+        .items
+        .iter()
+        .filter(|i| i.status == renome_core::plan::Status::Ok)
+        .count();
+    assert_eq!(
+        moving,
+        1,
+        "{:?}",
+        p.items
+            .iter()
+            .map(|i| (&i.path, &i.status))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(p.changed, 1);
 }

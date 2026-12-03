@@ -5,6 +5,12 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs, **sending to a collection**: a DAT that names parents only by `id`
+  (`cloneofid`, the plain No-Intro DAT) now has its families, so one game per
+  title works with it; a second copy of a game (same content, or a zip of a game
+  already given to another file) stays where it is instead of going to its own
+  subfolder, and a file held back is not renamed either. A saved Mega Drive
+  folder of ~15,700 files went from 11,368 to ~1,150 files to move.
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 - ROMs, **sheets inside archives**: a zip or 7z that lacks only its `.cue` or
   `.gdi` (or has an old one), with the DAT's tracks, is made again with the
