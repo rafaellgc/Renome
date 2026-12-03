@@ -15,6 +15,18 @@ pub fn folder_name(dat: &str) -> String {
     super::scan::clean(dat)
 }
 
+/// The arrangement a rule's text says (none: the exam is by file).
+pub fn arrangement_of(name: &str) -> Option<super::rebuild::Mode> {
+    use super::rebuild::Mode;
+    match name {
+        "split" => Some(Mode::Split),
+        "merged" => Some(Mode::Merged),
+        "nonMerged" => Some(Mode::NonMerged),
+        "standalone" => Some(Mode::Standalone),
+        _ => None,
+    }
+}
+
 /// The DAT files a ROM rule names, and the scan's options as the rule has
 /// them. `None` for any other rule.
 pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
@@ -30,6 +42,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         unswap,
         unheader,
         show_nodump,
+        arrangement,
         ..
     } = rule
     else {
@@ -59,6 +72,7 @@ pub fn options_of(rule: &Rule) -> Option<(Vec<PathBuf>, Options)> {
         unswap: *unswap,
         unheader: *unheader,
         show_nodump: *show_nodump,
+        arrangement: arrangement_of(arrangement),
         ..Options::default()
     };
     Some((paths, opts))

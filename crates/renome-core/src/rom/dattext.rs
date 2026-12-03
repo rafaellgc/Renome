@@ -227,6 +227,7 @@ pub fn parse(text: &str) -> Result<Dat, String> {
                 status,
                 merge: ib.get("merge").map(String::from),
                 bios: ib.get("bios").map(String::from),
+                mia: false,
             };
             if item.name.is_empty() || (!item.has_hash() && status != Status::NoDump) {
                 dat.skipped += 1;

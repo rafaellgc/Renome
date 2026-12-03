@@ -9,12 +9,15 @@
 
   let { roms, onclose }: { roms: Roms; onclose: () => void } = $props();
 
-  let old = $state("");
-  let next = $state("");
+  // svelte-ignore state_referenced_locally
+  let old = $state(roms.diffPair?.old ?? "");
+  // svelte-ignore state_referenced_locally
+  let next = $state(roms.diffPair?.next ?? "");
   const DAT = [{ name: "DAT", extensions: ["dat", "xml"] }];
 </script>
 
 <RomDialog title={t("romDiffTitle")} hint={t("romDiffHint")} wide {onclose}>
+  {#if roms.diffPair}<p class="muted">{t("romDiffSwapped")}</p>{/if}
   <RomPath label={t("romDiffOld")} bind:value={old} pick="file" filters={DAT} />
   <RomPath label={t("romDiffNew")} bind:value={next} pick="file" filters={DAT} />
   {#if roms.toolError}<p class="error" role="alert">{roms.toolError}</p>{/if}

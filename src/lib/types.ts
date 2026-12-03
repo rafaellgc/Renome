@@ -90,7 +90,7 @@ export type Rule =
   | {
       /** ROMs and disc images named by the DATs (one path per line in `dats`). */
       type: "rom"; dats: string; looseName: string; archiveName: string;
-      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; backup: boolean; untrim: boolean; unswap: boolean; unheader: boolean; showNodump: boolean;
+      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; backup: boolean; untrim: boolean; unswap: boolean; unheader: boolean; showNodump: boolean; arrangement: string;
       /** One game per family, and how it is chosen (see Rust's `rom::select`). */
       oneGame: boolean; regions: string; outsideRegions: boolean; languages: string; kinds: string; criteria: string;
     }
@@ -956,6 +956,8 @@ export interface RomGroupFile {
   inner: string | null;
   size: number | null;
   hint: "none" | "otherSize" | "otherContent" | null;
+  /** For a set: what it lacks (`- name`), what is another game's (`~`) and what no game has (`+`). */
+  detail?: string[];
   named: string | null;
   why: string;
 }
@@ -967,7 +969,7 @@ export interface RomPlace {
   path: string;
   inner: string | null;
 }
-export type RomState = "ok" | "wrongName" | "caseOnly" | "badDump" | "missing" | "noDump";
+export type RomState = "ok" | "wrongName" | "caseOnly" | "badDump" | "missing" | "noDump" | "mia";
 export type RomVerdict = "complete" | "partial" | "absent" | "empty";
 export interface RomItem {
   name: string;
@@ -1005,6 +1007,8 @@ export interface RomTotals {
   empty: number;
   missing: number;
   nodump: number;
+  /** Not found and in no public collection (MIA): not counted as missing. */
+  mia: number;
   badDumps: number;
   renames: number;
   notRenamed: number;
@@ -1019,6 +1023,9 @@ export interface RomTotals {
   upgrades: number;
   /** Versions owned outside the choice. */
   outside: number;
+  /** With an arrangement: the sets as it asks, and those that are not. */
+  setsOk: number;
+  setsBad: number;
 }
 /** One DAT a file of the list is a game of, with how its games came out. */
 export interface RomDatSummary {
@@ -1043,6 +1050,8 @@ export interface RomOverview {
   unreadable: number;
   ignored: number;
   left: number;
+  /** With an arrangement: the sets that are not as it asks. */
+  sets: number;
 }
 /** A page of the games of one DAT. */
 export interface RomGamesPage {
@@ -1050,7 +1059,7 @@ export interface RomGamesPage {
   offset: number;
   entries: RomEntry[];
 }
-export type RomListKind = "unknown" | "repeated" | "ambiguous" | "unreadable" | "ignored" | "left" | "changed";
+export type RomListKind = "unknown" | "repeated" | "ambiguous" | "unreadable" | "ignored" | "left" | "changed" | "sets";
 /** A page of a list of files, by folder (the repeated come in sets). */
 export interface RomListPage {
   total: number;

@@ -11,7 +11,7 @@
   import { t, LOCALES } from "./i18n";
   import { baseName } from "./page/common";
   import { settings } from "./settings.svelte";
-  import type { Roms } from "./page/roms.svelte";
+  import { Roms } from "./page/roms.svelte";
   import type { RomDatFile } from "./types";
 
   let { roms, onclose }: { roms: Roms; onclose: () => void } = $props();
@@ -76,7 +76,13 @@
   }
 
   function use(d: RomDatFile) {
+    const was = roms.active;
     roms.useDat(d.path);
+    // Another version of the same system and project: show what changed.
+    if (was && was.path !== d.path && Roms.choiceKey(was) === Roms.choiceKey(d)) {
+      void roms.openUpdate(was.path, d.path);
+      return;
+    }
     onclose();
   }
 </script>

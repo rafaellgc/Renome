@@ -2326,6 +2326,37 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   the CLI's `--no-nodump`); a found file that matches a bad dump is counted and
   flagged; per item: right name, other name, capitals only, bad dump,
   missing, no dump.
+- **MIA** (`mia="yes"` on a DAT item, `Item::mia`): the item has hashes and
+  is matched like any; when nothing is found for it its state is `mia`
+  (`totals.mia`), it is not missing (not in `totals.missing`, the missing
+  lists or the fix DAT), the game is judged without it (only MIA items left:
+  *nothing to find*), and the rebuild does not count it among the files a
+  set lacks. The report shows it with the label "MIA" in grey.
+- **My collections** (`settings.romCollections`: id, name, the rule's step,
+  DAT name and its `choiceKey`, folder, last exam: date, complete, games,
+  partial, unknown): saved from the window of the DAT block (needs a DAT in
+  use and a folder: the list's common folder, or one picked); opening one
+  clears the list, loads the rule, adds the folder and examines. After each
+  exam, the collection the list is of (when the DAT in use is of the same
+  system, project and kind) keeps the rule as it is and the exam.
+- **Exam by set** (`arrangement` rule option: `split`, `merged`,
+  `nonMerged`, `standalone`; empty: by file; the CLI's `--arrangement`; shown
+  in the card only for a DAT whose games share files, `sharing`): after the
+  scan, each container (an archive's name without extension, or the name of
+  the folder of loose files) named like a game of a DAT it holds files of is
+  compared with the set `rebuild::sets` gives for that arrangement. Report
+  `sets` (`SetIssue`: DAT, game, path, state, missing, misplaced, surplus):
+  *incomplete* (an item the set asks for is not in it), *surplus* (all there,
+  plus files of another game of the DAT, `misplaced`, or of none,
+  `surplus`), *repeated* (a second container for the same game), *unneeded*
+  (a game with no set of its own, a clone in merged). Counts `totals.setsOk`
+  / `setsBad`. Items are matched by size and hashes, never by name; sets
+  under another name, and capitals-only differences, are not reported. The
+  report window's **Sets** tab, `groups.sets` in JSON, a `sets` section in
+  CSV and a text section carry it; nothing is changed (the rebuild fixes).
+- **DAT swapped for a newer version** (same system, project and kind, the
+  library's `choiceKey`): the choices stay and the DAT comparison window
+  opens at once with the old and the new DAT, ahead of scanning again.
 - **Checks**: always all on (missing items, name, capitals, size,
   content, leftovers); the names and capitals are put right in the plan,
   the rest only tell. They had been switchable one by one; the person
@@ -3686,6 +3717,7 @@ English in every language; messages, help and descriptions follow
   [--copy] [--by-dat]` sends the identified files. Shared options:
   `--system`, `--ignore GLOB`, `--ext EXT`,
   `--name`, `--archive-name`, `--fresh`, `--threads N`, `--no-nodump`,
+  `--arrangement split|merged|non-merged|standalone` (scan, rename),
   `--filter TERM` (2.7, repeatable). `rom fixdat PATHS… --dat DAT… [-o
   DIR]` writes the DATs of what is missing; `rom mkdat FOLDER -o FILE
   [--mode auto|folders|whole] [--name… --description… --version… --author…

@@ -38,6 +38,22 @@ fn many<'a>(m: &'a ArgMatches, name: &str) -> Vec<&'a String> {
         .unwrap_or_default()
 }
 
+/// The rule's name of the arrangement asked for (`--arrangement`).
+fn arrangement(m: &ArgMatches) -> Option<&'static str> {
+    match m
+        .try_get_one::<String>("arrangement")
+        .ok()
+        .flatten()?
+        .as_str()
+    {
+        "split" => Some("split"),
+        "merged" => Some("merged"),
+        "non-merged" => Some("nonMerged"),
+        "standalone" => Some("standalone"),
+        _ => None,
+    }
+}
+
 fn options(m: &ArgMatches) -> Result<Options, String> {
     let mut o = Options {
         ignore: many(m, "ignore").into_iter().cloned().collect(),
@@ -46,6 +62,7 @@ fn options(m: &ArgMatches) -> Result<Options, String> {
         fresh: m.get_flag("fresh"),
         show_nodump: !m.get_flag("no-nodump"),
         gentle: m.get_flag("gentle"),
+        arrangement: arrangement(m).and_then(rom::arrangement_of),
         ..Options::default()
     };
     if let Some(n) = m.get_one::<String>("name") {
@@ -236,6 +253,9 @@ fn rename(m: &ArgMatches) -> Result<Exit, String> {
     rule.insert("fresh".into(), json!(m.get_flag("fresh")));
     rule.insert("gentle".into(), json!(m.get_flag("gentle")));
     rule.insert("showNodump".into(), json!(!m.get_flag("no-nodump")));
+    if let Some(a) = arrangement(m) {
+        rule.insert("arrangement".into(), json!(a));
+    }
     if let Some(n) = m.get_one::<String>("name") {
         rule.insert("looseName".into(), json!(n));
     }

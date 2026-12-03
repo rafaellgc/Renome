@@ -16,6 +16,9 @@ use super::export::Groups;
 use super::hash::{self, Container, HashStore, Hashes, Reading};
 use crate::apply::Operation;
 
+mod setexam;
+pub use setexam::{SetIssue, SetState};
+
 // ---------------------------------------------------------------- options
 
 /// Where identified files are sent.
@@ -63,6 +66,9 @@ pub struct Options {
     /// without it when it is named, for a DAT that says it is headerless
     /// ([`super::headers::headerless_dat`]).
     pub unheader: bool,
+    /// How the sets are kept (see [`super::rebuild::Mode`]): the exam is by
+    /// set, against what that arrangement asks of each. `None`: not by set.
+    pub arrangement: Option<super::rebuild::Mode>,
 }
 
 impl Default for Options {
@@ -80,6 +86,7 @@ impl Default for Options {
             untrim: false,
             unswap: false,
             unheader: false,
+            arrangement: None,
         }
     }
 }
@@ -141,6 +148,9 @@ pub enum State {
     Missing,
     /// Nobody has it: it cannot be found.
     NoDump,
+    /// Not found, and in no public collection (MIA): not counted as
+    /// missing. Found, it is any other file.
+    Mia,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -284,6 +294,10 @@ pub struct Totals {
     pub empty: usize,
     pub missing: usize,
     pub nodump: usize,
+    /// Items in no public collection (MIA) that were not found: they are not
+    /// in the count of missing.
+    #[serde(default)]
+    pub mia: usize,
     pub bad_dumps: usize,
     pub renames: usize,
     pub not_renamed: usize,
@@ -307,6 +321,11 @@ pub struct Totals {
     /// Versions owned outside the choice.
     #[serde(default)]
     pub outside: usize,
+    /// With an arrangement: the sets as it asks, and those that are not.
+    #[serde(default)]
+    pub sets_ok: usize,
+    #[serde(default)]
+    pub sets_bad: usize,
 }
 
 /// What became of a file (loose, or an archive) in the scan: the rule
@@ -402,6 +421,9 @@ pub struct Report {
     pub repeated: Vec<Vec<Place>>,
     /// Named right, but not where they are to go (with a destination).
     pub misplaced: Vec<Place>,
+    /// With an arrangement: the sets that are not as it asks.
+    #[serde(default)]
+    pub sets: Vec<SetIssue>,
     /// Identified files that fit several games and no name decides.
     pub ambiguous: Vec<Place>,
     /// Left out by the ignore list or the extensions.
@@ -1080,7 +1102,13 @@ pub fn scan(
                     real += 1;
                     let mine = from_bios.is_none_or(|b| !b.contains(&n));
                     own += usize::from(mine);
-                    if places.is_empty() {
+                    if places.is_empty() && item.mia {
+                        // Nobody is expected to have it: not a loss.
+                        real -= 1;
+                        own -= usize::from(mine);
+                        t.mia += 1;
+                        State::Mia
+                    } else if places.is_empty() {
                         t.missing += 1;
                         State::Missing
                     } else {
@@ -1221,6 +1249,9 @@ pub fn scan(
         report.files.entry(p.clone()).or_default().fate = Fate::Ignored;
     }
 
+    if let Some(mode) = opts.arrangement {
+        setexam::examine(&index, &found, mode, &mut report, &mut t);
+    }
     t.files = containers.len();
     t.bytes = containers.iter().map(|c| c.size).sum();
     t.identified = found.iter().filter(|f| !f.refs.is_empty()).count();
@@ -1924,6 +1955,44 @@ mod tests {
         assert_eq!(r.dats[0].entries[1].verdict, Verdict::Absent);
         assert_eq!(r.totals.nodump, 1);
         assert_eq!((r.totals.complete, r.totals.absent), (1, 2));
+    }
+
+    #[test]
+    fn a_mia_item_nobody_has_is_not_missing_but_one_found_is_a_file() {
+        let (a, b, lost) = (bytes(1, 30), bytes(2, 40), bytes(3, 50));
+        let dat = format!(
+            r#"<datafile><header><name>Made Up</name></header>
+<game name="One"><rom name="a.bin" size="{}" crc="{}"/><rom name="m.bin" size="{}" crc="{}" mia="yes"/></game>
+<game name="Two"><rom name="b.bin" size="{}" crc="{}"/><rom name="n.bin" size="{}" crc="{}" mia="yes"/></game>
+<game name="Three"><rom name="o.bin" size="{}" crc="{}" mia="yes"/></game>
+</datafile>"#,
+            a.len(),
+            hex8(&a),
+            lost.len(),
+            hex8(&lost),
+            b.len(),
+            hex8(&b),
+            lost.len() + 1,
+            hex8(&bytes(4, lost.len() + 1)),
+            lost.len() + 2,
+            hex8(&bytes(5, lost.len() + 2)),
+        );
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "a.bin", &a);
+        put(d.path(), "b.bin", &b);
+        // The MIA file of "One" happens to be had by someone.
+        put(d.path(), "m.bin", &lost);
+        let r = run(&dat, d.path(), &Options::default());
+        let e = &r.dats[0].entries;
+        // "One" has both (the MIA one found counts like any file).
+        assert_eq!(e[0].verdict, Verdict::Complete);
+        assert!(e[0].items.iter().all(|i| i.state != State::Mia));
+        // "Two" lacks only a MIA item: complete, and that item says MIA.
+        assert_eq!(e[1].verdict, Verdict::Complete);
+        assert!(e[1].items.iter().any(|i| i.state == State::Mia));
+        // "Three" has only a MIA item: nothing to find.
+        assert_eq!(e[2].verdict, Verdict::Empty);
+        assert_eq!((r.totals.mia, r.totals.missing), (2, 0));
     }
 
     #[test]

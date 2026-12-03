@@ -18,7 +18,7 @@
 
   let { roms, onclose }: { roms: Roms; onclose: () => void } = $props();
 
-  type Tab = "games" | "unknown" | "repeated" | "other";
+  type Tab = "games" | "unknown" | "repeated" | "sets" | "other";
   let tab = $state<Tab>("games");
   let withDescription = $state(false);
   let message = $state("");
@@ -74,7 +74,7 @@
   const verdictText = (v: RomVerdict) => t(`romVerdict${v[0].toUpperCase()}${v.slice(1)}` as Key);
   const stateText = (s: RomState) => t(`romState${s[0].toUpperCase()}${s.slice(1)}` as Key);
   const hintText = (h: string | null) => (h === "otherSize" ? t("romHintOtherSize") : h === "otherContent" ? t("romHintOtherContent") : "");
-  const mark: Record<RomState, string> = { ok: "✓", wrongName: "~", caseOnly: "~", badDump: "!", missing: "✗", noDump: "·" };
+  const mark: Record<RomState, string> = { ok: "✓", wrongName: "~", caseOnly: "~", badDump: "!", missing: "✗", noDump: "·", mia: "·" };
 
   /** The file of a place, by its name (the whole path as the tip). */
   const fileOf = (p: RomPlace) => (p.inner ? `${baseName(p.path)} → ${p.inner}` : baseName(p.path));
@@ -146,7 +146,7 @@
 
   type ListState = { groups: RomGroup[]; sets: RomGroup[][]; total: number; loaded: number; loading: boolean; started: boolean };
   const empty = (): ListState => ({ groups: [], sets: [], total: 0, loaded: 0, loading: false, started: false });
-  let lists = $state<Record<RomListKind, ListState>>({ unknown: empty(), repeated: empty(), ambiguous: empty(), unreadable: empty(), ignored: empty(), left: empty(), changed: empty() });
+  let lists = $state<Record<RomListKind, ListState>>({ unknown: empty(), repeated: empty(), ambiguous: empty(), unreadable: empty(), ignored: empty(), left: empty(), changed: empty(), sets: empty() });
 
   /** Adds the next page of a list. */
   async function more(kind: RomListKind) {
@@ -177,13 +177,16 @@
 
   // A list opens with its first page.
   $effect(() => {
-    const kinds: RomListKind[] = tab === "unknown" ? ["unknown"] : tab === "repeated" ? ["repeated"] : tab === "other" ? ["changed", "ambiguous", "unreadable", "left", "ignored"] : [];
+    const kinds: RomListKind[] = tab === "unknown" ? ["unknown"] : tab === "repeated" ? ["repeated"] : tab === "sets" ? ["sets"] : tab === "other" ? ["changed", "ambiguous", "unreadable", "left", "ignored"] : [];
     for (const k of kinds) {
       const n = r ? r[k] : 0;
       if (n && !lists[k].started) more(k);
     }
   });
 
+  /** The words that say why a file is on a list. */
+  const WHY: Record<string, Key> = { exists: "romLeftExists", incomplete: "romSetIncomplete", surplus: "romSetSurplus", repeatedSet: "romSetRepeated", unneeded: "romSetUnneeded" };
+  const whyKey = (why: string): Key => WHY[why] ?? "romLeftRepeated";
   const otherCount = $derived(r ? (r.changed ?? 0) + r.ambiguous + r.unreadable + r.ignored + r.left : 0);
   const idleLine = $derived(sum && sum.idleDats ? t("romIdleDats", { dats: num(sum.idleDats), games: num(sum.idleGames) }) : "");
   const sectionTitle: Record<string, Key> = { changed: "romChangedTitle", ambiguous: "romAmbiguous", unreadable: "romUnreadable", left: "romCountLeft", ignored: "romIgnoredTitle" };
@@ -195,7 +198,8 @@
       <div class="dir" title={g.dir}>{g.dir}</div>
       <ul class="names">
         {#each g.files as f, fi (fi)}
-          <li>{f.inner ? `${f.name} → ${f.inner}` : f.name}{#if f.hint && f.hint !== "none"}<small class="muted"> — {hintText(f.hint)}{f.named ? ` (${f.named})` : ""}</small>{:else if f.why}<small class="muted"> → {f.named} ({t(f.why === "exists" ? "romLeftExists" : "romLeftRepeated")})</small>{/if}</li>
+          <li>{f.inner ? `${f.name} → ${f.inner}` : f.name}{#if f.hint && f.hint !== "none"}<small class="muted"> — {hintText(f.hint)}{f.named ? ` (${f.named})` : ""}</small>{:else if f.why}<small class="muted">{f.named ? ` → ${f.named}` : ""} ({t(whyKey(f.why))})</small>{/if}
+            {#if f.detail?.length}<ul class="detail">{#each f.detail as d (d)}<li><small class="mono">{d}</small></li>{/each}</ul>{/if}</li>
         {/each}
       </ul>
     </div>
@@ -283,7 +287,7 @@
         </div>
 
         <nav class="tabs" aria-label={t("romReportTitle")}>
-          {#each [["games", "romTabGames", sum.games], ["unknown", "romTabUnknown", r.unknown], ["repeated", "romTabRepeated", r.repeated], ["other", "romTabOther", otherCount]] as const as [id, label, n] (id)}
+          {#each [["games", "romTabGames", sum.games], ["unknown", "romTabUnknown", r.unknown], ["repeated", "romTabRepeated", r.repeated], ...(r.sets || sum.setsOk ? [["sets", "romListSets", r.sets]] : []), ["other", "romTabOther", otherCount]] as [Tab, Key, number][] as [id, label, n] (id)}
             <button class:on={tab === id} aria-current={tab === id ? "page" : undefined} onclick={() => (tab = id)}>{t(label)}<span class="n">{num(n)}</span></button>
           {/each}
         </nav>
@@ -329,6 +333,10 @@
         {:else if tab === "unknown"}
           {@render folders(lists.unknown.groups)}
           {@render moreButton("unknown")}
+        {:else if tab === "sets"}
+          <p class="small muted">{t("romSetsSummary", { ok: num(sum.setsOk), bad: num(sum.setsBad) })}</p>
+          {@render folders(lists.sets.groups)}
+          {@render moreButton("sets")}
         {:else if tab === "repeated"}
           {#each lists.repeated.sets as set, i (i)}
             <div class="set">{@render folders(set)}</div>
@@ -370,6 +378,7 @@
   .chip.bad { background: var(--danger-soft, var(--surface-2)); color: var(--danger); font-weight: 600; }
   .folder { margin-bottom: 8px; }
   .dir { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; border-bottom: 1px solid var(--row-line); padding-bottom: 2px; }
+  .detail { margin: 0 0 4px 16px; padding: 0; list-style: none; }
   .names { list-style: none; margin: 2px 0 0 14px; padding: 0; }
   .names li { overflow-wrap: anywhere; padding: 1px 0; }
   .set { margin-bottom: 8px; border-left: 3px solid var(--accent); padding-left: 8px; }
@@ -381,7 +390,7 @@
   .mark { display: inline-block; width: 1.2em; text-align: center; font-weight: 700; }
   .items li.ok .mark { color: var(--success); }
   .items li.missing .mark, .items li.missing .item { color: var(--danger); }
-  .items li.noDump .mark, .items li.noDump .item { color: var(--muted); }
+  .items li.noDump .mark, .items li.noDump .item, .items li.mia .mark, .items li.mia .item { color: var(--muted); }
   .items li.wrongName .mark, .items li.caseOnly .mark, .items li.badDump .mark, .items li.leftover .mark { color: var(--warning, var(--accent)); }
   .expect { font-family: var(--mono, monospace); color: var(--muted); overflow-wrap: anywhere; }
   .file { overflow-wrap: anywhere; }

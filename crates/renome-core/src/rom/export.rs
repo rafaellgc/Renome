@@ -26,8 +26,12 @@ pub struct GroupFile {
     pub hint: Option<Hint>,
     /// The item it is named as, or the name a left-out rename wanted.
     pub named: Option<String>,
-    /// For a rename left out: `exists` or `repeated`.
+    /// For a rename left out: `exists` or `repeated`; for a set: its
+    /// state (`incomplete`, `surplus`, `repeated`, `unneeded`).
     pub why: String,
+    /// For a set: what it lacks (`-`), what is another game's (`~`) and
+    /// what no game has (`+`), each a file name with its mark.
+    pub detail: Vec<String>,
 }
 
 /// The files of one folder.
@@ -53,6 +57,10 @@ pub struct Groups {
     /// Files whose content changed with no change of size or date.
     #[serde(default)]
     pub changed: Vec<Group>,
+    /// With an arrangement: the sets that are not as it asks, by the folder
+    /// of the archive (or the folder's parent).
+    #[serde(default)]
+    pub sets: Vec<Group>,
 }
 
 fn file_of(place: &Place) -> (String, GroupFile) {
@@ -163,7 +171,33 @@ impl Report {
                 (dir, f)
             })
             .collect();
+        let sets = self
+            .sets
+            .iter()
+            .map(|i| {
+                let (dir, mut f) = file_of(&Place {
+                    path: i.path.clone(),
+                    inner: None,
+                });
+                f.why = match i.state {
+                    super::scan::SetState::Incomplete => "incomplete",
+                    super::scan::SetState::Surplus => "surplus",
+                    super::scan::SetState::Repeated => "repeatedSet",
+                    super::scan::SetState::Unneeded => "unneeded",
+                }
+                .into();
+                f.detail = i
+                    .missing
+                    .iter()
+                    .map(|n| format!("- {n}"))
+                    .chain(i.misplaced.iter().map(|n| format!("~ {n}")))
+                    .chain(i.surplus.iter().map(|n| format!("+ {n}")))
+                    .collect();
+                (dir, f)
+            })
+            .collect();
         self.groups = Groups {
+            sets: group(sets),
             unknown: group(unknown),
             ambiguous: of_places(&self.ambiguous),
             changed: of_places(&self.changed),
@@ -252,6 +286,11 @@ pub const LABELS: &[&str] = &[
     "romHintOtherContent",
     "romLeftExists",
     "romLeftRepeated",
+    "romExpSetsSection",
+    "romSetIncomplete",
+    "romSetSurplus",
+    "romSetRepeated",
+    "romSetUnneeded",
     "romVerdictComplete",
     "romVerdictPartial",
     "romVerdictAbsent",
@@ -262,6 +301,7 @@ pub const LABELS: &[&str] = &[
     "romStateBadDump",
     "romStateMissing",
     "romStateNoDump",
+    "romStateMia",
     "romCsvSection",
     "romCsvDat",
     "romCsvGame",
@@ -303,6 +343,7 @@ fn state_word(s: State, label: &dyn Fn(&str) -> String) -> String {
         State::BadDump => "romStateBadDump",
         State::Missing => "romStateMissing",
         State::NoDump => "romStateNoDump",
+        State::Mia => "romStateMia",
     })
 }
 
@@ -314,6 +355,7 @@ fn state_id(s: State) -> &'static str {
         State::BadDump => "badDump",
         State::Missing => "missing",
         State::NoDump => "noDump",
+        State::Mia => "mia",
     }
 }
 
@@ -520,6 +562,7 @@ fn text(
         label,
     );
     groups_text(&mut o, &label("romExpLeftSection"), &g.left, label);
+    groups_text(&mut o, &label("romExpSetsSection"), &g.sets, label);
     groups_text(&mut o, &label("romExpIgnoredSection"), &g.ignored, label);
     // At the end, what is missing: the games of which nothing was found,
     // a name per line (whatever else the report shows), in a whole report
@@ -591,7 +634,7 @@ fn item_text(o: &mut String, i: &ItemReport, label: &dyn Fn(&str) -> String) {
     let mark = match i.state {
         State::Ok => "✓",
         State::Missing => "✗",
-        State::NoDump => "·",
+        State::NoDump | State::Mia => "·",
         _ => "~",
     };
     let mut line = format!("    {mark} {}: {}", i.name, state_word(i.state, label));
@@ -641,10 +684,17 @@ fn folder_text(o: &mut String, g: &Group, label: &dyn Fn(&str) -> String, depth:
         match f.why.as_str() {
             "exists" => line.push_str(&format!(" ({})", label("romLeftExists"))),
             "repeated" => line.push_str(&format!(" ({})", label("romLeftRepeated"))),
+            "repeatedSet" => line.push_str(&format!(" ({})", label("romSetRepeated"))),
+            "incomplete" => line.push_str(&format!(" ({})", label("romSetIncomplete"))),
+            "surplus" => line.push_str(&format!(" ({})", label("romSetSurplus"))),
+            "unneeded" => line.push_str(&format!(" ({})", label("romSetUnneeded"))),
             _ => {}
         }
         o.push_str(&line);
         o.push('\n');
+        for d in &f.detail {
+            o.push_str(&format!("{pad}        {d}\n"));
+        }
     }
 }
 
@@ -713,7 +763,11 @@ fn csv_text(
                         String::new(),
                         String::new(),
                         f.named.clone().unwrap_or_default(),
-                        f.why.clone(),
+                        if f.detail.is_empty() {
+                            f.why.clone()
+                        } else {
+                            format!("{} {}", f.why, f.detail.join("; "))
+                        },
                         grp.dir.clone(),
                         f.name.clone(),
                         f.inner.clone().unwrap_or_default(),
@@ -734,6 +788,7 @@ fn csv_text(
     files(&mut o, "changed", &g.changed);
     files(&mut o, "unreadable", &g.unreadable);
     files(&mut o, "left", &g.left);
+    files(&mut o, "sets", &g.sets);
     files(&mut o, "ignored", &g.ignored);
     sink.put(&mut o)
 }
@@ -878,6 +933,7 @@ fn json(
         unknown: r.unknown.clone(),
         repeated: r.repeated.clone(),
         misplaced: r.misplaced.clone(),
+        sets: r.sets.clone(),
         ambiguous: r.ambiguous.clone(),
         changed: r.changed.clone(),
         ignored: r.ignored.clone(),
@@ -1010,6 +1066,9 @@ pub struct Overview {
     pub left: usize,
     /// Files whose content changed with no change of size or date.
     pub changed: usize,
+    /// With an arrangement: the sets that are not as it asks.
+    #[serde(default)]
+    pub sets: usize,
 }
 
 /// A page of the games of one DAT.
@@ -1033,6 +1092,7 @@ pub enum ListKind {
     Ignored,
     Left,
     Changed,
+    Sets,
 }
 
 /// A page of a list of files, by folder (a folder cut by the page comes
@@ -1107,6 +1167,7 @@ impl Report {
             unreadable: self.unreadable.len(),
             ignored: self.ignored.len(),
             left: self.left_own().count(),
+            sets: self.sets.len(),
         }
     }
 
@@ -1171,6 +1232,7 @@ impl Report {
             ListKind::Unreadable => &self.groups.unreadable,
             ListKind::Ignored => &self.groups.ignored,
             ListKind::Changed => &self.groups.changed,
+            ListKind::Sets => &self.groups.sets,
             _ => &self.groups.left,
         };
         let total: usize = source.iter().map(|g| g.files.len()).sum();

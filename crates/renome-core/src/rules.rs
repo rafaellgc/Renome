@@ -579,6 +579,11 @@ pub enum Rule {
         /// says it is headerless.
         #[serde(default = "yes")]
         unheader: bool,
+        /// How the sets of games that share files are kept, for the exam by
+        /// set: `split`, `merged`, `nonMerged`, `standalone` (empty: the
+        /// exam is by file, not by set).
+        #[serde(default)]
+        arrangement: String,
         /// The report lists the files the DAT says nobody has dumped (they
         /// are never counted as missing either way).
         #[serde(default)]

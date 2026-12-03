@@ -1446,6 +1446,14 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argRomArrangement",
+        [
+            "Examina por set, como estes ficam guardados: split, merged, non-merged ou standalone",
+            "Examines by set, as these are kept: split, merged, non-merged or standalone",
+            "Examina por set, como se guardan: split, merged, non-merged o standalone",
+        ],
+    ),
+    (
         "argRomList",
         [
             "Só a lista dos jogos: present (completos) ou missing (não completos), um por linha",

@@ -88,6 +88,10 @@ pub struct Item {
     /// Its name in the parent, when it is the parent's file.
     pub merge: Option<String>,
     pub bios: Option<String>,
+    /// Known to exist, but not in any public collection (`mia="yes"`): it
+    /// has hashes, so it is recognised when someone has it, and is not
+    /// counted as missing when nobody does.
+    pub mia: bool,
 }
 
 impl Item {
@@ -626,6 +630,7 @@ fn push(e: &mut Entry, c: roxmltree::Node, kind: Kind, skipped: &mut usize) {
         status,
         merge: a("merge").map(String::from),
         bios: a("bios").map(String::from),
+        mia: a("mia").is_some_and(|m| m.eq_ignore_ascii_case("yes")),
     };
     // A file nobody can recognise: no hash and not a missing dump.
     if !item.has_hash() && status != Status::NoDump {

@@ -243,14 +243,14 @@ pub struct Plan {
 
 // ------------------------------------------------------------------ sets
 
-struct SetItem<'a> {
-    name: String,
-    item: &'a Item,
+pub(super) struct SetItem<'a> {
+    pub(super) name: String,
+    pub(super) item: &'a Item,
 }
 
-struct SetDef<'a> {
-    entry: &'a Entry,
-    items: Vec<SetItem<'a>>,
+pub(super) struct SetDef<'a> {
+    pub(super) entry: &'a Entry,
+    pub(super) items: Vec<SetItem<'a>>,
 }
 
 fn wanted(i: &Item) -> bool {
@@ -271,7 +271,7 @@ fn same_content(a: &Item, b: &Item) -> bool {
 }
 
 /// The sets a DAT gives in `mode`, and the conflicts met doing it.
-fn sets<'a>(dat: &'a Dat, mode: Mode, conflicts: &mut Vec<Conflict>) -> Vec<SetDef<'a>> {
+pub(super) fn sets<'a>(dat: &'a Dat, mode: Mode, conflicts: &mut Vec<Conflict>) -> Vec<SetDef<'a>> {
     let by_name: HashMap<&str, &Entry> = dat.entries.iter().map(|e| (e.name.as_str(), e)).collect();
     let own = |e: &'a Entry| -> Vec<SetItem<'a>> {
         e.items
@@ -1151,7 +1151,11 @@ pub fn plan(
                         if super::sheets::is_sheet(&si.name) {
                             pending.push(si);
                         }
-                        missing.push(si.name.clone());
+                        // A MIA item nobody has does not keep the set from
+                        // being whole.
+                        if !si.item.mia {
+                            missing.push(si.name.clone());
+                        }
                     }
                 }
             }

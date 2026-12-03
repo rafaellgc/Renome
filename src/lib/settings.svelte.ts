@@ -66,6 +66,8 @@ export interface Settings {
   /** The choice of one ROM per game kept per DAT (system, project and
    *  kind), and the default one under "*". */
   romChoices: Record<string, import("./page/roms.svelte").RomChoice>;
+  /** The Game rule's saved collections ("My collections"). */
+  romCollections: import("./page/roms.svelte").RomCollection[];
 }
 
 /** Filled by {@link loadSettings} before the page shows (see

@@ -13,7 +13,7 @@
   import { Series } from "$lib/page/series.svelte";
   import { Subtitles } from "$lib/page/subtitles.svelte";
   import { Photos } from "$lib/page/photos.svelte";
-  import { Roms } from "$lib/page/roms.svelte";
+  import { Roms, type RomCollection } from "$lib/page/roms.svelte";
   import { baseName, type PageCtx } from "$lib/page/common";
   import Dialog from "$lib/Dialog.svelte";
   import Icon from "$lib/Icon.svelte";
@@ -42,6 +42,7 @@
   import RomSelect from "$lib/RomSelect.svelte";
   import RomMakeDat from "$lib/RomMakeDat.svelte";
   import RomDiff from "$lib/RomDiff.svelte";
+  import RomCollections from "$lib/RomCollections.svelte";
   import RuleCard from "$lib/RuleCard.svelte";
   import ShowPicker from "$lib/ShowPicker.svelte";
   import SubtitleReview from "$lib/SubtitleReview.svelte";
@@ -522,6 +523,16 @@
       task = null;
     }
   }
+
+  /** Opens a saved ROM collection: its rule and its folder replace the
+   *  list, and the folder is examined. */
+  async function openCollection(c: RomCollection) {
+    await clearAll();
+    steps = await loadSteps([$state.snapshot(c.step) as Step], t("romCollectionOpened", { name: c.name }), true);
+    if (c.folder) await addPaths([c.folder]);
+    await roms.scan();
+  }
+  roms.collectionOpener = openCollection;
 
   async function pickFiles() {
     addMenu = false;
@@ -1323,6 +1334,7 @@
                   onscan: () => roms.scan(),
                   active: !!roms.active,
                   families: !!roms.active?.parentClone,
+                  sharing: !!roms.active?.sharing,
                   dat: roms.datState,
                   ontool: (tool) => roms.openTool(tool),
                 }
@@ -1746,6 +1758,8 @@
   <RomMakeDat {roms} onclose={() => roms.close()} />
 {:else if roms.tool === "diff"}
   <RomDiff {roms} onclose={() => roms.close()} />
+{:else if roms.tool === "collections"}
+  <RomCollections {roms} onclose={() => roms.close()} />
 {/if}
 
 {#if showOptions}

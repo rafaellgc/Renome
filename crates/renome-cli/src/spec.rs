@@ -531,6 +531,13 @@ fn rom_options(c: Command) -> Command {
                 .action(ArgAction::SetTrue),
         )
         .arg(
+            Arg::new("arrangement")
+                .long("arrangement")
+                .help(t("argRomArrangement", &[]))
+                .value_name("KIND")
+                .value_parser(["split", "merged", "non-merged", "standalone"]),
+        )
+        .arg(
             Arg::new("name")
                 .long("name")
                 .help(t("argRomName", &[]))

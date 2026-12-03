@@ -177,6 +177,15 @@ const PACK_AS: Kind = Kind::Choice(&[
     c("sevenZ", "romRebuildSevenZ"),
     c("folders", "romRebuildFolders"),
 ]);
+/// How the sets of a ROM collection are kept (the exam by set; empty: by
+/// file). The same arrangements the rebuild writes.
+const ARRANGEMENT: Kind = Kind::Choice(&[
+    c("", "romArrangementOff"),
+    c("split", "romRebuildSplit"),
+    c("merged", "romRebuildMerged"),
+    c("nonMerged", "romRebuildNonMerged"),
+    c("standalone", "romRebuildStandalone"),
+]);
 const KEEP_DELETE_BOOK: Kind = Kind::Choice(&[
     c("keep", "bookOriginalKeep"),
     c("delete", "comicOriginalDelete"),
@@ -1324,6 +1333,13 @@ pub const RULES: &[RuleSpec] = &[
                 NO,
                 "romShowNodump",
                 Some("romShowNodumpHint"),
+            ),
+            o(
+                "arrangement",
+                ARRANGEMENT,
+                EMPTY,
+                "romArrangement",
+                Some("romArrangementHint"),
             ),
             o(
                 "oneGame",

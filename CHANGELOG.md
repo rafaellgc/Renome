@@ -3,6 +3,30 @@
 Release notes are written for each GitHub release. This file lists what
 changed in the code between releases and is kept for the unreleased work.
 
+## Unreleased
+
+### Changes
+
+- ROMs, **exam by set**: for a DAT whose games share files, the rule's
+  `arrangement` option (`--arrangement split|merged|non-merged|standalone`
+  on `rom scan` and `rom rename`) makes the scan check each game's set (the
+  archive or folder named for it) against what that arrangement asks, with
+  the code the rebuild uses. The report lists the sets that are incomplete,
+  have files of another game or of none, are repeated, or should not exist
+  (merged), in a **Sets** tab, in the exports (`groups.sets`, a `sets` CSV
+  section) and in `totals.setsOk`/`setsBad`. It changes nothing.
+- ROMs, **MIA**: an item the DAT marks `mia="yes"` (hashes known, not in
+  any public collection) that nobody has is shown as MIA, not counted as
+  missing (`totals.mia`), left out of the missing lists and the fix DAT, and
+  does not keep a rebuilt set from being whole; found, it is any other file.
+- ROMs, **My collections**: a window (button in the DAT block) that saves
+  each collection with its rule, folder and last exam (`settings`
+  `romCollections`); opening one replaces the list and rules and examines
+  the folder; each exam of the collection's own system updates it.
+- ROMs: swapping the DAT in use for another version of the same system and
+  project opens the comparison of the two DATs at once, with the choices
+  kept.
+
 ## 0.40.0
 
 ### Changes

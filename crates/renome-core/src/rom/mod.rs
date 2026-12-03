@@ -37,9 +37,11 @@ pub use export::{
 pub use filter::Filter;
 pub use hash::{Container, HashStore, Hashes};
 pub use pack::{Member, Packed, Source};
-pub use rule::{dats_of, fixdats_for, folder_name, options_of, scan_files, trim_memory};
+pub use rule::{
+    arrangement_of, dats_of, fixdats_for, folder_name, options_of, scan_files, trim_memory,
+};
 pub use scan::{
     DatReport, Dest, EntryReport, Expected, Fate, FileResult, Hint, ItemReport, Left, Options,
-    Place, Report, State, Totals, Unknown, Verdict, Want, check_folders, check_template,
-    folder_levels, scan,
+    Place, Report, SetIssue, SetState, State, Totals, Unknown, Verdict, Want, check_folders,
+    check_template, folder_levels, scan,
 };

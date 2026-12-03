@@ -11,8 +11,34 @@ import { notify } from "$lib/dialogs.svelte";
 import { saveSettings, settings } from "$lib/settings.svelte";
 import { t, tError } from "$lib/i18n";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { RomRecognition, RomAdjustAction, RomAdjustOutcome, RomMakeDatOptions, RomQuarantineCleaned, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals } from "$lib/types";
+import type { RomRecognition, RomAdjustAction, RomAdjustOutcome, RomMakeDatOptions, RomQuarantineCleaned, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomDatFile, RomFile, RomOverview, RomPlanView, RomRebuildOptions, RomRebuilt, RomShow, RomTotals, Step } from "$lib/types";
 import { baseName, moved, ruleOf, without, type PageCtx } from "./common";
+
+/** The last exam of a saved collection. */
+export interface RomExam {
+  /** When (ISO). */
+  date: string;
+  /** Games complete, of how many the DAT (or the choice) has. */
+  complete: number;
+  games: number;
+  partial: number;
+  unknown: number;
+}
+
+/** A saved collection: one system, the DAT in use, the folder where it
+ *  lives and the choices made for it (the rule), and how the last exam
+ *  came out. */
+export interface RomCollection {
+  id: string;
+  name: string;
+  /** The Game rule as it was (the DAT, the choices, the names, the folders). */
+  step: Step;
+  /** The DAT's name, and its system and kind (to know a newer version of it). */
+  datName: string;
+  datKey: string;
+  folder: string;
+  exam: RomExam | null;
+}
 
 /** One ROM per game, as the rule says it (see `rules.rs`). */
 export interface RomChoice {
@@ -48,7 +74,7 @@ export interface RomDatState {
 }
 
 /** The ROM windows. */
-export type RomTool = "library" | "select" | "report" | "rebuild" | "chd" | "playlist" | "patch" | "adjust" | "makeDat" | "diff";
+export type RomTool = "library" | "select" | "report" | "rebuild" | "chd" | "playlist" | "patch" | "adjust" | "makeDat" | "diff" | "collections";
 
 export class Roms {
   #ctx: PageCtx;
@@ -67,6 +93,10 @@ export class Roms {
   /** The report at a glance, while its window is open (the games and
    *  files are asked for a page at a time). */
   overview = $state<RomOverview | null>(null);
+  /** The saved collection the list is of (its exam is kept up to date). */
+  collectionId = $state<string | null>(null);
+  /** Opens a collection: set by the page (it changes the list and the rules). */
+  collectionOpener: ((c: RomCollection) => Promise<void>) | null = null;
   /** The ROM window open, if any: one at a time. */
   tool = $state<RomTool | null>(null);
   /** The games the report lists: the person's own, complete or not. */
@@ -87,6 +117,9 @@ export class Roms {
   /** A DAT made from a folder: its games and files. */
   madeDat = $state<{ games: number; files: number } | null>(null);
   diffText = $state("");
+  /** The two DATs the comparison window opens with (a DAT swapped for a
+   *  newer one of the same system). */
+  diffPair = $state<{ old: string; next: string } | null>(null);
   /** Said by a tool that ran: the line under its result. */
   toolMessage = $state("");
   toolError = $state("");
@@ -257,6 +290,93 @@ export class Roms {
     this.forget(null);
   }
 
+  /** The DAT in use was swapped for another version of the same system and
+   *  project: the choices stay (see [`choiceKey`]) and the window shows what
+   *  changed between the two, so the collection can be examined again. */
+  async openUpdate(old: string, next: string) {
+    await this.openTool("diff");
+    this.diffPair = { old, next };
+    await this.diff(old, next);
+  }
+
+  /** The saved collections. */
+  get collections(): RomCollection[] {
+    return settings.romCollections ?? [];
+  }
+
+  /** The folder that holds every file of the list ("" when they share none). */
+  commonFolder(): string {
+    const dirs = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path.split(/[\\/]/).slice(0, -1));
+    if (!dirs.length) return "";
+    const sep = this.#ctx.items[0].path.includes("\\") && !this.#ctx.items[0].path.includes("/") ? "\\" : "/";
+    let common = dirs[0];
+    for (const d of dirs.slice(1)) {
+      let n = 0;
+      while (n < common.length && n < d.length && common[n] === d[n]) n++;
+      common = common.slice(0, n);
+    }
+    return common.join(sep);
+  }
+
+  /** Saves the rule as it is, with the folder, as a collection (one with
+   *  the same name is replaced). */
+  async saveCollection(name: string, folder: string) {
+    const step = this.rule;
+    const d = this.active;
+    if (!step || step.rule.type !== "rom" || !d || !name.trim()) return;
+    const kept = this.collections.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+    const c: RomCollection = {
+      id: kept?.id ?? crypto.randomUUID(),
+      name: name.trim(),
+      step: $state.snapshot(step) as Step,
+      datName: d.name,
+      datKey: Roms.choiceKey(d),
+      folder,
+      exam: kept?.exam ?? this.#examNow(),
+    };
+    settings.romCollections = kept ? this.collections.map((x) => (x.id === c.id ? c : x)) : [...this.collections, c];
+    this.collectionId = c.id;
+    await saveSettings();
+  }
+
+  async removeCollection(id: string) {
+    settings.romCollections = this.collections.filter((c) => c.id !== id);
+    if (this.collectionId === id) this.collectionId = null;
+    await saveSettings();
+  }
+
+  /** Changes the folder of a collection. */
+  async setCollectionFolder(id: string, folder: string) {
+    settings.romCollections = this.collections.map((c) => (c.id === id ? { ...c, folder } : c));
+    await saveSettings();
+  }
+
+  /** Opens a collection: its rule and its folder replace the list. */
+  async openCollection(c: RomCollection) {
+    this.close();
+    this.collectionId = c.id;
+    await this.collectionOpener?.(c);
+  }
+
+  #examNow(): RomExam | null {
+    const t = this.totals;
+    if (!t) return null;
+    return { date: new Date().toISOString(), complete: t.complete, games: t.games, partial: t.partial, unknown: t.unknown };
+  }
+
+  /** After an exam of the collection's own system: keeps the rule as it is
+   *  now (the DAT may be a newer version) and how the exam came out. */
+  #noteExam() {
+    const id = this.collectionId;
+    const step = this.rule;
+    const d = this.active;
+    const exam = this.#examNow();
+    const c = this.collections.find((x) => x.id === id);
+    if (!c || !step || !d || !exam || Roms.choiceKey(d) !== c.datKey) return;
+    settings.romCollections = this.collections.map((x) => (x.id === c.id ? { ...x, step: $state.snapshot(step) as Step, datName: d.name, exam } : x));
+    void saveSettings();
+  }
+
   /** The DATs of one system and project, of one kind, share a choice: a
    *  newer version of the DAT keeps it. */
   static choiceKey(d: RomDatFile): string {
@@ -411,6 +531,7 @@ export class Roms {
       this.totals = r.totals;
       this.overview = null;
       this.missing = await api.romMissing().catch(() => []);
+      this.#noteExam();
     } catch (e) {
       await notify({ title: t("rule.rom"), text: tError(e) });
     } finally {
@@ -439,6 +560,7 @@ export class Roms {
     this.playlistOutcome = null;
     this.madeDat = null;
     this.diffText = "";
+    this.diffPair = null;
     this.toolMessage = "";
     this.toolError = "";
     this.tool = tool;

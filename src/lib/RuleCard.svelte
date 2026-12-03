@@ -98,6 +98,8 @@
       active: boolean;
       /** The DAT in use says which games are versions of one another. */
       families: boolean;
+      /** The games of the DAT in use share files: how the sets are kept matters. */
+      sharing: boolean;
       /** What the card says of the DAT in use, or of the library's choice. */
       dat: RomDatState;
       onscan: () => void;
@@ -609,6 +611,7 @@
             {/if}
           </div>
           {#if !rom.active}<p class="hint">{t("romDatNeeded")}</p>{/if}
+          <div class="movie-actions"><button onclick={() => rom.ontool("collections")}>{t("romCollections")}</button></div>
         {/if}
         <fieldset class="gate" disabled={!rom?.active}>
         <h4 class="sect">{t("sectName")}</h4>
@@ -643,12 +646,20 @@
         <p class="hint">{optHint("filter")}</p>
         <label>{label("extensions")} <input class="mono" bind:value={r.extensions} placeholder="nes, sfc, zip" spellcheck="false" /></label>
         <label>{label("ignore")} <textarea rows="3" class="list fixed" bind:value={r.ignore} placeholder={"*.nfo\n*.txt"} spellcheck="false"></textarea></label>
-        <details class="more" open={r.fresh || r.gentle || r.showNodump}>
+        <details class="more" open={r.fresh || r.gentle || r.showNodump || !!r.arrangement}>
           <summary><span class="chev"><Icon name="chevron-down" size={13} /></span>{t("romReadOptions")}</summary>
           <div class="more-body">
             <label class="check"><input type="checkbox" bind:checked={r.fresh} /> <span>{label("fresh")}<small>{optHint("fresh")}</small></span></label>
             <label class="check"><input type="checkbox" bind:checked={r.gentle} /> <span>{label("gentle")}<small>{optHint("gentle")}</small></span></label>
             <label class="check"><input type="checkbox" bind:checked={r.showNodump} /> <span>{label("showNodump")}<small>{optHint("showNodump")}</small></span></label>
+            {#if rom?.sharing || r.arrangement}
+              <label>{label("arrangement")}
+                <select bind:value={r.arrangement}>
+                  {@render options("arrangement")}
+                </select>
+              </label>
+              <p class="hint">{optHint("arrangement")}</p>
+            {/if}
           </div>
         </details>
         {#if rom}
