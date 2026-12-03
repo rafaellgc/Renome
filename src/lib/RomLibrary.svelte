@@ -132,11 +132,14 @@
     <button disabled={working} onclick={() => add(false)}>{t("romAddDat")}</button>
     <button disabled={working} onclick={() => add(true)}>{t("romAddDatFolder")}</button>
     <button onclick={() => api.romOpenStore("dats").catch((e) => (notice = String(e)))}>{t("romOpenFolder")}</button>
-    <label class="keep" title={t("romKeepVersionsHint")}><input type="checkbox" bind:checked={keepAll} /> {t("romKeepVersions")}</label>
     <span class="grow"></span>
     <button onclick={() => roms.openTool("makeDat")}>{t("romMakeDat")}</button>
     <button onclick={() => roms.openTool("diff")}>{t("romDiffDats")}</button>
   </div>
+  <label class="check" title={t("romKeepVersionsHint")}>
+    <input type="checkbox" bind:checked={keepAll} />
+    <span>{t("romKeepVersions")}<small>{t("romKeepVersionsHint")}</small></span>
+  </label>
   {#if notice}<p class="muted small">{notice}</p>{/if}
 
   <div class="row status">
@@ -196,6 +199,7 @@
   .tag.ok { color: var(--success); }
   .count { font-size: var(--fs-sm); color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .inuse-tag { color: var(--success); font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; }
-  .keep { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); }
-  .keep input { width: auto; margin: 0; flex: none; }
+  label.check { display: flex; flex-direction: row; align-items: flex-start; gap: 6px; color: var(--text); font-size: var(--fs-sm); }
+  label.check > input { margin-top: 2px; flex: none; }
+  label.check small { display: block; color: var(--muted); font-size: var(--fs-xs); }
 </style>
