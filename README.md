@@ -69,8 +69,10 @@ A built-in manual (F1) explains every rule with examples.
   Jellyfin recognizes), picking the movie automatically when sure and
   letting you choose when not; optionally saves `.nfo` and poster next
   to each movie for Jellyfin, Kodi and Emby, and downloads subtitles in
-  the languages you choose from OpenSubtitles.com and SubDL (your own
-  free keys), preferring those made for that very file.
+  the languages you choose from OpenSubtitles.com, SubDL and SubSource
+  (your own free keys), preferring those made for that very file. When
+  moving to a library folder, a file the lookup did not identify stays
+  where it is until you say so (TV shows too).
 - Movies and TV shows: can write what the `.nfo` holds (title, original
   title, date, synopsis, genres, age rating, score, cast with characters,
   directors, writers, studios, collection, trailer, show, season,
@@ -117,8 +119,9 @@ A built-in manual (F1) explains every rule with examples.
   `Author/Title` with their cover, as Audiobookshelf, Jellyfin and Plex
   read them.
 - Book conversion: turns EPUB, MOBI/AZW3, PDF, FB2/FBZ, Word (DOCX),
-  LibreOffice (ODT), text and HTML files into EPUB, AZW3 (Kindle), FB2, PDF,
-  plain text or Word (DOCX) after renaming, with the details found or typed in; headings,
+  LibreOffice (ODT), text and HTML files into EPUB, Kobo KEPUB, AZW3
+  (Kindle), FB2, PDF, Word (DOCX), LibreOffice (ODT), Markdown or plain
+  text after renaming, with the details found or typed in; headings,
   emphasis, lists, tables, footnotes (linked both ways), pictures and the
   cover go along. PDFs are rebuilt into flowing text (columns, repeated
   headers and page numbers, broken words, paragraphs across pages,
@@ -144,7 +147,10 @@ A built-in manual (F1) explains every rule with examples.
   PDF files to CBZ (pictures taken out as they are; other pages drawn),
   as well as EPUB and Kindle (MOBI/AZW3) comics whose pages are all
   pictures, and folders of pictures, keeping or deleting the original (undone like any
-  rename). RAR files are read with libarchive, built into the app.
+  rename). The CBZ can be lossless (pages can be renumbered 001…N, folders
+  flattened and junk files dropped) or reduced (pages shrunk to a size and
+  quality you choose, as JPEG, WebP or AVIF). RAR files are read with
+  libarchive, built into the app.
   Can also make comics into fixed-page books for readers — Kindle AZW3,
   EPUB, Kobo KEPUB, a fitted CBZ (KOReader) or PDF (reMarkable, Kindle
   Scribe) — fit to the screens of 127 Boox, Kindle, Kobo, Nook,
@@ -157,6 +163,25 @@ A built-in manual (F1) explains every rule with examples.
   halftone dots on colour ink screens, joining a series' issues into one
   volume with a table of contents, and making large books in parts;
   manga right to left.
+- Games (ROMs and disc images): identifies games by their content, not
+  their names, against the DAT files of the preservation projects
+  (No-Intro, Redump, MAME, FinalBurn Neo…), loose or inside zip, 7z and
+  RAR, also when a ROM has a header, is trimmed or has its bytes swapped,
+  and names them as the DAT does. Archives with missing or unknown files
+  are never renamed as they are; a game packed with junk is rewritten
+  without it, the original kept for the undo. A report by state (complete,
+  incomplete, missing) and a list of missing games; game selection by
+  kind, language and region, with one game per family for parent/clone
+  DATs; folder patterns. Tools: rebuild sets (split, merged, non-merged,
+  standalone; zip, Zstandard zip, 7z, folders or loose files, links
+  instead of copies, a quarantine for what was not used), convert a
+  collection between archive kinds, fix the names inside archives, CHD
+  images (create, verify, extract, recompress, with MAME's chdman built
+  in), patches (IPS, UPS, BPS, PPF, xdelta) on copies with header
+  checksums put right, adjust ROMs (trim, untrim, N64 byte order, headers),
+  make a DAT from your files or of what is missing, compare two DATs, and
+  `.m3u` playlists for games on several discs. No DAT is shipped; the
+  manual says where to get them.
 - Movie, TV show, book and comic lookups read the name as the rules above
   them leave it, so a "Replace text" can fix an abbreviation first.
 - Edit any new name by hand right in the preview (double-click or F2).
@@ -233,7 +258,8 @@ and `.rpm` only point to the release page.
 ## Layout
 
 ```
-crates/renome-core/   pure Rust core (rules, preview, apply, history) + tests
+crates/renome-core/   pure Rust core (rules, preview, apply, history, ROMs, conversions) + tests
+crates/renome-archive/   RAR reading with a built-in copy of libarchive
 crates/renome-services/  what the window and the command line share: catalogues, keys, cache, after-rename steps
 crates/renome-cli/    the command line (renome-cli) + integration tests
 src-tauri/            Tauri app: commands that expose the core to the UI
@@ -278,6 +304,8 @@ renome-cli preview ~/Videos/Shows -r series            # look first, nothing cha
 renome-cli apply ~/Music/new -r music --yes            # tags, covers, playlists as in the window
 renome-cli apply . -r 'replace:find=_,replace= ' -r case
 renome-cli apply ~/Books --set "My library" --choose auto --json
+renome-cli rom scan --dat ~/DATs ~/Games/GBA             # which games you have, by hash
+renome-cli rom rebuild --dat ~/DATs ~/Games --to ~/Sets --format 7z
 renome-cli undo
 renome-cli rules number                               # a rule's options and defaults
 renome-cli manual cli                                 # the manual's chapter, in the terminal
