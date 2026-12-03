@@ -38,11 +38,6 @@ impl Format {
             None
         }
     }
-
-    /// Whether the format carries the checksum of the file it is for.
-    pub fn checks_source(self) -> bool {
-        matches!(self, Format::Ups | Format::Bps)
-    }
 }
 
 /// The extensions of the patches: for choosing files.

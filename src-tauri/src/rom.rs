@@ -4,44 +4,6 @@
 use super::*;
 use renome_core::rom;
 
-/// A DAT as the dialog lists it.
-#[derive(Serialize)]
-pub(crate) struct DatInfo {
-    name: String,
-    description: String,
-    version: String,
-    games: usize,
-}
-
-#[derive(Serialize)]
-pub(crate) struct Dats {
-    dats: Vec<DatInfo>,
-    /// The files that are not DATs, with the text key of why.
-    errors: Vec<(PathBuf, String)>,
-}
-
-/// What the DATs in these files and folders are.
-#[tauri::command]
-pub(crate) async fn rom_dats(app: AppHandle, paths: Vec<PathBuf>) -> Result<Dats, String> {
-    in_background(app, move |_| {
-        let l = rom::load(&paths);
-        Dats {
-            dats: l
-                .dats
-                .iter()
-                .map(|d| DatInfo {
-                    name: d.name.clone(),
-                    description: d.description.clone(),
-                    version: d.version.clone(),
-                    games: d.entries.len(),
-                })
-                .collect(),
-            errors: l.errors,
-        }
-    })
-    .await
-}
-
 /// The DATs the lines name (files, and the files of folders), each with
 /// its name and how many games it has, or why it is not one.
 #[tauri::command]

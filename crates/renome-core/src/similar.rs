@@ -323,13 +323,6 @@ pub fn fingerprint(bytes: &[u8], ext: &str) -> Option<u64> {
     hash(&turned(&grid, turn))
 }
 
-/// The fingerprint of a picture already decoded (pages of comics, covers).
-pub fn fingerprint_image(img: &image::DynamicImage) -> Option<u64> {
-    let g = img.to_luma8();
-    let (w, h) = (g.width() as usize, g.height() as usize);
-    hash(&shrink(g.as_raw(), w, h)?)
-}
-
 /// The picture shrunk to N×N greys (0–255), as stored (not turned).
 fn greys(bytes: &[u8]) -> Option<Vec<f32>> {
     if bytes.starts_with(&[0xFF, 0xD8])

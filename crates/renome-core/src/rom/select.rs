@@ -325,12 +325,6 @@ const REGIONS: &[&str] = &[
     "unknown",
 ];
 
-/// The regions of a game's name, in every convention (see [`naming`]):
-/// `(USA, Europe)`, `(EU-US)`, `(JUE)` all say the same.
-pub fn regions_of(name: &str) -> Vec<String> {
-    naming::parse(name).regions
-}
-
 /// The language of a region that has only one, as the preservation
 /// projects name them; `None` for a region of several (Europe, World…).
 fn language_of_region(region: &str) -> Option<&'static str> {

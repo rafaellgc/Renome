@@ -2133,59 +2133,6 @@ fn scanned(path: &Path, mut book: Book) -> Result<Book, String> {
     Ok(book)
 }
 
-/// For tests: a page's chunks and blocks, with their places.
-#[doc(hidden)]
-pub fn dump_page(path: &Path, page: usize) -> String {
-    let Ok(data) = std::fs::read(path) else {
-        return String::new();
-    };
-    let data = Arc::new(data);
-    let mut book = Book::new();
-    let Ok(pages) = collect(&data, &mut book) else {
-        return String::new();
-    };
-    let mut sizes: HashMap<i32, usize> = HashMap::new();
-    for p in &pages {
-        for g in &p.glyphs {
-            *sizes.entry((g.size * 2.0).round() as i32).or_default() += 1;
-        }
-    }
-    let body = sizes
-        .iter()
-        .max_by_key(|(_, n)| **n)
-        .map(|(s, _)| *s as f32 / 2.0)
-        .unwrap_or(10.0);
-    let Some(p) = pages.get(page) else {
-        return String::new();
-    };
-    let mut ch = chunks_of(&p.glyphs);
-    join_drop_caps(&mut ch, body);
-    let bl = reading_order(blocks_of(ch, &p.pics, body), body);
-    let mut s = format!("page {page} {}x{} body={body}\n", p.w, p.h);
-    for (i, b) in bl.iter().enumerate() {
-        s.push_str(&format!(
-            "block {i} x={:.0}-{:.0} y={:.0}-{:.0} size={} pic={:?}\n",
-            b.x0,
-            b.x1,
-            b.top,
-            b.bottom,
-            b.size(),
-            b.pic
-        ));
-        for l in &b.lines {
-            s.push_str(&format!(
-                "   x={:6.1}-{:6.1} base={:6.1} sz={:4.1} | {}\n",
-                l.x0,
-                l.x1,
-                l.base,
-                l.size,
-                l.text()
-            ));
-        }
-    }
-    s
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
