@@ -2737,6 +2737,20 @@ are preferred to archived ones.
     with the DAT's; kept only when size and codes equal the DAT item's
     (`Origin.text`, staged like a header-less copy). The scan alone does
     not rewrite sheets.
+  - **Own library** (`rom::store`, commands `rom_dat_import`,
+    `rom_sheets_import`, `rom_sheet_sets`, `rom_store_forget`,
+    `rom_store_dir`): `<settings dir>/library/dats/<project>/<system>/` and
+    `library/sheets/<project>/<system>/` (project and system from the DAT's
+    header via `describe`; sheets from a Redump-named zip, else the
+    folder's name). Import takes DAT files, folders and zips (the entries
+    `.dat`/`.xml`), skips what is not a DAT (key), copies by content: the
+    same bytes are reused, other bytes under the same name go to
+    `name (2).ext`. `forget` deletes only what `inside(library, path)` says
+    and the folders it empties. `settings.romLibrary` lines are the copies;
+    the page moves an old library once (`Roms#migrate`, after
+    `settings.json.bak-<seconds>`) and rewrites the rules' `dats`. When a
+    rule names no `sheets`, the scan and `rom_sheets_summary` use
+    `library/sheets`.
   - **Sheet library** (`Rule::Rom.sheets`, `--sheets PATH` repeated, the
     Track sheets window `rom_sheets_summary`): folders of `.cue`/`.gdi`
     files (≤ 1 MiB, found by `rom::scan::walk`), looked up by what they

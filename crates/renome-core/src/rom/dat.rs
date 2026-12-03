@@ -395,7 +395,7 @@ type Known = (u64, Option<std::time::SystemTime>, DatFile);
 static KNOWN: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Known>>> =
     std::sync::LazyLock::new(Default::default);
 
-fn describe(file: &Path) -> DatFile {
+pub(super) fn describe(file: &Path) -> DatFile {
     let meta = std::fs::metadata(file).ok();
     let key = meta.as_ref().map(|m| (m.len(), m.modified().ok()));
     if let Some((len, time)) = key
@@ -494,7 +494,7 @@ pub fn inspect(lines: &[PathBuf]) -> Vec<DatFile> {
 }
 
 /// The `.dat` and `.xml` files in a folder, with its subfolders.
-fn dat_files_in(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn dat_files_in(dir: &Path) -> Vec<PathBuf> {
     walkdir::WalkDir::new(dir)
         .sort_by_file_name()
         .into_iter()

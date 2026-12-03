@@ -8,6 +8,7 @@
   import Icon from "./Icon.svelte";
   import RomDialog from "./RomDialog.svelte";
   import { api } from "./api";
+  import { confirm } from "./dialogs.svelte";
   import { t, LOCALES } from "./i18n";
   import { baseName } from "./page/common";
   import { settings } from "./settings.svelte";
@@ -18,6 +19,7 @@
 
   let search = $state("");
   let notice = $state("");
+  let working = $state(false);
   const num = (n: number) => n.toLocaleString(LOCALES[settings.lang]);
 
   const good = $derived(roms.library.filter((d) => !d.error));
@@ -61,18 +63,29 @@
     const picked = await open({
       directory: folder,
       multiple: true,
-      ...(folder ? {} : { filters: [{ name: "DAT", extensions: ["dat", "xml"] }] }),
+      ...(folder ? {} : { filters: [{ name: "DAT", extensions: ["dat", "xml", "zip"] }] }),
       title: t(folder ? "romAddDatFolder" : "romAddDat"),
     });
     if (!picked) return;
     const paths = Array.isArray(picked) ? picked : [picked];
     notice = "";
-    if (folder) {
-      const found = await api.romDatFiles(paths);
-      const ok = found.filter((f) => !f.error).length;
-      notice = t("romDatsFound", { n: ok }) + (found.length > ok ? ` ${t("romDatsSkipped", { n: found.length - ok })}` : "");
+    working = true;
+    try {
+      const r = await roms.addToLibrary(paths);
+      notice = t("romDatsCopied", { n: r.added }) + (r.skipped ? ` ${t("romDatsSkipped", { n: r.skipped })}` : "");
+    } finally {
+      working = false;
     }
-    roms.addToLibrary(paths);
+  }
+
+  /** Takes a DAT out of the library, after saying which collections name it. */
+  async function remove(d: RomDatFile) {
+    const used = roms.collectionsUsing(d.path);
+    if (used.length) {
+      const ok = await confirm({ title: t("romRemoveItem"), text: t("romRemoveUsed", { names: used.map((c) => c.name).join(", ") }), ok: t("romRemoveItem"), cancel: t("cancel"), danger: true });
+      if (!ok) return;
+    }
+    roms.removeFromLibrary(d);
   }
 
   function use(d: RomDatFile) {
@@ -108,14 +121,14 @@
     {:else}
       <button class:primary={best === d.path} onclick={() => use(d)}>{t("romLibraryUse")}</button>
     {/if}
-    <button class="icon" title={t("romRemoveItem")} aria-label={t("romRemoveItem")} onclick={() => roms.removeFromLibrary(d)}><Icon name="x" size={14} /></button>
+    <button class="icon" title={t("romRemoveItem")} aria-label={t("romRemoveItem")} onclick={() => remove(d)}><Icon name="x" size={14} /></button>
   </li>
 {/snippet}
 
 <RomDialog title={t("romLibraryTitle")} hint={t("romLibraryHint")} wide {onclose}>
   <div class="row">
-    <button onclick={() => add(false)}>{t("romAddDat")}</button>
-    <button onclick={() => add(true)}>{t("romAddDatFolder")}</button>
+    <button disabled={working} onclick={() => add(false)}>{t("romAddDat")}</button>
+    <button disabled={working} onclick={() => add(true)}>{t("romAddDatFolder")}</button>
     <span class="grow"></span>
     <button onclick={() => roms.openTool("makeDat")}>{t("romMakeDat")}</button>
     <button onclick={() => roms.openTool("diff")}>{t("romDiffDats")}</button>
@@ -153,7 +166,7 @@
       <ul class="dats">
         {#each bad as d (d.path)}
           <li><div class="what"><span class="name" title={d.path}>{baseName(d.path)}</span><small class="error">{t(d.error as never)}</small></div>
-            <button class="icon" title={t("romRemoveItem")} aria-label={t("romRemoveItem")} onclick={() => roms.removeFromLibrary(d)}><Icon name="x" size={14} /></button></li>
+            <button class="icon" title={t("romRemoveItem")} aria-label={t("romRemoveItem")} onclick={() => remove(d)}><Icon name="x" size={14} /></button></li>
         {/each}
       </ul>
     </details>

@@ -84,6 +84,7 @@ pub(crate) async fn rom_scan(
     rule: renome_core::rules::Rule,
     paths: Vec<PathBuf>,
 ) -> Result<Option<Scanned>, String> {
+    let rule = with_library_sheets(rule);
     preempt_recognition(&app);
     let stop = stop_signal(&app);
     let emitter = app.clone();
@@ -113,6 +114,87 @@ pub(crate) async fn rom_scan(
     .await?
 }
 
+/// The sheet library the rule did not name: the program's own copies.
+fn with_library_sheets(mut rule: renome_core::rules::Rule) -> renome_core::rules::Rule {
+    if let renome_core::rules::Rule::Rom { sheets, .. } = &mut rule
+        && sheets.trim().is_empty()
+    {
+        let own = renome_services::rom_library_dir().join("sheets");
+        if own.is_dir() {
+            *sheets = own.display().to_string();
+        }
+    }
+    rule
+}
+
+#[derive(Serialize)]
+pub(crate) struct StoreDirs {
+    dir: PathBuf,
+    dats: PathBuf,
+    sheets: PathBuf,
+}
+
+/// Where the program keeps its copies of DATs and track sheets.
+#[tauri::command]
+pub(crate) fn rom_store_dir() -> StoreDirs {
+    let dir = renome_services::rom_library_dir();
+    StoreDirs {
+        dats: dir.join("dats"),
+        sheets: dir.join("sheets"),
+        dir,
+    }
+}
+
+/// Copies DATs (files, folders, zips) into the program's library, by
+/// project and system.
+#[tauri::command]
+pub(crate) async fn rom_dat_import(
+    app: AppHandle,
+    paths: Vec<PathBuf>,
+) -> Result<rom::store::Imported, String> {
+    in_background(app, move |_| {
+        rom::store::import_dats(&paths, &renome_services::rom_library_dir())
+    })
+    .await
+}
+
+/// Copies track sheets (folders, files, zips) into the program's library.
+#[tauri::command]
+pub(crate) async fn rom_sheets_import(
+    app: AppHandle,
+    paths: Vec<PathBuf>,
+) -> Result<rom::store::SheetsImported, String> {
+    in_background(app, move |_| {
+        rom::store::import_sheets(&paths, &renome_services::rom_library_dir())
+    })
+    .await
+}
+
+/// The folders of track sheets in the program's library.
+#[tauri::command]
+pub(crate) async fn rom_sheet_sets(app: AppHandle) -> Result<Vec<rom::store::SheetSet>, String> {
+    in_background(app, |_| {
+        rom::store::sheet_sets(&renome_services::rom_library_dir())
+    })
+    .await
+}
+
+/// Deletes a copy the program made (a DAT, or a folder of sheets): nothing
+/// outside its library.
+#[tauri::command]
+pub(crate) async fn rom_store_forget(app: AppHandle, path: PathBuf) -> Result<(), String> {
+    in_background(app, move |_| {
+        rom::store::forget(&renome_services::rom_library_dir(), &path)
+    })
+    .await?
+}
+
+/// A copy of the options file, made before the library's paths are moved.
+#[tauri::command]
+pub(crate) fn rom_settings_backup() -> Result<PathBuf, String> {
+    renome_services::backup_settings()
+}
+
 /// What the sheet library holds and how much of what the DATs in use list
 /// it has.
 #[tauri::command]
@@ -120,6 +202,7 @@ pub(crate) async fn rom_sheets_summary(
     app: AppHandle,
     rule: renome_core::rules::Rule,
 ) -> Result<rom::sheets::Summary, String> {
+    let rule = with_library_sheets(rule);
     in_background(app, move |_| rom::sheets_summary(&rule)).await?
 }
 

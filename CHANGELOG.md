@@ -8,6 +8,16 @@ changed in the code between releases and is kept for the unreleased work.
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 ### Changes
 
+- ROMs, **the library is the program's own**: a DAT added (a file, a zip as
+  downloaded, or a folder) is copied into `library/dats/<project>/<system>/`
+  beside the settings file, and read from the copy; the original can be
+  deleted. Track sheets (folders, files, zips of `.cue`/`.gdi`) are copied
+  into `library/sheets/<project>/<system>/` the same way, and the scan uses
+  that library when the rule names none. Same content is not copied twice, a
+  new version of a name is kept beside the old; removing a DAT deletes only
+  the copy (it asks when a collection uses it). A library of the old kind is
+  copied on first opening (a `settings.json.bak-<seconds>` is made first) and
+  the rules and collections are pointed at the copies.
 - ROMs: with a DAT in use (a collection's, or the one chosen) the files of
   the list are read against that DAT only. The whole library was read each
   time files were added, which on a big collection took long for nothing; it

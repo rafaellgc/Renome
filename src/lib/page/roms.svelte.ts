@@ -127,6 +127,7 @@ export class Roms {
   /** The DAT library as read: each DAT with its system, project, date,
    *  games (a folder's files one by one). */
   library = $state<RomDatFile[]>([]);
+  #migrated = false;
   /** What the library makes of the files of the list, and how far the
    *  reading is (null: not reading). */
   recognition = $state<RomRecognition | null>(null);
@@ -147,6 +148,12 @@ export class Roms {
     $effect(() => {
       const lines = [...(settings.romLibrary ?? [])];
       untrack(() => this.#readLibrary(lines));
+    });
+    // A library from before the program kept its own copies is moved once.
+    $effect(() => {
+      if (!(settings.romLibrary ?? []).length || this.#migrated) return;
+      this.#migrated = true;
+      untrack(() => void this.#migrate().catch(() => {}));
     });
     // The files of the list are recognized again when the list or the
     // library changes (a moment after the last change).
@@ -442,11 +449,55 @@ export class Roms {
     this.#putChoice(c ?? { oneGame: false, regions: "", outsideRegions: false, languages: "", kinds: "", criteria: "" });
   }
 
-  /** Adds DAT files or folders to the library (each once). */
-  addToLibrary(paths: string[]) {
+  /** Adds DATs (files, folders of them, zips) to the library: each is
+   *  copied into the program's own folder, by project and system, and the
+   *  library reads the copy, so the original can be deleted. Says how many
+   *  were added and how many files were not DATs. */
+  async addToLibrary(paths: string[]): Promise<{ added: number; skipped: number }> {
+    const r = await api.romDatImport(paths);
     const now = settings.romLibrary ?? [];
-    settings.romLibrary = [...new Set([...now, ...paths])];
-    void saveSettings();
+    settings.romLibrary = [...new Set([...now, ...r.stored.map((s) => s.path)])];
+    // The rule that named one of them by the original takes the copy.
+    const step = this.rule;
+    if (step?.rule.type === "rom") {
+      const to = new Map(r.stored.map((s) => [s.from, s.path]));
+      step.rule.dats = step.rule.dats.split("\n").map((l) => to.get(l.trim()) ?? l).join("\n");
+    }
+    await saveSettings();
+    return { added: r.stored.length, skipped: r.skipped.length };
+  }
+
+  /** The saved collections that name this DAT. */
+  collectionsUsing(path: string): RomCollection[] {
+    return this.collections.filter((c) => c.step.rule.type === "rom" && c.step.rule.dats.split("\n").some((l) => l.trim() === path));
+  }
+
+  /** The library is moved into the program's own folder: every line that is
+   *  still outside it is copied there, and the rules and collections that
+   *  named the old file name the copy. A copy of the options file is made
+   *  first. What no longer exists stays a line that says so. */
+  async #migrate() {
+    const lines = settings.romLibrary ?? [];
+    if (!lines.length) return;
+    const dirs = await api.romStoreDir();
+    const norm = (p: string) => p.replace(/\\/g, "/");
+    const root = `${norm(dirs.dats).replace(/\/$/, "")}/`;
+    const outside = lines.filter((l) => !norm(l).startsWith(root));
+    if (!outside.length) return;
+    const r = await api.romDatImport(outside);
+    if (!r.stored.length) return;
+    await api.romSettingsBackup().catch(() => "");
+    const to = new Map(r.stored.map((s) => [s.from, s.path]));
+    const gone = new Set(r.skipped.filter(([, why]) => why === "datNotFound").map(([p]) => p));
+    settings.romLibrary = [...new Set([...lines.filter((l) => norm(l).startsWith(root)), ...r.stored.map((s) => s.path), ...outside.filter((l) => gone.has(l))])];
+    const remap = (s: Step) => {
+      if (s.rule.type === "rom") s.rule.dats = s.rule.dats.split("\n").map((l) => to.get(l.trim()) ?? l).join("\n");
+    };
+    this.#ctx.steps.forEach(remap);
+    settings.rules?.forEach(remap);
+    settings.ruleSets?.forEach((rs) => rs.steps.forEach(remap));
+    settings.romCollections?.forEach((c) => remap(c.step));
+    await saveSettings();
   }
 
   /** Takes a DAT out of the library: its own line goes; one found through a
@@ -463,6 +514,9 @@ export class Roms {
     }
     settings.romLibrary = lines;
     void saveSettings();
+    // The program's own copy goes; a file of the person's never does (the
+    // program refuses what is not in its folder).
+    void api.romStoreForget(f.path).catch(() => {});
     const step = this.rule;
     if (step?.rule.type === "rom" && step.rule.dats.trim() === f.path) step.rule.dats = "";
   }
@@ -502,7 +556,7 @@ export class Roms {
     const lines = settings.romLibrary ?? [];
     const inFolder = (p: string) => lines.some((l) => p.startsWith(l.endsWith("/") || l.endsWith("\\") ? l : `${l}/`) || p.startsWith(`${l}\\`));
     const missing = paths.filter((p) => !lines.includes(p) && !inFolder(p) && !this.library.some((d) => d.path === p));
-    if (missing.length) this.addToLibrary(missing);
+    if (missing.length) await this.addToLibrary(missing);
     if (named.length > 1 || paths.length > 1) {
       const step = this.rule;
       if (step?.rule.type === "rom") step.rule.dats = "";

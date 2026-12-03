@@ -26,6 +26,7 @@ pub mod rule;
 pub mod scan;
 pub mod select;
 pub mod sheets;
+pub mod store;
 pub mod vcdiff;
 
 pub use dat::{Dat, DatFile, Entry, Item, Kind, Loaded, Status, inspect, load};

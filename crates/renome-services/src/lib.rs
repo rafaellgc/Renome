@@ -142,6 +142,27 @@ pub fn settings_path() -> PathBuf {
         .join("settings.json")
 }
 
+/// The program's own copies of the DATs and track sheets the person adds
+/// (see [`renome_core::rom::store`]): beside the options, not in the cache,
+/// so that clearing the cache does not take them away.
+pub fn rom_library_dir() -> PathBuf {
+    settings_path()
+        .parent()
+        .map_or_else(|| PathBuf::from("library"), |d| d.join("library"))
+}
+
+/// A copy of the options file beside it (`settings.json.bak-<seconds>`),
+/// before something rewrites the paths in it. The copy's path.
+pub fn backup_settings() -> Result<PathBuf, String> {
+    let from = settings_path();
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let to = from.with_file_name(format!("settings.json.bak-{secs}"));
+    std::fs::copy(&from, &to).map_err(|e| e.to_string())?;
+    Ok(to)
+}
+
 /// `RENOME_DIR`: options, History and cache all inside this folder
 /// instead of the system's places (tests; a profile kept apart).
 fn own_dir() -> Option<PathBuf> {
