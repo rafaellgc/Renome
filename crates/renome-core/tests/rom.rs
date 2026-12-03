@@ -1926,3 +1926,72 @@ fn loose_output_links_whole_files() {
         }
     }
 }
+
+#[test]
+fn an_archive_lacking_its_sheet_is_rewritten_with_the_librarys_and_is_then_whole() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb};
+    use renome_core::rom::{convert, scan};
+    let d = tempfile::tempdir().unwrap();
+    let track = bytes(3, 700);
+    let sheet = b"FILE \"Tale (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n";
+    let col = d.path().join("col");
+    std::fs::create_dir_all(&col).unwrap();
+    std::fs::create_dir_all(d.path().join("sheets")).unwrap();
+    std::fs::write(d.path().join("sheets/any name.cue"), sheet).unwrap();
+    {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(col.join("Tale.zip")).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("old.bin", o).unwrap();
+        std::io::Write::write_all(&mut z, &track).unwrap();
+        z.start_file("old.cue", o).unwrap();
+        std::io::Write::write_all(&mut z, b"FILE \"old.bin\" BINARY\r\n").unwrap();
+        z.finish().unwrap();
+    }
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Tale"><rom name="Tale (Track 1).bin" size="{}" crc="{:08x}"/><rom name="Tale.cue" size="{}" crc="{:08x}"/></game></datafile>"#,
+        track.len(),
+        crc32fast::hash(&track),
+        sheet.len(),
+        crc32fast::hash(sheet)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let opts = Options {
+        sheets: vec![d.path().join("sheets")],
+        ..Options::default()
+    };
+    let go = || {
+        scan(
+            &dats,
+            std::slice::from_ref(&col),
+            &opts,
+            &HashStore::memory(),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let rep = go();
+    let r = &rep.files[&col.join("Tale.zip")];
+    let fixes = vec![(col.join("Tale.zip"), r.inside.clone())];
+    let fills = std::collections::HashMap::from([(col.join("Tale.zip"), r.sheets.clone())]);
+    let o: Rb = convert::inside_options(&fixes, None);
+    let plan = convert::plan_inside_with(&fixes, &fills, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
+    let history = History::new(d.path().join("hist"));
+    let out = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let z = zip::ZipArchive::new(std::fs::File::open(col.join("Tale.zip")).unwrap()).unwrap();
+    let mut names: Vec<String> = z.file_names().map(|n| n.unwrap().to_string()).collect();
+    names.sort();
+    assert_eq!(names, ["Tale (Track 1).bin", "Tale.cue"]);
+    assert!(col.join("_replaced/Tale.zip").exists());
+    // Scanned again: the whole game, nothing left to do.
+    let rep = go();
+    let r = &rep.files[&col.join("Tale.zip")];
+    assert_eq!(r.fate, renome_core::rom::Fate::Identified);
+    assert!(r.inside.is_empty() && r.sheets.is_empty() && r.missing == 0);
+}

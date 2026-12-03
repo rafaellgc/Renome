@@ -6,6 +6,15 @@ changed in the code between releases and is kept for the unreleased work.
 ## Unreleased
 
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
+- ROMs, **sheets inside archives**: a zip or 7z that lacks only its `.cue` or
+  `.gdi` (or has an old one), with the DAT's tracks, is made again with the
+  library's sheet inside and the old one left out; the original goes to
+  `_replaced`, the History undoes it, and the game counts as whole (it is
+  renamed and sent to the collection like any other). Also in
+  `rom rename-inside`.
+- ROMs, **My collections** shows the exam of what lies in the collection's
+  own folder only: an exam of files elsewhere is no longer written as the
+  collection's, and a collection with an empty folder shows none.
 ### Changes
 
 - ROMs, **MAME and its kin keep every version**: the DAT of MAME, FinalBurn

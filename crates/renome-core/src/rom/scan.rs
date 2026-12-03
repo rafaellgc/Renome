@@ -413,7 +413,9 @@ pub struct FileResult {
     pub pick: Option<super::select::Pick>,
     /// For a loose file of a game that lacks track sheets the DAT lists:
     /// those the person's sheet library has exactly as listed, to be put
-    /// beside the game as it is named.
+    /// beside the game as it is named. For an archive that lacks only
+    /// such sheets: the same, to be written inside it (`name` is then the
+    /// path inside), and the archive counts as the whole game.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheets: Vec<SheetFill>,
 }
@@ -1451,8 +1453,24 @@ fn plan(
             parts.iter().copied().partition(|f| !f.refs.is_empty());
         let trimmed = archive && !unknown.is_empty() && !known.is_empty();
         let parts: &Vec<&Found> = if trimmed { &known } else { parts };
+        // An archive that lacks only track sheets the library has exactly:
+        // they are written inside, and it is the whole game.
+        let filled = if archive {
+            archive_fills(index, parts, sheet_lib.as_ref())
+        } else {
+            Vec::new()
+        };
         let target = if archive {
-            archive_name(index, parts, opts)
+            if filled.is_empty() {
+                archive_name(index, parts, opts)
+            } else {
+                let full: Vec<&Found> = parts
+                    .iter()
+                    .copied()
+                    .chain(filled.iter().map(|(f, _)| f))
+                    .collect();
+                archive_name(index, &full, opts)
+            }
         } else {
             loose_name(index, parts[0], opts, report)
         };
@@ -1542,7 +1560,7 @@ fn plan(
                 loose_fix(index, parts[0], &dat, &game, opts)
             },
             pick: None,
-            sheets: Vec::new(),
+            sheets: filled.into_iter().map(|(_, s)| s).collect(),
         };
         if !archive
             && let Some(lib) = &sheet_lib
@@ -1747,6 +1765,74 @@ fn inner_renames(index: &Index, parts: &[&Found], dat: u32, entry: u32) -> Vec<(
         }
     }
     out.sort();
+    out
+}
+
+/// The track sheets an archive lacks to be a whole game, when the library
+/// has every one exactly as the DAT lists it (and nothing else is
+/// lacking): each as a stand-in file of the game, with what to write.
+fn archive_fills(
+    index: &Index,
+    parts: &[&Found],
+    lib: Option<&super::sheets::Library>,
+) -> Vec<(Found, SheetFill)> {
+    let Some(lib) = lib else {
+        return Vec::new();
+    };
+    if parts.is_empty() || parts.iter().any(|f| f.refs.is_empty()) {
+        return Vec::new();
+    }
+    let Some(c) = closest(index, parts) else {
+        return Vec::new();
+    };
+    if c.extra > 0 {
+        return Vec::new();
+    }
+    let matched: HashSet<u32> = parts
+        .iter()
+        .flat_map(|f| f.refs.iter())
+        .filter(|r| (r.dat, r.entry) == c.key)
+        .map(|r| r.item)
+        .collect();
+    let entry = &index.dats[c.key.0 as usize].entries[c.key.1 as usize];
+    let mut out = Vec::new();
+    for (n, i) in entry.items.iter().enumerate() {
+        if i.status == Status::NoDump || i.kind == Kind::Sample || matched.contains(&(n as u32)) {
+            continue;
+        }
+        let found = super::sheets::is_sheet(&i.name)
+            .then(|| {
+                lib.find(&Want {
+                    size: i.size,
+                    crc32: i.crc32,
+                    md5: i.md5,
+                    sha1: i.sha1,
+                })
+            })
+            .flatten();
+        let (Some(from), Some(name)) = (found, super::rebuild::inside(&i.name)) else {
+            // Something else is lacking: not this archive's to fill.
+            return Vec::new();
+        };
+        out.push((
+            Found {
+                place: Place {
+                    path: from.clone(),
+                    inner: None,
+                },
+                size: i.size.unwrap_or(0),
+                hashes: None,
+                refs: vec![Ref {
+                    dat: c.key.0,
+                    entry: c.key.1,
+                    item: n as u32,
+                }],
+                swap: None,
+                fix: None,
+            },
+            SheetFill { name, from },
+        ));
+    }
     out
 }
 
@@ -2052,6 +2138,54 @@ mod tests {
                 .sheets
                 .is_empty()
         );
+    }
+
+    /// An archive with the track and an old sheet is the whole game once
+    /// the library's sheet goes in and the old one leaves.
+    #[test]
+    fn an_archive_with_an_old_sheet_is_completed_from_the_library() {
+        use std::io::Write;
+        let sheet = b"FILE \"Disc Tale (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n";
+        let (dat, track) = disc_dat(sheet);
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("disc")).unwrap();
+        {
+            let f = std::fs::File::create(d.path().join("disc/Disc Tale v1.zip")).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let o = zip::write::SimpleFileOptions::default();
+            z.start_file("Disc Tale (Track 1).bin", o).unwrap();
+            z.write_all(&track).unwrap();
+            z.start_file("Disc Tale v1.cue", o).unwrap();
+            z.write_all(b"FILE \"old.bin\" BINARY\r\n").unwrap();
+            z.finish().unwrap();
+        }
+        put(d.path(), "sheets/Disc Tale (v2).cue", sheet);
+        let opts = Options {
+            sheets: vec![d.path().join("sheets")],
+            ..Options::default()
+        };
+        let r = run(&dat, &d.path().join("disc"), &opts);
+        let z = r
+            .files
+            .get(&d.path().join("disc/Disc Tale v1.zip"))
+            .unwrap();
+        assert_eq!(z.fate, Fate::Identified);
+        assert_eq!(
+            z.sheets,
+            vec![SheetFill {
+                name: "Disc Tale.cue".into(),
+                from: d.path().join("sheets/Disc Tale (v2).cue"),
+            }]
+        );
+        assert_eq!(
+            z.inside.last(),
+            Some(&("Disc Tale v1.cue".to_string(), String::new()))
+        );
+        // The sheet the library does not have: left alone as before.
+        let r = run(&dat, &d.path().join("disc"), &Options::default());
+        let z = &r.files[&d.path().join("disc/Disc Tale v1.zip")];
+        assert_ne!(z.fate, Fate::Identified);
+        assert!(z.sheets.is_empty());
     }
 
     #[test]

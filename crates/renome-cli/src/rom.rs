@@ -1030,6 +1030,13 @@ fn chd(m: &ArgMatches) -> Result<Exit, String> {
     })
 }
 
+/// Whether a file is an archive that can be written again.
+fn is_archive(p: &std::path::Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("7z"))
+}
+
 /// `rom rename-inside`: the files inside archives get the names of the DAT.
 fn rename_inside(m: &ArgMatches) -> Result<Exit, String> {
     use rom::rebuild;
@@ -1040,13 +1047,21 @@ fn rename_inside(m: &ArgMatches) -> Result<Exit, String> {
     let mut fixes: Vec<(PathBuf, Vec<(String, String)>)> = report
         .files
         .iter()
-        .filter(|(_, r)| !r.inside.is_empty())
+        .filter(|(p, r)| !r.inside.is_empty() || (!r.sheets.is_empty() && is_archive(p)))
         .map(|(p, r)| (p.clone(), r.inside.clone()))
         .collect();
     fixes.sort();
+    // The sheets of the library an archive lacks go inside it too.
+    let fills: std::collections::HashMap<PathBuf, Vec<rom::SheetFill>> = report
+        .files
+        .iter()
+        .filter(|(p, r)| !r.sheets.is_empty() && is_archive(p))
+        .map(|(p, r)| (p.clone(), r.sheets.clone()))
+        .collect();
     let o = rom::convert::inside_options(&fixes, m.get_one::<PathBuf>("originals").cloned());
-    let Some(plan) = rom::convert::plan_inside(&fixes, &mut |_, _| {}, &crate::stop::requested)
-        .map_err(|e| t(&e, &[]))?
+    let Some(plan) =
+        rom::convert::plan_inside_with(&fixes, &fills, &mut |_, _| {}, &crate::stop::requested)
+            .map_err(|e| t(&e, &[]))?
     else {
         return Ok(Exit::Stopped);
     };

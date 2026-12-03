@@ -214,7 +214,7 @@ pub fn rom_direct(rules: &[Value], preview: &Preview) -> HashSet<PathBuf> {
             i.rom.as_ref().is_some_and(|r| {
                 r.fate == renome_core::rom::Fate::Identified
                     && if is_archive_name(&i.path) {
-                        !r.inside.is_empty() && ext(&i.path) != "rar"
+                        (!r.inside.is_empty() || !r.sheets.is_empty()) && ext(&i.path) != "rar"
                             || format.is_some_and(|f| renome_core::rom::convert::needs(&i.path, f))
                     } else {
                         // A loose ROM written as the DAT's file.
@@ -265,6 +265,9 @@ pub struct Jobs {
     /// Archives whose files inside take the DAT's names (ROM rule): where
     /// each is now, and (name now, name in the DAT).
     pub rom_inside: Vec<(PathBuf, Vec<(String, String)>)>,
+    /// The track sheets of the library written into archives that lack
+    /// only them (by where each archive is now).
+    pub rom_fills: std::collections::HashMap<PathBuf, Vec<renome_core::rom::SheetFill>>,
     /// The format the games are packed in, and the archives of the list
     /// (where each is now) to bring to it (ROM rule).
     pub rom_format: Option<renome_core::rom::rebuild::Output>,
@@ -413,7 +416,22 @@ fn rom_inside_jobs(pairs: &[Pair]) -> Vec<(PathBuf, Vec<(String, String)>)> {
         .iter()
         .filter_map(|p| {
             let r = p.item.rom.as_ref()?;
-            (!r.inside.is_empty()).then(|| (p.now().clone(), r.inside.clone()))
+            (!r.inside.is_empty() || !r.sheets.is_empty())
+                .then(|| (p.now().clone(), r.inside.clone()))
+        })
+        .collect()
+}
+
+/// The sheets to write inside the archives of the list.
+fn rom_fill_map(
+    pairs: &[Pair],
+) -> std::collections::HashMap<PathBuf, Vec<renome_core::rom::SheetFill>> {
+    pairs
+        .iter()
+        .filter(|p| is_archive_name(p.from))
+        .filter_map(|p| {
+            let r = p.item.rom.as_ref()?;
+            (!r.sheets.is_empty()).then(|| (p.now().clone(), r.sheets.clone()))
         })
         .collect()
 }
@@ -950,6 +968,7 @@ pub fn plan_with(
     if k.rom.on() {
         jobs.rom_fix = rom_fix_jobs(&pairs);
         jobs.rom_inside = rom_inside_jobs(&pairs);
+        jobs.rom_fills = rom_fill_map(&pairs);
         jobs.rom_sheets = rom_sheet_jobs(&pairs);
         if k.rom.bool("dropUnknown") {
             jobs.rom_drop = rom_drop_jobs(&pairs);
@@ -1634,7 +1653,7 @@ pub async fn run(
     w.rom_left(&fix_left, &fixed, jobs.rom_copy);
     w.rom_sheets(&jobs.rom_sheets, jobs.rom_backup);
     let packed = w.rom_packs(jobs.rom_packs);
-    let mut rewritten = w.rom_inside(jobs.rom_inside, &rw);
+    let mut rewritten = w.rom_inside(jobs.rom_inside, &jobs.rom_fills, &rw);
     if let Some(format) = jobs.rom_format {
         // The zips just made too: they are zips, the format may be another.
         let mut files = jobs.rom_convert;
@@ -1971,6 +1990,7 @@ impl Work<'_> {
     fn rom_inside(
         &mut self,
         jobs: Vec<(PathBuf, Vec<(String, String)>)>,
+        fills: &std::collections::HashMap<PathBuf, Vec<renome_core::rom::SheetFill>>,
         rw: &Rewrite,
     ) -> HashSet<PathBuf> {
         if jobs.is_empty() {
@@ -1984,8 +2004,9 @@ impl Work<'_> {
         let report = |done: u64| {
             host.report("inside-progress", json!({ "done": done, "total": total }));
         };
-        let mut plan = match renome_core::rom::convert::plan_inside(
+        let mut plan = match renome_core::rom::convert::plan_inside_with(
             &jobs,
+            fills,
             &mut |done, _| report(done / 2),
             &*stop,
         ) {

@@ -5422,7 +5422,49 @@ mod tests {
         }
         let p = preview(&files, &steps, &HashMap::new(), &view);
         let sent: Vec<_> = p.operations().iter().map(|o| o.to.clone()).collect();
-        assert_eq!(sent, vec![library.join("Jogo (USA).zip")], "{:?}", p.items.iter().map(|i| (i.dest.clone(), i.unidentified, i.stays_behind)).collect::<Vec<_>>());
+        assert_eq!(
+            sent,
+            vec![library.join("Jogo (USA).zip")],
+            "{:?}",
+            p.items
+                .iter()
+                .map(|i| (i.dest.clone(), i.unidentified, i.stays_behind))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_rom_not_examined_yet_is_not_sent_to_the_collection() {
+        // No result for the file (not examined, or the result was dropped):
+        // nothing says it is a game of the DAT, so it stays where it is.
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("origem");
+        let library = d.path().join("Jogos");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(&source, &["Jogo (USA).zip", "Jogo (Europe).zip"]);
+        let steps = vec![Step {
+            enabled: true,
+            only: String::new(),
+            rule: serde_json::from_value(serde_json::json!({ "type": "rom", "oneGame": true }))
+                .unwrap(),
+        }];
+        let view = View {
+            send_to: Some(SendTo {
+                dir: library,
+                copy: false,
+            }),
+            ..View::default()
+        };
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        assert!(
+            p.operations().is_empty(),
+            "{:?}",
+            p.operations()
+                .iter()
+                .map(|o| o.to.clone())
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

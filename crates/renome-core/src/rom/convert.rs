@@ -5,13 +5,13 @@
 //! place, read back and checked, and only then does the old one go to a
 //! folder (never the Trash), all in one History entry.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use super::hash;
 use super::rebuild::{Action, Conflict, GamePlan, Options, Origin, Output, Plan, PlanItem, inside};
-use super::scan::walk;
+use super::scan::{SheetFill, walk};
 
 /// What kind of archive a file is, by its extension.
 fn kind_of(p: &Path) -> Option<&'static str> {
@@ -244,6 +244,18 @@ pub fn plan_inside(
     progress: &mut dyn FnMut(u64, u64),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Plan>, String> {
+    plan_inside_with(fixes, &HashMap::new(), progress, cancelled)
+}
+
+/// [`plan_inside`], and the track sheets `fills` give for an archive
+/// (its path) written into it too, from the files of the library. An
+/// archive with sheets to write is made again even with no name to change.
+pub fn plan_inside_with(
+    fixes: &[(PathBuf, Vec<(String, String)>)],
+    fills: &HashMap<PathBuf, Vec<SheetFill>>,
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Plan>, String> {
     let mut plan = Plan::default();
     let total = fixes.len() as u64;
     for (n, (path, renames)) in fixes.iter().enumerate() {
@@ -257,7 +269,8 @@ pub fn plan_inside(
             item,
             why: why.into(),
         };
-        if renames.is_empty() {
+        let sheets: &[SheetFill] = fills.get(path).map(Vec::as_slice).unwrap_or(&[]);
+        if renames.is_empty() && sheets.is_empty() {
             continue;
         }
         let output = match kind_of(path) {
@@ -317,6 +330,34 @@ pub fn plan_inside(
                 disk: false,
                 sha1: None,
             });
+        }
+        // The sheets of the library: read to know what they are, and
+        // written as the DAT names them.
+        for f in sheets {
+            let hashed = File::open(&f.from)
+                .ok()
+                .and_then(|mut r| hash::hash_stream(&mut r, false, &|_| true).ok().flatten());
+            let rel = inside(&f.name);
+            match (hashed, rel) {
+                (Some(h), Some(rel)) if names.insert(rel.to_lowercase()) => {
+                    items.push(PlanItem {
+                        name: rel,
+                        size: h.size,
+                        crc32: h.crc32,
+                        from: Origin {
+                            path: f.from.clone(),
+                            inner: None,
+                            skip: 0,
+                            text: None,
+                            swap: None,
+                            pad: None,
+                        },
+                        disk: false,
+                        sha1: None,
+                    });
+                }
+                _ => bad = true,
+            }
         }
         if bad || items.is_empty() {
             plan.conflicts.push(conflict("path", String::new()));

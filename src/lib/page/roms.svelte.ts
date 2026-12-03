@@ -344,7 +344,7 @@ export class Roms {
       datName: d.name,
       datKey: Roms.choiceKey(d),
       folder,
-      exam: kept?.exam ?? this.#examNow(),
+      exam: kept?.exam ?? this.#examNow(folder),
     };
     settings.romCollections = kept ? this.collections.map((x) => (x.id === c.id ? c : x)) : [...this.collections, c];
     this.collectionId = c.id;
@@ -370,9 +370,15 @@ export class Roms {
     await this.collectionOpener?.(c);
   }
 
-  #examNow(): RomExam | null {
+  /** How the exam came out, when it is of what lies in `folder` (the
+   *  collection's own): an exam of files elsewhere says nothing of it. */
+  #examNow(folder: string): RomExam | null {
     const t = this.totals;
-    if (!t) return null;
+    if (!t || !folder) return null;
+    const root = folder.replace(/[\\/]+$/, "");
+    const inside = (p: string) => p.startsWith(`${root}/`) || p.startsWith(`${root}\\`);
+    const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
+    if (!paths.length || !paths.every(inside)) return null;
     return { date: new Date().toISOString(), complete: t.complete, games: t.games, partial: t.partial, unknown: t.unknown };
   }
 
@@ -382,8 +388,8 @@ export class Roms {
     const id = this.collectionId;
     const step = this.rule;
     const d = this.active;
-    const exam = this.#examNow();
     const c = this.collections.find((x) => x.id === id);
+    const exam = c ? this.#examNow(c.folder) : null;
     if (!c || !step || !d || !exam || Roms.choiceKey(d) !== c.datKey) return;
     settings.romCollections = this.collections.map((x) => (x.id === c.id ? { ...x, step: $state.snapshot(step) as Step, datName: d.name, exam } : x));
     void saveSettings();
@@ -585,6 +591,12 @@ export class Roms {
     }
     const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
     if (!paths.length) {
+      // A collection with nothing in its folder has no exam to show.
+      const id = this.collectionId;
+      if (id && this.collections.some((c) => c.id === id && c.exam)) {
+        settings.romCollections = this.collections.map((c) => (c.id === id ? { ...c, exam: null } : c));
+        void saveSettings();
+      }
       this.#ctx.say(t("tmdbNoFiles"));
       return;
     }
