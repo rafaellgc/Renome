@@ -8,6 +8,11 @@ changed in the code between releases and is kept for the unreleased work.
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 ### Changes
 
+- ROMs: examining (or planning a rebuild) no longer waits, at 0%, for the
+  library reading that starts by itself when files are added (which DATs
+  know the list): that reading is told to give way. A scan of 60 real
+  zips of a 531 GB disc collection measured 3 s with the percentage moving
+  all along, so the exam itself was not what stood still.
 - ROMs, **My collections**: opening a collection now makes its folder the
   destination of the rename ("Move to" shows it), as if chosen in the
   menu. A file added later that the collection's DAT knows goes to the

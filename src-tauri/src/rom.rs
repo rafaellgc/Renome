@@ -24,6 +24,17 @@ pub(crate) async fn rom_recognize(
     paths: Vec<PathBuf>,
 ) -> Result<Option<rom::library::Recognition>, String> {
     let stop = stop_signal(&app);
+    // Also stopped when the person asks something of the disk meanwhile.
+    let mine = app.state::<AppState>().recognize_run.load(Ordering::SeqCst);
+    let preempted = app.clone();
+    let stop = move || {
+        stop()
+            || preempted
+                .state::<AppState>()
+                .recognize_run
+                .load(Ordering::SeqCst)
+                != mine
+    };
     let emitter = app.clone();
     in_background(app, move |state| {
         let _disk = state.busy_disk.locked();
@@ -73,6 +84,7 @@ pub(crate) async fn rom_scan(
     rule: renome_core::rules::Rule,
     paths: Vec<PathBuf>,
 ) -> Result<Option<Scanned>, String> {
+    preempt_recognition(&app);
     let stop = stop_signal(&app);
     let emitter = app.clone();
     in_background(app, move |state| {
@@ -369,6 +381,7 @@ pub(crate) async fn rom_rebuild_plan(
     paths: Vec<PathBuf>,
     options: rom::rebuild::Options,
 ) -> Result<Option<PlanView>, String> {
+    preempt_recognition(&app);
     let stop = stop_signal(&app);
     let emitter = app.clone();
     let mut options = options;

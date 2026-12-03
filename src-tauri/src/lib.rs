@@ -87,6 +87,9 @@ struct AppState {
     /// Bumped by Stop; a search that sees a newer number than it started
     /// with stops, keeping what it found.
     stop_run: AtomicU64,
+    /// Bumped by what the person asks of the disk (a scan, a rebuild plan):
+    /// the library reading that runs by itself in the background gives way.
+    recognize_run: AtomicU64,
     /// The flows' questions waiting for the page's answer, by number.
     asks: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Option<Value>>>>,
     ask_seq: AtomicU64,
@@ -168,6 +171,15 @@ fn stop_signal(app: &AppHandle) -> impl Fn() -> bool + Send + Sync + 'static {
     let app = app.clone();
     let run = app.state::<AppState>().stop_run.load(Ordering::SeqCst);
     move || app.state::<AppState>().stop_run.load(Ordering::SeqCst) != run
+}
+
+/// Tells the library reading that runs on its own (which DATs know the
+/// files of the list) to stop: what the person asked for goes first, and
+/// would otherwise wait for it with its progress at 0%.
+fn preempt_recognition(app: &AppHandle) {
+    app.state::<AppState>()
+        .recognize_run
+        .fetch_add(1, Ordering::SeqCst);
 }
 
 /// The window's comic catalogues.
@@ -326,6 +338,7 @@ fn app_state(session: Session, history_dir: PathBuf) -> AppState {
         identical_run: AtomicU64::new(0),
         busy_disk: Mutex::new(()),
         stop_run: AtomicU64::new(0),
+        recognize_run: AtomicU64::new(0),
         asks: Mutex::default(),
         ask_seq: AtomicU64::new(0),
         mb: musicbrainz::Client::default(),
