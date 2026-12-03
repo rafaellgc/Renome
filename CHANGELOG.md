@@ -8,6 +8,11 @@ changed in the code between releases and is kept for the unreleased work.
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 ### Changes
 
+- ROMs: with a DAT in use (a collection's, or the one chosen) the files of
+  the list are read against that DAT only. The whole library was read each
+  time files were added, which on a big collection took long for nothing; it
+  is still read to find a DAT when none is chosen, and by "Look again" in the
+  library window.
 - ROMs: examining (or planning a rebuild) no longer waits, at 0%, for the
   library reading that starts by itself when files are added (which DATs
   know the list): that reading is told to give way. A scan of 60 real

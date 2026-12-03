@@ -151,9 +151,14 @@ export class Roms {
     // The files of the list are recognized again when the list or the
     // library changes (a moment after the last change).
     $effect(() => {
-      if (this.rule?.rule.type !== "rom") return;
+      const r = this.rule?.rule;
+      if (r?.type !== "rom") return;
       const files = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
-      const dats = this.library.filter((d) => !d.error).map((d) => d.path);
+      // With a DAT in use (a collection's, or the one chosen) only it is
+      // read against the list: the whole library is read to find a DAT when
+      // none is chosen, or when the person asks (`recognizeAgain`).
+      const chosen = r.dats.split("\n").map((l) => l.trim()).filter(Boolean);
+      const dats = chosen.length ? chosen : this.library.filter((d) => !d.error).map((d) => d.path);
       untrack(() => this.#schedule(files, dats));
     });
   }
