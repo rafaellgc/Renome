@@ -8,6 +8,10 @@ changed in the code between releases and is kept for the unreleased work.
 - ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 ### Changes
 
+- ROMs, track sheets are looked up by an index: what each `.cue`/`.gdi` holds
+  (size, CRC, MD5, SHA-1) is read once and kept in the cache (re-read only if
+  the file's size or time changes), so a library of tens of thousands is
+  searched by hash instead of read again at each scan.
 - ROMs, **the library is the program's own**: a DAT added (a file, a zip as
   downloaded, or a folder) is copied into `library/dats/<project>/<system>/`
   beside the settings file, and read from the copy; the original can be

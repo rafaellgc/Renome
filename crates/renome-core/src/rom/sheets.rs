@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::hash::{Hashes, hash_stream};
 use super::scan::Want;
@@ -18,15 +18,57 @@ pub fn is_sheet(name: &str) -> bool {
     n.ends_with(".cue") || n.ends_with(".gdi")
 }
 
+/// Where the hashes of the sheets are kept between scans (set once by the
+/// program; unset, nothing is kept and each scan reads them again).
+static INDEX_FILE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Sets the file the sheets' index is kept in.
+pub fn set_index_file(file: PathBuf) {
+    if let Ok(mut f) = INDEX_FILE.lock() {
+        *f = Some(file);
+    }
+}
+
+/// What the index keeps of a sheet: how the file was (size, time), and what
+/// it holds.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct Kept {
+    size: u64,
+    time: u64,
+    crc32: u32,
+    md5: Option<String>,
+    sha1: Option<String>,
+}
+
+impl Kept {
+    fn hashes(&self) -> Hashes {
+        Hashes {
+            size: self.size,
+            crc32: self.crc32,
+            md5: self.md5.as_deref().and_then(super::dat::from_hex::<16>),
+            sha1: self.sha1.as_deref().and_then(super::dat::from_hex::<20>),
+        }
+    }
+}
+
+fn stamp(m: &std::fs::Metadata) -> u64 {
+    m.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos() as u64)
+}
+
 /// The track sheets the person keeps (the ones the project that made the
 /// DAT publishes): found by what they hold, never by name. A sheet a DAT
 /// lists and nobody has as listed is taken from here when a file of the
-/// library has exactly its size and hashes.
+/// library has exactly its size and hashes. What each sheet holds is read
+/// once and kept (by size and time of the file), so a library of tens of
+/// thousands is looked up by its hashes, not read again.
 #[derive(Debug, Default)]
 pub struct Library {
-    by_size: HashMap<u64, Vec<PathBuf>>,
-    /// What each file holds, read once.
-    read: std::cell::RefCell<HashMap<PathBuf, Option<Hashes>>>,
+    /// By size and CRC: the sheets that may be the one wanted.
+    by_code: HashMap<(u64, u32), Vec<(PathBuf, Hashes)>>,
+    count: usize,
 }
 
 /// A sheet is small: a bigger file is not one.
@@ -35,36 +77,85 @@ const MAX_SHEET: u64 = 1 << 20;
 impl Library {
     /// The sheets under `lines` (files, or folders searched below).
     pub fn new(lines: &[PathBuf]) -> Library {
+        let file = INDEX_FILE.lock().ok().and_then(|f| f.clone());
+        let mut index: HashMap<String, Kept> = file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let mut dirty = false;
+        let mut seen = std::collections::HashSet::new();
         let mut lib = Library::default();
         for (p, _) in super::scan::walk(lines) {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
             if !name.is_some_and(|n| is_sheet(&n)) {
                 continue;
             }
-            if let Ok(m) = std::fs::metadata(&p)
-                && m.len() <= MAX_SHEET
-            {
-                lib.by_size.entry(m.len()).or_default().push(p);
+            let Ok(m) = std::fs::metadata(&p) else {
+                continue;
+            };
+            if m.len() > MAX_SHEET {
+                continue;
+            }
+            let key = p.to_string_lossy().into_owned();
+            let time = stamp(&m);
+            seen.insert(key.clone());
+            let kept = match index.get(&key) {
+                Some(k) if k.size == m.len() && k.time == time => k.clone(),
+                _ => {
+                    let read = std::fs::File::open(&p)
+                        .ok()
+                        .and_then(|mut f| hash_stream(&mut f, true, &|_| true).ok().flatten());
+                    let Some(h) = read else { continue };
+                    let k = Kept {
+                        size: m.len(),
+                        time,
+                        crc32: h.crc32,
+                        md5: h.md5.map(|x| super::dat::hex(&x)),
+                        sha1: h.sha1.map(|x| super::dat::hex(&x)),
+                    };
+                    index.insert(key, k.clone());
+                    dirty = true;
+                    k
+                }
+            };
+            let h = kept.hashes();
+            lib.by_code
+                .entry((h.size, h.crc32))
+                .or_default()
+                .push((p, h));
+            lib.count += 1;
+        }
+        // What was kept for files under these lines that are gone.
+        let roots: Vec<String> = lines
+            .iter()
+            .map(|l| l.to_string_lossy().into_owned())
+            .collect();
+        let before = index.len();
+        index.retain(|k, _| seen.contains(k) || !roots.iter().any(|r| k.starts_with(r.as_str())));
+        dirty |= index.len() != before;
+        if dirty
+            && let Some(f) = file
+            && let Ok(bytes) = serde_json::to_vec(&index)
+        {
+            if let Some(d) = f.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let tmp = f.with_extension("tmp");
+            if std::fs::write(&tmp, bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, &f);
             }
         }
         lib
     }
 
     pub fn is_empty(&self) -> bool {
-        self.by_size.is_empty()
+        self.count == 0
     }
 
     /// How many sheets the library holds.
     pub fn len(&self) -> usize {
-        self.by_size.values().map(Vec::len).sum()
-    }
-
-    fn hashes(&self, p: &Path) -> Option<Hashes> {
-        let mut read = self.read.borrow_mut();
-        *read.entry(p.to_path_buf()).or_insert_with(|| {
-            let mut f = std::fs::File::open(p).ok()?;
-            hash_stream(&mut f, true, &|_| true).ok().flatten()
-        })
+        self.count
     }
 
     /// The sheet that is, byte for byte as far as size and every hash the
@@ -72,16 +163,28 @@ impl Library {
     /// at all finds nothing.
     pub fn find(&self, want: &Want) -> Option<PathBuf> {
         let size = want.size?;
-        if want.crc32.is_none() && want.md5.is_none() && want.sha1.is_none() {
+        let fits = |h: &Hashes| {
+            want.crc32.is_none_or(|c| c == h.crc32)
+                && want.md5.is_none_or(|m| Some(m) == h.md5)
+                && want.sha1.is_none_or(|s| Some(s) == h.sha1)
+        };
+        if let Some(crc) = want.crc32 {
+            return self
+                .by_code
+                .get(&(size, crc))?
+                .iter()
+                .find(|(_, h)| fits(h))
+                .map(|(p, _)| p.clone());
+        }
+        if want.md5.is_none() && want.sha1.is_none() {
             return None;
         }
-        self.by_size.get(&size)?.iter().find_map(|p| {
-            let h = self.hashes(p)?;
-            (want.crc32.is_none_or(|c| c == h.crc32)
-                && want.md5.is_none_or(|m| Some(m) == h.md5)
-                && want.sha1.is_none_or(|s| Some(s) == h.sha1))
-            .then(|| p.clone())
-        })
+        self.by_code
+            .iter()
+            .filter(|((s, _), _)| *s == size)
+            .flat_map(|(_, v)| v)
+            .find(|(_, h)| fits(h))
+            .map(|(p, _)| p.clone())
     }
 }
 
@@ -282,5 +385,64 @@ mod tests {
         assert!(r.contains("1 0 4 2352 \"G (Track 1).bin\" 0"), "{r}");
         assert!(r.contains("\"G (Track 2).raw\""), "{r}");
         assert!(r.starts_with("3\n"));
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    fn want_of(bytes: &[u8]) -> Want {
+        let h = hash_stream(&mut std::io::Cursor::new(bytes.to_vec()), true, &|_| true)
+            .unwrap()
+            .unwrap();
+        Want {
+            size: Some(h.size),
+            crc32: Some(h.crc32),
+            md5: h.md5,
+            sha1: h.sha1,
+        }
+    }
+
+    #[test]
+    fn same_size_sheets_are_told_apart_by_hash_and_the_index_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("sheets");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Many sheets of the same size, one of them the wanted.
+        for i in 0..300 {
+            std::fs::write(
+                dir.join(format!("{i}.cue")),
+                format!("FILE \"{i:04}.bin\" BINARY\n"),
+            )
+            .unwrap();
+        }
+        let wanted = b"FILE \"0123.bin\" BINARY\n";
+        let index = d.path().join("index.json");
+        set_index_file(index.clone());
+        let lib = Library::new(std::slice::from_ref(&dir));
+        assert_eq!(lib.len(), 300);
+        assert_eq!(lib.find(&want_of(wanted)), Some(dir.join("123.cue")));
+        assert_eq!(lib.find(&want_of(b"FILE \"9999.bin\" BINARY\n")), None);
+        assert!(index.is_file());
+        // Second time: read from the index (even a file's content swapped
+        // under the same size and time would not be re-read; a changed one
+        // is).
+        std::fs::write(dir.join("123.cue"), b"FILE \"zzzz.bin\" BINARY\n").unwrap();
+        let again = Library::new(std::slice::from_ref(&dir));
+        assert_eq!(again.find(&want_of(wanted)), None);
+        assert_eq!(
+            again.find(&want_of(b"FILE \"zzzz.bin\" BINARY\n")),
+            Some(dir.join("123.cue"))
+        );
+        // A sheet that is gone leaves the index.
+        std::fs::remove_file(dir.join("5.cue")).unwrap();
+        assert_eq!(Library::new(std::slice::from_ref(&dir)).len(), 299);
+        assert!(
+            !std::fs::read_to_string(&index)
+                .unwrap()
+                .contains("/5.cue\"")
+        );
+        *INDEX_FILE.lock().unwrap() = None;
     }
 }

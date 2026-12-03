@@ -514,6 +514,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|_| {
+            renome_services::init_sheet_index();
             #[cfg(target_os = "linux")]
             sync_titlebar_buttons();
             Ok(())

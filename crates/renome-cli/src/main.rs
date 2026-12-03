@@ -51,6 +51,7 @@ fn main() -> ExitCode {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    renome_services::init_sheet_index();
     let args: Vec<String> = std::env::args().collect();
     let settings = renome_services::read_settings_file();
     let asked = args

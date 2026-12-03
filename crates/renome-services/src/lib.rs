@@ -223,6 +223,13 @@ pub static ANSWERS: std::sync::LazyLock<renome_core::answers::Store> =
     });
 
 /// The hashes of ROM files kept between runs (in the cache folder).
+/// Tells the sheets' library where to keep what it read of the sheets, so
+/// the next scan looks them up instead of reading them again. Called once
+/// when the program starts.
+pub fn init_sheet_index() {
+    renome_core::rom::sheets::set_index_file(cache_root().join("roms").join("sheets.json"));
+}
+
 pub fn rom_hashes() -> renome_core::rom::HashStore {
     renome_core::rom::HashStore::open(&cache_root().join("roms").join("hashes.json"))
 }
