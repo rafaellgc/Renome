@@ -54,6 +54,31 @@ fn final_name(file: &Path, scratch: &Path) -> String {
     name
 }
 
+/// What makes two DATs versions of one: the project, the name in the header
+/// (stable between versions, and different between the kinds of one system:
+/// `MAME ROMs (merged)` and `(split)`) and whether they have parents and
+/// clones. A DAT without a name in its header is only its own version.
+fn family(d: &super::dat::DatFile) -> Option<String> {
+    if d.name.trim().is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}|{}|{}",
+        d.project.to_lowercase(),
+        d.name.trim().to_lowercase(),
+        d.parent_clone
+    ))
+}
+
+/// The numbers a date or a version is made of, to tell which is later
+/// (`2026-06-15 11-55-46`, `1.0.0.03`): compared one by one.
+fn stamp(s: &str) -> Vec<u64> {
+    s.split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .filter_map(|p| p.parse().ok())
+        .collect()
+}
+
 /// The same bytes (sizes first).
 fn same(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) else {
@@ -106,6 +131,9 @@ pub struct Stored {
 #[serde(rename_all = "camelCase")]
 pub struct Imported {
     pub stored: Vec<Stored>,
+    /// Older versions a newer one took the place of: `(old copy, new copy)`.
+    /// The old file is gone; whatever named it names the new one.
+    pub replaced: Vec<(String, String)>,
     /// What was not taken, and why (a text key): `(path, key)`.
     pub skipped: Vec<(String, String)>,
 }
@@ -201,11 +229,48 @@ pub fn import_dats(sources: &[PathBuf], library: &Path) -> Imported {
                     &d.system
                 }));
             let name = clean(&final_name(&file, &scratch));
+            // The versions of this DAT already there: a newer one takes the
+            // place of the older ones; an older one is not taken.
+            let mut older: Vec<PathBuf> = Vec::new();
+            let mut newer_there = false;
+            if let Some(fam) = family(&d)
+                && let Ok(rd) = fs::read_dir(&dir)
+            {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    let is_dat = p.extension().is_some_and(|x| {
+                        x.eq_ignore_ascii_case("dat") || x.eq_ignore_ascii_case("xml")
+                    });
+                    if !is_dat || same(&p, &file) {
+                        continue;
+                    }
+                    let there = describe(&p);
+                    if there.error.is_some() || family(&there).as_deref() != Some(fam.as_str()) {
+                        continue;
+                    }
+                    match stamp(&d.date).cmp(&stamp(&there.date)) {
+                        std::cmp::Ordering::Greater => older.push(p),
+                        std::cmp::Ordering::Less => newer_there = true,
+                        std::cmp::Ordering::Equal => {}
+                    }
+                }
+            }
+            if newer_there {
+                out.skipped
+                    .push((file.display().to_string(), "romStoreOlder".into()));
+                continue;
+            }
             let (to, reused) = place(&dir, &name, &file);
             if !reused && (fs::create_dir_all(&dir).is_err() || fs::copy(&file, &to).is_err()) {
                 out.skipped
                     .push((file.display().to_string(), "romStoreCopy".into()));
                 continue;
+            }
+            for old in older {
+                if old != to && fs::remove_file(&old).is_ok() {
+                    out.replaced
+                        .push((old.display().to_string(), to.display().to_string()));
+                }
             }
             out.stored.push(Stored {
                 from,
@@ -539,6 +604,76 @@ mod tests {
         );
         let again = import_sheets(&[z], &lib);
         assert_eq!((again.copied, again.reused), (0, 2));
+    }
+
+    fn dated(name: &str, game: &str, date: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?><datafile><header><name>{name}</name><date>{date}</date><homepage>Some Project</homepage></header><game name="{game}"><rom name="{game}.bin" size="4" crc="deadbeef"/></game></datafile>"#
+        )
+    }
+
+    #[test]
+    fn a_newer_dat_replaces_the_older_one_and_an_older_one_is_not_taken() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = d.path().join("lib");
+        let old = put(
+            &d.path().join("a"),
+            "Sys (2025-01-01).dat",
+            &dated("Sys", "A", "2025-01-01"),
+        );
+        let new = put(
+            &d.path().join("b"),
+            "Sys (2026-06-15).dat",
+            &dated("Sys", "B", "2026-06-15"),
+        );
+        let first = import_dats(std::slice::from_ref(&old), &lib);
+        let old_copy = PathBuf::from(&first.stored[0].path);
+        // The newer one takes its place.
+        let second = import_dats(std::slice::from_ref(&new), &lib);
+        let new_copy = PathBuf::from(&second.stored[0].path);
+        assert_eq!(
+            second.replaced,
+            vec![(
+                old_copy.display().to_string(),
+                new_copy.display().to_string()
+            )]
+        );
+        assert!(!old_copy.exists() && new_copy.is_file());
+        // The older one again: not taken, and the newer stays.
+        let third = import_dats(&[old], &lib);
+        assert!(third.stored.is_empty());
+        assert_eq!(third.skipped[0].1, "romStoreOlder");
+        assert!(new_copy.is_file());
+        assert!(!old_copy.exists());
+    }
+
+    #[test]
+    fn other_kinds_of_one_system_and_dats_without_a_name_are_kept_together() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = d.path().join("lib");
+        // Same system, other names (kinds): both stay, whatever the date.
+        let merged = put(
+            &d.path().join("m"),
+            "Mame (merged).dat",
+            &dated("Mame ROMs (merged)", "A", "2026-01-01"),
+        );
+        let split = put(
+            &d.path().join("s"),
+            "Mame (split).dat",
+            &dated("Mame ROMs (split)", "A", "2025-01-01"),
+        );
+        let r = import_dats(&[merged, split], &lib);
+        assert_eq!(r.stored.len(), 2);
+        assert!(r.replaced.is_empty());
+        assert!(r.stored.iter().all(|s| Path::new(&s.path).is_file()));
+    }
+
+    #[test]
+    fn versions_and_dates_are_compared_number_by_number() {
+        assert!(stamp("2026-07-21") > stamp("2026-06-15 11-55-46"));
+        assert!(stamp("1.0.0.10") > stamp("1.0.0.9"));
+        assert!(stamp("1.0.0.03") > stamp("1.0.0.02"));
+        assert_eq!(stamp("1.0.0.03"), stamp("1.0.0.3"));
     }
 
     #[test]

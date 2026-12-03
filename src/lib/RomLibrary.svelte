@@ -72,7 +72,7 @@
     working = true;
     try {
       const r = await roms.addToLibrary(paths);
-      notice = t("romDatsCopied", { n: r.added }) + (r.skipped ? ` ${t("romDatsSkipped", { n: r.skipped })}` : "");
+      notice = t("romDatsCopied", { n: r.added }) + (r.replaced ? ` ${t("romDatsReplaced", { n: r.replaced })}` : "") + (r.older ? ` ${t("romDatsOlder", { n: r.older })}` : "") + (r.skipped > r.older ? ` ${t("romDatsSkipped", { n: r.skipped - r.older })}` : "");
     } finally {
       working = false;
     }

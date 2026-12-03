@@ -2745,7 +2745,10 @@ are preferred to archived ones.
     folder's name). Import takes DAT files, folders and zips (the entries
     `.dat`/`.xml`), skips what is not a DAT (key), copies by content: the
     same bytes are reused, other bytes under the same name go to
-    `name (2).ext`. `forget` deletes only what `inside(library, path)` says
+    `name (2).ext`; a DAT of the same family (project, header name,
+    parent/clone) with a later date/version deletes the older ones
+    (`Imported.replaced`, rules remapped) and an older one is skipped
+    (`romStoreOlder`). `forget` deletes only what `inside(library, path)` says
     and the folders it empties. `settings.romLibrary` lines are the copies;
     the page moves an old library once (`Roms#migrate`, after
     `settings.json.bak-<seconds>`) and rewrites the rules' `dats`. When a

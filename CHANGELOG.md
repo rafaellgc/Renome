@@ -14,7 +14,9 @@ changed in the code between releases and is kept for the unreleased work.
   deleted. Track sheets (folders, files, zips of `.cue`/`.gdi`) are copied
   into `library/sheets/<project>/<system>/` the same way, and the scan uses
   that library when the rule names none. Same content is not copied twice, a
-  new version of a name is kept beside the old; removing a DAT deletes only
+  newer DAT (by header date/version, same project and kind) replaces the
+  older one, so a whole new pack swaps the old ones; an older one is not
+  taken; removing a DAT deletes only
   the copy (it asks when a collection uses it). A library of the old kind is
   copied on first opening (a `settings.json.bak-<seconds>` is made first) and
   the rules and collections are pointed at the copies.

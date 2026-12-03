@@ -453,18 +453,24 @@ export class Roms {
    *  copied into the program's own folder, by project and system, and the
    *  library reads the copy, so the original can be deleted. Says how many
    *  were added and how many files were not DATs. */
-  async addToLibrary(paths: string[]): Promise<{ added: number; skipped: number }> {
+  async addToLibrary(paths: string[]): Promise<{ added: number; skipped: number; replaced: number; older: number }> {
     const r = await api.romDatImport(paths);
     const now = settings.romLibrary ?? [];
-    settings.romLibrary = [...new Set([...now, ...r.stored.map((s) => s.path)])];
+    // A newer DAT took the place of an older one (deleted): whatever named
+    // the old one names the new one (the choices stay, see `choiceKey`).
+    const gone = new Map(r.replaced);
+    settings.romLibrary = [...new Set([...now.filter((l) => !gone.has(l)), ...r.stored.map((s) => s.path)])];
     // The rule that named one of them by the original takes the copy.
-    const step = this.rule;
-    if (step?.rule.type === "rom") {
-      const to = new Map(r.stored.map((s) => [s.from, s.path]));
-      step.rule.dats = step.rule.dats.split("\n").map((l) => to.get(l.trim()) ?? l).join("\n");
-    }
+    const to = new Map([...r.stored.map((s) => [s.from, s.path] as [string, string]), ...r.replaced]);
+    const remap = (s: Step) => {
+      if (s.rule.type === "rom") s.rule.dats = s.rule.dats.split("\n").map((l) => to.get(l.trim()) ?? l).join("\n");
+    };
+    remap(this.rule ?? ({ rule: { type: "" } } as unknown as Step));
+    settings.rules?.forEach(remap);
+    settings.ruleSets?.forEach((rs) => rs.steps.forEach(remap));
+    settings.romCollections?.forEach((c) => remap(c.step));
     await saveSettings();
-    return { added: r.stored.length, skipped: r.skipped.length };
+    return { added: r.stored.length, skipped: r.skipped.length, replaced: r.replaced.length, older: r.skipped.filter(([, k]) => k === "romStoreOlder").length };
   }
 
   /** The saved collections that name this DAT. */

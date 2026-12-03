@@ -103,7 +103,7 @@ export const api = {
   /** The DATs the lines name (files, and the files of folders), each with its name and games, or why it is not one. */
   romSheetsSummary: (rule: Rule) => invoke<{ places: { path: string; exists: boolean; cue: number; gdi: number }[]; wanted: number; found: number }>("rom_sheets_summary", { rule }),
   romStoreDir: () => invoke<{ dir: string; dats: string; sheets: string }>("rom_store_dir"),
-  romDatImport: (paths: string[]) => invoke<{ stored: { from: string; path: string; reused: boolean }[]; skipped: [string, string][] }>("rom_dat_import", { paths }),
+  romDatImport: (paths: string[]) => invoke<{ stored: { from: string; path: string; reused: boolean }[]; replaced: [string, string][]; skipped: [string, string][] }>("rom_dat_import", { paths }),
   romSheetsImport: (paths: string[]) => invoke<{ copied: number; reused: number; sets: string[]; skipped: [string, string][] }>("rom_sheets_import", { paths }),
   romSheetSets: () => invoke<{ project: string; system: string; path: string; cue: number; gdi: number }[]>("rom_sheet_sets"),
   romStoreForget: (path: string) => invoke<void>("rom_store_forget", { path }),
