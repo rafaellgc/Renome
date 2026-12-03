@@ -719,6 +719,9 @@
         ...said(after?.lines ?? []),
         r.errors.length ? t("errorsN", { n: r.errors.length }) : "",
       ].filter(Boolean).join(" · ");
+      // The game rule may have moved or deleted files besides renaming:
+      // what is no longer there leaves the list.
+      if (roms.rule) await api.dropVanished().catch(() => 0);
       await refresh();
       checkIdentical();
       if (!r.errors.length && notice) done(notice);

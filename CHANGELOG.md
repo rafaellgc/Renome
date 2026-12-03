@@ -5,6 +5,7 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: after renaming with the Game rule, files that were moved or deleted along the way leave the main list, which is then refreshed.
 ### Changes
 
 - ROMs: the percentage of an exam moves file by file for zips too. A zip

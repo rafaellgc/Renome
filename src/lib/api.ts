@@ -90,6 +90,7 @@ export const api = {
   addPaths: (paths: string[], options: ScanOptions) =>
     invoke<{ added: string[]; skipped: { path: string; reason: string }[] }>("add_paths", { paths, options }),
   removeFiles: (paths: string[]) => invoke<void>("remove_files", { paths }),
+  dropVanished: () => invoke<number>("drop_vanished"),
   clearFiles: () => invoke<void>("clear_files"),
   moveFiles: (paths: string[], delta: -1 | 1) => invoke<void>("move_files", { paths, delta }),
   sortFiles: (key: SortKey, descending: boolean) => invoke<void>("sort_files", { key, descending }),

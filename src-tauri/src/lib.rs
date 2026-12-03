@@ -357,6 +357,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         undo_list,
         add_paths,
         remove_files,
+        drop_vanished,
         stop_search,
         rom_dat_files,
         rom_recognize,

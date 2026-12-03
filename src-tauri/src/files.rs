@@ -109,6 +109,19 @@ pub(crate) async fn remove_files(app: AppHandle, paths: Vec<PathBuf>) -> Result<
     .await
 }
 
+/// Takes out of the list the files that are no longer there (moved or
+/// deleted by what ran on them). Returns how many were taken out.
+#[tauri::command]
+pub(crate) async fn drop_vanished(app: AppHandle) -> Result<usize, String> {
+    in_background(app, |state| {
+        let mut session = state.session.locked();
+        let before = session.files.len();
+        session.files.retain(|f| f.path.symlink_metadata().is_ok());
+        before - session.files.len()
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn clear_files(app: AppHandle) -> Result<(), String> {
     in_background(app, |state| state.session.locked().files.clear()).await
