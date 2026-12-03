@@ -3,7 +3,7 @@
 Release notes are written for each GitHub release. This file lists what
 changed in the code between releases and is kept for the unreleased work.
 
-## Unreleased
+## 0.40.0
 
 ### Changes
 
