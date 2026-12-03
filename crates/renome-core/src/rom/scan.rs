@@ -1230,6 +1230,34 @@ pub fn scan(
         report.dats.push(dr);
     }
 
+    // A game that only shares tracks with one the list has whole (another
+    // region or revision of it) is not a game the list holds part of.
+    let claimed: HashSet<(PathBuf, Option<String>)> = report
+        .dats
+        .iter()
+        .flat_map(|d| d.entries.iter())
+        .filter(|e| e.verdict == Verdict::Complete)
+        .flat_map(|e| e.items.iter())
+        .flat_map(|i| i.found.iter())
+        .map(|p| (p.path.clone(), p.inner.clone()))
+        .collect();
+    for e in report
+        .dats
+        .iter_mut()
+        .flat_map(|d| d.entries.iter_mut())
+        .filter(|e| e.verdict == Verdict::Partial)
+    {
+        let mut places = e.items.iter().flat_map(|i| i.found.iter()).peekable();
+        if places.peek().is_some()
+            && places.all(|p| claimed.contains(&(p.path.clone(), p.inner.clone())))
+        {
+            e.verdict = Verdict::Absent;
+            e.items = Vec::new();
+            t.partial -= 1;
+            t.absent += 1;
+        }
+    }
+
     // The files that are not in any DAT, with a hint when named as an item.
     let name_of = |f: &Found| -> String {
         f.place
@@ -2228,6 +2256,47 @@ mod tests {
         assert_ne!(z.fate, Fate::Identified);
         assert!(z.sheets.is_empty());
         assert_eq!((r.totals.complete, r.totals.partial), (0, 1));
+    }
+
+    /// Another region of a game that shares its track is not a game the
+    /// list holds part of; a game with a track of its own that is there is.
+    #[test]
+    fn a_game_sharing_only_the_tracks_of_a_whole_one_is_not_incomplete() {
+        let track = bytes(7, 400);
+        let other = bytes(9, 300);
+        let (a, b) = (b"FILE a\r\n".to_vec(), b"FILE b\r\n".to_vec());
+        let dat = format!(
+            r#"<?xml version="1.0"?><datafile><header><name>Discs</name></header>
+<game name="Tale (USA)"><rom name="Tale (USA).bin" size="{}" crc="{}"/><rom name="Tale (USA).cue" size="{}" crc="{}"/></game>
+<game name="Tale (Germany)"><rom name="Tale (Germany).bin" size="{}" crc="{}"/><rom name="Tale (Germany).cue" size="{}" crc="{}"/></game>
+<game name="Other"><rom name="Other.bin" size="{}" crc="{}"/><rom name="Other.cue" size="{}" crc="{}"/></game>
+</datafile>"#,
+            track.len(),
+            hex8(&track),
+            a.len(),
+            hex8(&a),
+            track.len(),
+            hex8(&track),
+            b.len(),
+            hex8(&b),
+            other.len(),
+            hex8(&other),
+            a.len(),
+            hex8(&a),
+        );
+        let d = tempfile::tempdir().unwrap();
+        put(d.path(), "d/Tale (USA).bin", &track);
+        put(d.path(), "d/Tale (USA).cue", &a);
+        let r = run(&dat, &d.path().join("d"), &Options::default());
+        // The USA game is whole; Germany shares its track and its cue is
+        // the USA's (same sheet content is not in Germany's list): not partial.
+        assert_eq!(r.totals.complete, 1, "{:?}", r.totals);
+        assert_eq!(r.totals.partial, 0, "{:?}", r.totals);
+        // Only the track of a game that is not whole anywhere: incomplete.
+        let e = tempfile::tempdir().unwrap();
+        put(e.path(), "d/Other.bin", &other);
+        let r = run(&dat, &e.path().join("d"), &Options::default());
+        assert_eq!(r.totals.partial, 1, "{:?}", r.totals);
     }
 
     #[test]

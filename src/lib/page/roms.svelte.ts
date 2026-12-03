@@ -581,6 +581,15 @@ export class Roms {
     if (this.progress) this.progress = p;
   }
 
+  /** Drops the result of the last exam (its files, totals, report and
+   *  missing list). */
+  #forgetExam() {
+    this.files = {};
+    this.totals = null;
+    this.overview = null;
+    this.missing = [];
+  }
+
   /** Examines the files of the list (the rows) against the rule's DATs. */
   async scan() {
     const step = this.rule;
@@ -589,6 +598,8 @@ export class Roms {
       await notify({ title: t("rule.rom"), text: t("romNeedDats") });
       return;
     }
+    // Every exam starts clean: what an earlier one said is not kept.
+    this.#forgetExam();
     const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
     if (!paths.length) {
       // A collection with nothing in its folder has no exam to show.

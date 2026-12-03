@@ -16,6 +16,9 @@ changed in the code between releases and is kept for the unreleased work.
   on. After a run that turns the rules off, the files left in the list (not
   identified, incomplete, with leftovers) are no longer offered to move into
   the collection's folder by the button.
+- ROMs, the exam no longer lists as incomplete a game that only shares tracks
+  with one the list has whole (another region or revision of it), and every
+  exam starts by dropping what the earlier one said.
 - ROMs, **My collections** shows the exam of what lies in the collection's
   own folder only: an exam of files elsewhere is no longer written as the
   collection's, and a collection with an empty folder shows none.
