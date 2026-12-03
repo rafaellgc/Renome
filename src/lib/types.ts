@@ -935,6 +935,8 @@ export interface RomDatFile {
   sharing: boolean;
   /** Some game has more than one file: putting sets together means something. */
   multi: boolean;
+  /** MAME and its kin: each version of the set is its own DAT. */
+  versioned: boolean;
 }
 /** What the DAT library makes of the files of the list (Rust's
  *  `rom::library::Recognition`). */

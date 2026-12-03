@@ -20,6 +20,8 @@
   let search = $state("");
   let notice = $state("");
   let working = $state(false);
+  /** Every version added is kept (MAME and its kin always are). */
+  let keepAll = $state(false);
   const num = (n: number) => n.toLocaleString(LOCALES[settings.lang]);
 
   const good = $derived(roms.library.filter((d) => !d.error));
@@ -71,7 +73,7 @@
     notice = "";
     working = true;
     try {
-      const r = await roms.addToLibrary(paths);
+      const r = await roms.addToLibrary(paths, keepAll);
       notice = t("romDatsCopied", { n: r.added }) + (r.replaced ? ` ${t("romDatsReplaced", { n: r.replaced })}` : "") + (r.older ? ` ${t("romDatsOlder", { n: r.older })}` : "") + (r.skipped > r.older ? ` ${t("romDatsSkipped", { n: r.skipped - r.older })}` : "");
     } finally {
       working = false;
@@ -129,6 +131,7 @@
   <div class="row">
     <button disabled={working} onclick={() => add(false)}>{t("romAddDat")}</button>
     <button disabled={working} onclick={() => add(true)}>{t("romAddDatFolder")}</button>
+    <label class="keep" title={t("romKeepVersionsHint")}><input type="checkbox" bind:checked={keepAll} /> {t("romKeepVersions")}</label>
     <span class="grow"></span>
     <button onclick={() => roms.openTool("makeDat")}>{t("romMakeDat")}</button>
     <button onclick={() => roms.openTool("diff")}>{t("romDiffDats")}</button>
@@ -192,4 +195,5 @@
   .tag.ok { color: var(--success); }
   .count { font-size: var(--fs-sm); color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .inuse-tag { color: var(--success); font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; }
+  .keep { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 </style>

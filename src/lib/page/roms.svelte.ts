@@ -392,7 +392,9 @@ export class Roms {
   /** The DATs of one system and project, of one kind, share a choice: a
    *  newer version of the DAT keeps it. */
   static choiceKey(d: RomDatFile): string {
-    return `${d.system}|${d.project}|${d.parentClone ? "pc" : ""}`.toLowerCase();
+    // MAME and its kin: each version is its own set (no "newer version of
+    // the same DAT": the choices and collections are per version).
+    return `${d.system}|${d.project}|${d.parentClone ? "pc" : ""}${d.versioned ? `|${d.date}` : ""}`.toLowerCase();
   }
 
   /** The rule's choice of one ROM per game as it is now. */
@@ -453,8 +455,8 @@ export class Roms {
    *  copied into the program's own folder, by project and system, and the
    *  library reads the copy, so the original can be deleted. Says how many
    *  were added and how many files were not DATs. */
-  async addToLibrary(paths: string[]): Promise<{ added: number; skipped: number; replaced: number; older: number }> {
-    const r = await api.romDatImport(paths);
+  async addToLibrary(paths: string[], keepAll = false): Promise<{ added: number; skipped: number; replaced: number; older: number }> {
+    const r = await api.romDatImport(paths, keepAll);
     const now = settings.romLibrary ?? [];
     // A newer DAT took the place of an older one (deleted): whatever named
     // the old one names the new one (the choices stay, see `choiceKey`).

@@ -58,12 +58,21 @@ fn final_name(file: &Path, scratch: &Path) -> String {
 /// (stable between versions, and different between the kinds of one system:
 /// `MAME ROMs (merged)` and `(split)`) and whether they have parents and
 /// clones. A DAT without a name in its header is only its own version.
-fn family(d: &super::dat::DatFile) -> Option<String> {
+///
+/// MAME and its kin (and anything the person asks to keep every version
+/// of) put the version in the family: each emulator version needs the set
+/// of its own version, so no version replaces another.
+fn family(d: &super::dat::DatFile, keep_all: bool) -> Option<String> {
     if d.name.trim().is_empty() {
         return None;
     }
+    let version = if d.versioned || keep_all {
+        format!("|{}", d.date.trim().to_lowercase())
+    } else {
+        String::new()
+    };
     Some(format!(
-        "{}|{}|{}",
+        "{}|{}|{}{version}",
         d.project.to_lowercase(),
         d.name.trim().to_lowercase(),
         d.parent_clone
@@ -201,7 +210,7 @@ fn dat_sources(src: &Path, scratch: &Path, out: &mut Imported) -> Vec<(PathBuf, 
 /// Copies the DATs of `sources` (DAT files, folders of them, zips that
 /// hold them) into `<library>/dats/<project>/<system>/`. A file that is
 /// not a DAT is skipped, with the reason.
-pub fn import_dats(sources: &[PathBuf], library: &Path) -> Imported {
+pub fn import_dats(sources: &[PathBuf], library: &Path, keep_all: bool) -> Imported {
     let mut out = Imported::default();
     let root = library.join("dats");
     let scratch = library.join(".incoming");
@@ -228,12 +237,18 @@ pub fn import_dats(sources: &[PathBuf], library: &Path) -> Imported {
                 } else {
                     &d.system
                 }));
+            // A family that keeps its versions has a folder for each.
+            let dir = if (d.versioned || keep_all) && !d.date.trim().is_empty() {
+                dir.join(clean(&d.date))
+            } else {
+                dir
+            };
             let name = clean(&final_name(&file, &scratch));
             // The versions of this DAT already there: a newer one takes the
             // place of the older ones; an older one is not taken.
             let mut older: Vec<PathBuf> = Vec::new();
             let mut newer_there = false;
-            if let Some(fam) = family(&d)
+            if let Some(fam) = family(&d, keep_all)
                 && let Ok(rd) = fs::read_dir(&dir)
             {
                 for e in rd.flatten() {
@@ -245,7 +260,9 @@ pub fn import_dats(sources: &[PathBuf], library: &Path) -> Imported {
                         continue;
                     }
                     let there = describe(&p);
-                    if there.error.is_some() || family(&there).as_deref() != Some(fam.as_str()) {
+                    if there.error.is_some()
+                        || family(&there, keep_all).as_deref() != Some(fam.as_str())
+                    {
                         continue;
                     }
                     match stamp(&d.date).cmp(&stamp(&there.date)) {
@@ -514,14 +531,14 @@ mod tests {
             "Sony - Console (2026-01-01).dat",
             &dat_text("Sony - Console", "A"),
         );
-        let r = import_dats(std::slice::from_ref(&src), &lib);
+        let r = import_dats(std::slice::from_ref(&src), &lib, false);
         assert_eq!(r.stored.len(), 1, "{:?}", r.skipped);
         let copy = PathBuf::from(&r.stored[0].path);
         assert!(copy.starts_with(lib.join("dats")), "{copy:?}");
         assert!(copy.to_string_lossy().contains("Some Project"));
         assert!(copy.to_string_lossy().contains("Sony - Console"));
         // The same file again: the same copy, not another.
-        let again = import_dats(std::slice::from_ref(&src), &lib);
+        let again = import_dats(std::slice::from_ref(&src), &lib, false);
         assert!(again.stored[0].reused);
         assert_eq!(again.stored[0].path, r.stored[0].path);
         // The original goes away: the copy stays and reads.
@@ -536,8 +553,8 @@ mod tests {
         let lib = d.path().join("lib");
         let a = put(&d.path().join("a"), "Sys.dat", &dat_text("Sys", "A"));
         let b = put(&d.path().join("b"), "Sys.dat", &dat_text("Sys", "B"));
-        let one = import_dats(&[a], &lib);
-        let two = import_dats(&[b], &lib);
+        let one = import_dats(&[a], &lib, false);
+        let two = import_dats(&[b], &lib, false);
         assert_ne!(one.stored[0].path, two.stored[0].path);
         assert!(
             Path::new(&one.stored[0].path).is_file() && Path::new(&two.stored[0].path).is_file()
@@ -562,7 +579,7 @@ mod tests {
         .unwrap();
         w.write_all(dat_text("Three", "C").as_bytes()).unwrap();
         w.finish().unwrap();
-        let r = import_dats(&[folder, z], &lib);
+        let r = import_dats(&[folder, z], &lib, false);
         assert_eq!(r.stored.len(), 3, "{:?}", r.skipped);
         assert!(
             r.stored
@@ -626,10 +643,10 @@ mod tests {
             "Sys (2026-06-15).dat",
             &dated("Sys", "B", "2026-06-15"),
         );
-        let first = import_dats(std::slice::from_ref(&old), &lib);
+        let first = import_dats(std::slice::from_ref(&old), &lib, false);
         let old_copy = PathBuf::from(&first.stored[0].path);
         // The newer one takes its place.
-        let second = import_dats(std::slice::from_ref(&new), &lib);
+        let second = import_dats(std::slice::from_ref(&new), &lib, false);
         let new_copy = PathBuf::from(&second.stored[0].path);
         assert_eq!(
             second.replaced,
@@ -640,7 +657,7 @@ mod tests {
         );
         assert!(!old_copy.exists() && new_copy.is_file());
         // The older one again: not taken, and the newer stays.
-        let third = import_dats(&[old], &lib);
+        let third = import_dats(&[old], &lib, false);
         assert!(third.stored.is_empty());
         assert_eq!(third.skipped[0].1, "romStoreOlder");
         assert!(new_copy.is_file());
@@ -662,10 +679,72 @@ mod tests {
             "Mame (split).dat",
             &dated("Mame ROMs (split)", "A", "2025-01-01"),
         );
-        let r = import_dats(&[merged, split], &lib);
+        let r = import_dats(&[merged, split], &lib, false);
         assert_eq!(r.stored.len(), 2);
         assert!(r.replaced.is_empty());
         assert!(r.stored.iter().all(|s| Path::new(&s.path).is_file()));
+    }
+
+    #[test]
+    fn mame_and_its_kin_keep_every_version_side_by_side() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = d.path().join("lib");
+        let old = put(
+            &d.path().join("a"),
+            "MAME 0.139.dat",
+            &dated("MAME ROMs (merged)", "A", "0.139"),
+        );
+        let new = put(
+            &d.path().join("b"),
+            "MAME 0.289.dat",
+            &dated("MAME ROMs (merged)", "B", "0.289"),
+        );
+        let fbn = put(
+            &d.path().join("c"),
+            "fbneo.dat",
+            &dated("FinalBurn Neo - Arcade Games", "C", "1.0.0.02"),
+        );
+        let fbn2 = put(
+            &d.path().join("d"),
+            "fbneo3.dat",
+            &dated("FinalBurn Neo - Arcade Games", "D", "1.0.0.03"),
+        );
+        let r = import_dats(&[old, new, fbn, fbn2], &lib, false);
+        assert_eq!(r.stored.len(), 4, "{:?}", r.skipped);
+        assert!(r.replaced.is_empty() && r.skipped.is_empty());
+        assert!(r.stored.iter().all(|s| Path::new(&s.path).is_file()));
+        // Each version has its own folder.
+        assert!(r.stored.iter().any(|s| s.path.contains("0.139")));
+        assert!(r.stored.iter().any(|s| s.path.contains("0.289")));
+        // An older one added later is taken too (it is not an update).
+        let older = put(
+            &d.path().join("e"),
+            "MAME 0.174.dat",
+            &dated("MAME ROMs (merged)", "E", "0.174"),
+        );
+        assert_eq!(import_dats(&[older], &lib, false).stored.len(), 1);
+    }
+
+    #[test]
+    fn a_dat_can_be_asked_to_keep_every_version() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = d.path().join("lib");
+        let a = put(
+            &d.path().join("a"),
+            "Sys (2025).dat",
+            &dated("Sys", "A", "2025-01-01"),
+        );
+        let b = put(
+            &d.path().join("b"),
+            "Sys (2026).dat",
+            &dated("Sys", "B", "2026-01-01"),
+        );
+        let one = import_dats(&[a], &lib, true);
+        let two = import_dats(&[b], &lib, true);
+        assert!(two.replaced.is_empty());
+        assert!(
+            Path::new(&one.stored[0].path).is_file() && Path::new(&two.stored[0].path).is_file()
+        );
     }
 
     #[test]
@@ -685,7 +764,7 @@ mod tests {
         assert_eq!(forget(&lib, &outside), Err("romStoreOutside".into()));
         assert!(outside.exists());
         let src = put(&d.path().join("s"), "Sys.dat", &dat_text("Sys", "A"));
-        let r = import_dats(&[src], &lib);
+        let r = import_dats(&[src], &lib, false);
         let copy = PathBuf::from(&r.stored[0].path);
         forget(&lib, &copy).unwrap();
         assert!(!copy.exists());

@@ -2747,7 +2747,10 @@ are preferred to archived ones.
     same bytes are reused, other bytes under the same name go to
     `name (2).ext`; a DAT of the same family (project, header name,
     parent/clone) with a later date/version deletes the older ones
-    (`Imported.replaced`, rules remapped) and an older one is skipped
+    (`Imported.replaced`, rules remapped); `DatFile.versioned` (MAME,
+    FinalBurn and kin, by header name/description/project) or `keep_all`
+    puts the version in the family and in a subfolder, so nothing replaces
+    it, and `choiceKey` adds the version and an older one is skipped
     (`romStoreOlder`). `forget` deletes only what `inside(library, path)` says
     and the folders it empties. `settings.romLibrary` lines are the copies;
     the page moves an old library once (`Roms#migrate`, after

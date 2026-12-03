@@ -151,9 +151,10 @@ pub(crate) fn rom_store_dir() -> StoreDirs {
 pub(crate) async fn rom_dat_import(
     app: AppHandle,
     paths: Vec<PathBuf>,
+    keep_all: bool,
 ) -> Result<rom::store::Imported, String> {
     in_background(app, move |_| {
-        rom::store::import_dats(&paths, &renome_services::rom_library_dir())
+        rom::store::import_dats(&paths, &renome_services::rom_library_dir(), keep_all)
     })
     .await
 }

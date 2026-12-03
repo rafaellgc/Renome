@@ -233,6 +233,21 @@ pub struct DatFile {
     /// several tracks): putting sets together means something for this DAT.
     #[serde(default)]
     pub multi: bool,
+    /// MAME and what descends from it (FinalBurn Neo, the old arcade
+    /// cores): every version of the set is its own DAT, because each
+    /// emulator version needs the set of its own version.
+    #[serde(default)]
+    pub versioned: bool,
+}
+
+/// Whether a DAT is of the arcade family whose sets are tied to the version
+/// of the emulator (MAME, FinalBurn and their kin), by what the header and
+/// the project call it.
+pub fn keeps_versions(name: &str, description: &str, project: &str) -> bool {
+    let all = format!("{name} {description} {project}").to_lowercase();
+    ["mame", "finalburn", "fbneo", "fbalpha", "final burn"]
+        .iter()
+        .any(|k| all.contains(k))
 }
 
 /// What a DAT's files are, to tell quickly whether it knows a file:
@@ -426,6 +441,7 @@ pub(super) fn describe(file: &Path) -> DatFile {
             } else {
                 d.date.clone()
             };
+            out.versioned = keeps_versions(&d.name, &d.description, &out.project);
             out.parent_clone = d.entries.iter().any(|e| e.parent.is_some());
             // One odd game of two files among thousands (a lock-on
             // cartridge) does not make a DAT of sets: at least 1 in 100,
