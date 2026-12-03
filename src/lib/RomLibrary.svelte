@@ -39,21 +39,6 @@
     }
     return m;
   });
-  /** The newest DAT of a system and project, when there are several. */
-  const newest = $derived.by(() => {
-    const out = new Set<string>();
-    for (const list of bySystem.values()) {
-      const byProject = new Map<string, RomDatFile[]>();
-      // One project's DATs of one kind (with parent/clone or not): versions of one DAT.
-      for (const d of list) byProject.set(`${d.project}|${d.parentClone}`, [...(byProject.get(`${d.project}|${d.parentClone}`) ?? []), d]);
-      for (const same of byProject.values()) {
-        if (same.length < 2) continue;
-        const top = [...same].sort((a, b) => b.date.localeCompare(a.date))[0];
-        if (top.date) out.add(top.path);
-      }
-    }
-    return out;
-  });
   const knowing = $derived(shown.filter((d) => (roms.knownBy(d.path) ?? 0) > 0).sort((a, b) => (roms.knownBy(b.path) ?? 0) - (roms.knownBy(a.path) ?? 0)));
   const others = $derived(shown.filter((d) => !(roms.knownBy(d.path) ?? 0)).sort((a, b) => a.system.localeCompare(b.system) || b.date.localeCompare(a.date)));
   const candidates = $derived(new Set(roms.recognition?.candidates ?? []));
@@ -114,7 +99,6 @@
         {#if d.parentClone}<span class="tag">{t("romLibraryParentClone")}</span>{/if}
         {#if d.sharing}<span class="tag">{t("romLibrarySharing")}</span>{/if}
         {#if same > 1}<span class="tag warn">{t("romLibrarySameSystem", { n: same })}</span>{/if}
-        {#if newest.has(d.path)}<span class="tag ok">{t("romLibraryNewest")}</span>{/if}
       </small>
     </div>
     {#if n}<span class="count">{t("romLibraryKnows", { n: num(n) })}</span>{/if}
@@ -196,7 +180,6 @@
   .what small { font-size: var(--fs-xs); }
   .tag { margin-left: 6px; padding: 0 6px; border-radius: 8px; background: var(--surface-2); color: var(--muted); }
   .tag.warn { color: var(--warn-text); }
-  .tag.ok { color: var(--success); }
   .count { font-size: var(--fs-sm); color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .inuse-tag { color: var(--success); font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; }
   label.check { display: flex; flex-direction: row; align-items: flex-start; gap: 6px; color: var(--text); font-size: var(--fs-sm); }
