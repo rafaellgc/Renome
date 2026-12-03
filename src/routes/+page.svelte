@@ -211,7 +211,7 @@
     if (comics.progress && !comics.pick) return { label: comics.progress, stop: true };
     if (task === "rename" && applyProgress?.total)
       return {
-        label: t(sendTo?.copy ? "workingCopy" : "workingMove", { p: Math.floor((applyProgress.done / applyProgress.total) * 100) }),
+        label: t(sending?.copy ? "workingCopy" : "workingMove", { p: Math.floor((applyProgress.done / applyProgress.total) * 100) }),
         done: applyProgress.done,
         total: applyProgress.total,
         stop: true,
@@ -331,6 +331,9 @@
    *  kept after each rename): a file added later that belongs to the
    *  collection is sent there, even when it is named right already. */
   let sendIsCollection = $state(false);
+  /** Where the list is sent: a collection's folder only while the Game rule
+   *  is on (with it off, nothing says what belongs there). */
+  const sending = $derived(sendIsCollection && !steps.some((s) => s.enabled && s.rule.type === "rom") ? null : sendTo);
   /** Files TMDB did not identify that the person said to send anyway. */
   let sendUnidentified = $state<Set<string>>(new Set());
   function toggleUnidentified(path: string) {
@@ -346,7 +349,7 @@
   let ruleMenu = $state(false);
   let table = $state<FileTable>();
 
-  const view = $derived<View>({ filter, sortByNewName: sortKey === "newName", descending: sortDesc, identicalOnly, alikeOnly, similarOnly, movies: movies.matches, episodes: tv.matches, songs: music.matches, books: books.matches, comics: comics.matches, dates: photos.dates, roms: roms.files, leftoverSuffix: t("leftoverSuffix"), lang: settings.lang, numberClashes: settings.numberClashes, sendTo, moveUnidentified: [...sendUnidentified] });
+  const view = $derived<View>({ filter, sortByNewName: sortKey === "newName", descending: sortDesc, identicalOnly, alikeOnly, similarOnly, movies: movies.matches, episodes: tv.matches, songs: music.matches, books: books.matches, comics: comics.matches, dates: photos.dates, roms: roms.files, leftoverSuffix: t("leftoverSuffix"), lang: settings.lang, numberClashes: settings.numberClashes, sendTo: sending, moveUnidentified: [...sendUnidentified] });
   /** The lookup rule in the stack (on or off): the others wait until it
    *  is removed. */
   const lookupType = $derived(steps.find((s) => isKindRule(s.rule.type))?.rule.type ?? null);
@@ -668,7 +671,7 @@
     const picked = chosen();
     // What the question says, and whether it is asked anyway (old folders
     // left behind, adverts to the trash): the shared flow decides.
-    const [counts, ask] = await api.renameAsk(rules, picked, $state.snapshot(sendTo)).catch((): [AfterCounts, RenameAsk] => [afterCounts, { question: null, lines: [], left: [], leftHead: null, always: false, held: [] }]);
+    const [counts, ask] = await api.renameAsk(rules, picked, $state.snapshot(sending)).catch((): [AfterCounts, RenameAsk] => [afterCounts, { question: null, lines: [], left: [], leftHead: null, always: false, held: [] }]);
     if (!preview.changed && !counts.besides) return;
     const left = said(ask.left);
     if (settings.confirmApply || ask.always) {
@@ -678,18 +681,18 @@
       const stays = said(ask.held);
       const sections = [
         ...(does.length ? [{ head: t("confirmDoHead"), lines: does }] : []),
-        ...(stays.length ? [{ head: t(sendTo ? "confirmHeldHeadSend" : "confirmHeldHead"), lines: stays }] : []),
+        ...(stays.length ? [{ head: t(sending ? "confirmHeldHeadSend" : "confirmHeldHead"), lines: stays }] : []),
       ];
       const question = ask.question ? said([ask.question])[0] : "";
       const ok = await confirm({
-        title: t(sendTo ? (sendTo.copy ? "confirmCopyTitle" : "confirmMoveTitle") : "confirmTitle"),
+        title: t(sending ? (sending.copy ? "confirmCopyTitle" : "confirmMoveTitle") : "confirmTitle"),
         text: question,
         sections,
         // The old folders left behind come after the groups, with what is said of them.
         items: left.length ? left : undefined,
         itemsHead: ask.leftHead ? said([ask.leftHead])[0] : undefined,
         after: t("confirmUndoHint"),
-        ok: t(sendTo ? (sendTo.copy ? "confirmCopyOk" : "confirmMoveOk") : "confirmOk"),
+        ok: t(sending ? (sending.copy ? "confirmCopyOk" : "confirmMoveOk") : "confirmOk"),
         cancel: t("cancel"),
       });
       if (!ok) return;
@@ -1293,18 +1296,18 @@
     <div class="spacer"></div>
     <div class="group menu-host">
       <button class="icon" title={t("history")} aria-label={t("history")} onclick={openHistory}><Icon name="history" size={18} /></button>
-      <button class="send with-icon" class:on={!!sendTo} title={sendTo ? sendTo.dir : t("sendHint")} disabled={!!working} aria-haspopup="menu" aria-expanded={sendMenu} onclick={() => (sendMenu = !sendMenu)}>
-        <span class="send-label">{sendTo ? t(sendTo.copy ? "sendCopyShort" : "sendMoveShort", { dir: basename(sendTo.dir) }) : t("sendHere")}</span><Icon name="chevron-down" size={14} />
+      <button class="send with-icon" class:on={!!sending} title={sending ? sending.dir : t("sendHint")} disabled={!!working} aria-haspopup="menu" aria-expanded={sendMenu} onclick={() => (sendMenu = !sendMenu)}>
+        <span class="send-label">{sending ? t(sending.copy ? "sendCopyShort" : "sendMoveShort", { dir: basename(sending.dir) }) : t("sendHere")}</span><Icon name="chevron-down" size={14} />
       </button>
       {#if sendMenu}
         <div class="menu right" role="menu" use:menuNav>
-          <button role="menuitemradio" aria-checked={!sendTo} onclick={() => ((sendTo = null), (sendIsCollection = false), (sendMenu = false))}><span class="tick">{#if !sendTo}<Icon name="check" size={14} />{/if}</span>{t("sendHere")}</button>
-          <button role="menuitemradio" aria-checked={!!sendTo && !sendTo.copy} onclick={() => pickSendTo(false)}><span class="tick">{#if sendTo && !sendTo.copy}<Icon name="check" size={14} />{/if}</span>{t("sendMoveTo")}</button>
-          <button role="menuitemradio" aria-checked={!!sendTo?.copy} onclick={() => pickSendTo(true)}><span class="tick">{#if sendTo?.copy}<Icon name="check" size={14} />{/if}</span>{t("sendCopyTo")}</button>
+          <button role="menuitemradio" aria-checked={!sending} onclick={() => ((sendTo = null), (sendIsCollection = false), (sendMenu = false))}><span class="tick">{#if !sending}<Icon name="check" size={14} />{/if}</span>{t("sendHere")}</button>
+          <button role="menuitemradio" aria-checked={!!sending && !sending.copy} onclick={() => pickSendTo(false)}><span class="tick">{#if sending && !sending.copy}<Icon name="check" size={14} />{/if}</span>{t("sendMoveTo")}</button>
+          <button role="menuitemradio" aria-checked={!!sending?.copy} onclick={() => pickSendTo(true)}><span class="tick">{#if sending?.copy}<Icon name="check" size={14} />{/if}</span>{t("sendCopyTo")}</button>
         </div>
       {/if}
       <button class="primary" title="{MOD}+Enter" disabled={!applyCount || busy || !!working} onclick={applyAll}>
-        {t(sendTo ? (sendTo.copy ? "copyAction" : "moveAction") : "rename")}<span class="count" class:none={!applyCount} aria-hidden={!applyCount}>{applyCount.toLocaleString(LOCALES[settings.lang])}</span>
+        {t(sending ? (sending.copy ? "copyAction" : "moveAction") : "rename")}<span class="count" class:none={!applyCount} aria-hidden={!applyCount}>{applyCount.toLocaleString(LOCALES[settings.lang])}</span>
       </button>
     </div>
     <span class="divider" aria-hidden="true"></span>

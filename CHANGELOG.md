@@ -12,6 +12,10 @@ changed in the code between releases and is kept for the unreleased work.
   `_replaced`, the History undoes it, and the game counts as whole (it is
   renamed and sent to the collection like any other). Also in
   `rom rename-inside`.
+- ROMs: a collection's folder is the destination only while the Game rule is
+  on. After a run that turns the rules off, the files left in the list (not
+  identified, incomplete, with leftovers) are no longer offered to move into
+  the collection's folder by the button.
 - ROMs, **My collections** shows the exam of what lies in the collection's
   own folder only: an exam of files elsewhere is no longer written as the
   collection's, and a collection with an empty folder shows none.
