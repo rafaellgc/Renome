@@ -195,5 +195,6 @@
   .tag.ok { color: var(--success); }
   .count { font-size: var(--fs-sm); color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .inuse-tag { color: var(--success); font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; }
-  .keep { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+  .keep { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); }
+  .keep input { width: auto; margin: 0; flex: none; }
 </style>
