@@ -12,7 +12,7 @@
   /** The projects: the name, its address and the key of what it says of itself. */
   const PROJECTS: { name: string; url: string; text: Key }[] = [
     { name: "No-Intro", url: "https://no-intro.org", text: "romSrcNoIntro" },
-    { name: "Redump", url: "http://redump.org", text: "romSrcRedump" },
+    { name: "Redump", url: "http://redump.org/downloads/", text: "romSrcRedump" },
     { name: "TOSEC", url: "https://www.tosecdev.org", text: "romSrcTosec" },
     { name: "MAME", url: "https://www.mamedev.org", text: "romSrcMame" },
     { name: "Progetto-SNAPS", url: "https://www.progettosnaps.net", text: "romSrcSnaps" },
