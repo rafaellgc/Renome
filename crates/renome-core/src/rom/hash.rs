@@ -1191,7 +1191,24 @@ pub fn examine_all(
                         }
                         None => {
                             let before = how.changed.and_then(|_| store.recorded(p));
-                            let c = examine(p, how.wanted, how.strong, &tick);
+                            // What a file counts for is its size: the bytes read
+                            // as they are read, and the rest when it is done (a
+                            // zip's CRCs are in its index, not read, and would
+                            // otherwise count for nothing).
+                            let size = std::fs::metadata(p).map_or(0, |m| m.len());
+                            let counted = std::cell::Cell::new(0u64);
+                            let file_tick = |n: u64| {
+                                let add = n.min(size.saturating_sub(counted.get()));
+                                counted.set(counted.get() + add);
+                                tick(add)
+                            };
+                            let c = examine(p, how.wanted, how.strong, &file_tick);
+                            if c.is_some() {
+                                done.fetch_add(
+                                    size.saturating_sub(counted.get()),
+                                    Ordering::Relaxed,
+                                );
+                            }
                             if let Some(c) = &c {
                                 if let (Some(list), Some(k)) = (how.changed, &before)
                                     && !c.broken
@@ -1288,6 +1305,53 @@ mod tests {
             "its size matches nothing"
         );
         assert_eq!(got[1].inners[0].size, 6);
+    }
+
+    #[test]
+    fn progress_moves_file_by_file_even_when_a_zip_is_not_unpacked() {
+        let d = tempfile::tempdir().unwrap();
+        let mut paths = Vec::new();
+        for n in 0..4 {
+            let p = d.path().join(format!("s{n}.zip"));
+            let mut z = zip::ZipWriter::new(File::create(&p).unwrap());
+            z.start_file("a.bin", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(&[n as u8; 2000]).unwrap();
+            z.finish().unwrap();
+            paths.push(p);
+        }
+        // Only the size the zips hold is asked for: their CRCs are enough.
+        let wanted = |size: u64| size == 2000;
+        let how = Reading {
+            wanted: &wanted,
+            strong: false,
+            threads: 1,
+            fresh: false,
+            gentle: false,
+            changed: None,
+        };
+        let seen = Mutex::new(Vec::new());
+        // Each file takes a while, so the progress is asked in between.
+        let slow = || {
+            std::thread::sleep(Duration::from_millis(60));
+            false
+        };
+        let got = examine_all(
+            &paths,
+            &how,
+            &HashStore::memory(),
+            &mut |done, total| seen.lock().unwrap().push((done, total)),
+            &slow,
+        )
+        .unwrap();
+        assert_eq!(got.len(), 4);
+        let seen = seen.into_inner().unwrap();
+        assert!(
+            seen.iter().any(|(d, t)| *d > 0 && d < t),
+            "never moved between 0 and the whole: {seen:?}"
+        );
+        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "{seen:?}");
+        assert_eq!(seen.last().map(|(d, t)| d == t), Some(true));
     }
 
     #[test]

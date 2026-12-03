@@ -7,6 +7,10 @@ changed in the code between releases and is kept for the unreleased work.
 
 ### Changes
 
+- ROMs: the percentage of an exam moves file by file for zips too. A zip
+  is read by the CRCs in its index, so none of its bytes were counted and a
+  collection of zips never examined stayed at 0% and jumped to 100%; each
+  file now counts for its size.
 - ROMs, **exam by set**: for a DAT whose games share files, the rule's
   `arrangement` option (`--arrangement split|merged|non-merged|standalone`
   on `rom scan` and `rom rename`) makes the scan check each game's set (the
