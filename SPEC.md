@@ -3179,7 +3179,12 @@ closes a ROM window, and the list's shortcuts do not act behind one.
   a stop among them renames nothing; a stop among the renames finishes
   the file under way and the batch of copies, puts the files not reached
   under their names again, and keeps them (with their dates) in the
-  entry, which stays to be undone later; the note says it stopped. Entries can be deleted from the history, one by one
+  entry, which stays to be undone later; the note says it stopped. The
+  note after an undo counts the files put back, the copies deleted and
+  the files the entry had made that were deleted (sidecar files,
+  conversions, rebuilt sets, ROM adjustments, patches, CHD images); an
+  entry that only made files says "N created files deleted", not "0 files
+  restored". Entries can be deleted from the history, one by one
   or all at once ("Clear history", confirmed); the files stay as they
   are. Entry ids come from the time (milliseconds) and the process,
   with `-2`, `-3`… if one is taken.
@@ -3755,7 +3760,9 @@ removed parts when the terminal has them, then the totals and notices.
 (path, newPath, status, problem, tags, match), `totals` (files, changed,
 the real conflicts, already there, old folders left with files), `notices`,
 `missing`; for `apply`/`undo` also `historyId` and `failed`, and for
-`apply` `historyIds` (every entry it made, oldest first). Messages
+`apply` `historyIds` (every entry it made, oldest first); `undo` gives
+`restored`, `createdRemoved` (files the entry had made, deleted) and
+`failed`. Messages
 follow the language; JSON keys are English and stable.
 
 ### 8.8 Documentation and tests
