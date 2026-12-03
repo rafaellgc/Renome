@@ -21,7 +21,16 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1" bind:this={box} onclick={(e) => e.stopPropagation()}>
       <h2 id="dialog-title">{d.title}</h2>
       {#if d.text}<p class="text">{d.text}</p>{/if}
+      {#each d.sections ?? [] as sec, k (k)}
+        <section class="sec">
+          <h3>{sec.head}</h3>
+          <ul class="bullets">
+            {#each sec.lines as line, i (i)}<li>{line}</li>{/each}
+          </ul>
+        </section>
+      {/each}
       {#if d.items?.length}
+        {#if d.itemsHead}<p class="text">{d.itemsHead}</p>{/if}
         <ul class="items">
           {#each d.items as item, i (i)}<li>{item}</li>{/each}
         </ul>
@@ -42,6 +51,9 @@
 <style>
   .top { z-index: 20; }
   .text { margin: 0; white-space: pre-line; line-height: 1.45; }
+  .sec h3 { margin: 0 0 4px; font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+  .bullets { margin: 0; padding-left: 20px; line-height: 1.5; }
+  .bullets li + li { margin-top: 2px; }
   .items {
     margin: 0;
     padding: 8px 10px 8px 26px;

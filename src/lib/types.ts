@@ -762,6 +762,8 @@ export interface RenameAsk {
   leftHead: SaidLine | null;
   /** Asked even when the options say not to. */
   always: boolean;
+  /** The files that stay where they are (also among `lines`). */
+  held: SaidLine[];
 }
 
 /** What was written after the renames; `troubles`: per stage, how much it did and each file's reason. */

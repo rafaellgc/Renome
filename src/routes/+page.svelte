@@ -668,16 +668,27 @@
     const picked = chosen();
     // What the question says, and whether it is asked anyway (old folders
     // left behind, adverts to the trash): the shared flow decides.
-    const [counts, ask] = await api.renameAsk(rules, picked, $state.snapshot(sendTo)).catch((): [AfterCounts, RenameAsk] => [afterCounts, { question: null, lines: [], left: [], leftHead: null, always: false }]);
+    const [counts, ask] = await api.renameAsk(rules, picked, $state.snapshot(sendTo)).catch((): [AfterCounts, RenameAsk] => [afterCounts, { question: null, lines: [], left: [], leftHead: null, always: false, held: [] }]);
     if (!preview.changed && !counts.besides) return;
     const left = said(ask.left);
     if (settings.confirmApply || ask.always) {
-      const lines = said(ask.question ? [ask.question, ...ask.lines] : ask.lines);
+      // The question, then what else is done, then what stays where it is.
+      const heldKeys = new Set(ask.held.map((l) => l.key));
+      const does = said(ask.lines.filter((l) => !heldKeys.has(l.key)));
+      const stays = said(ask.held);
+      const sections = [
+        ...(does.length ? [{ head: t("confirmDoHead"), lines: does }] : []),
+        ...(stays.length ? [{ head: t(sendTo ? "confirmHeldHeadSend" : "confirmHeldHead"), lines: stays }] : []),
+      ];
+      const question = ask.question ? said([ask.question])[0] : "";
       const ok = await confirm({
         title: t(sendTo ? (sendTo.copy ? "confirmCopyTitle" : "confirmMoveTitle") : "confirmTitle"),
-        text: ask.leftHead ? `${lines.join("\n")}\n\n${said([ask.leftHead])[0]}` : `${lines.join("\n")}\n\n${t("confirmUndoHint")}`,
+        text: question,
+        sections,
+        // The old folders left behind come after the groups, with what is said of them.
         items: left.length ? left : undefined,
-        after: left.length ? t("confirmUndoHint") : undefined,
+        itemsHead: ask.leftHead ? said([ask.leftHead])[0] : undefined,
+        after: t("confirmUndoHint"),
         ok: t(sendTo ? (sendTo.copy ? "confirmCopyOk" : "confirmMoveOk") : "confirmOk"),
         cancel: t("cancel"),
       });

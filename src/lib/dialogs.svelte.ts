@@ -4,8 +4,12 @@
 export interface DialogOptions {
   title: string;
   text?: string;
+  /** Titled groups of short lines, shown between the text and the items. */
+  sections?: { head: string; lines: string[] }[];
   /** Detail lines, e.g. errors per file. */
   items?: string[];
+  /** What is said before the detail lines. */
+  itemsHead?: string;
   /** Text after the detail lines. */
   after?: string;
   ok?: string;
