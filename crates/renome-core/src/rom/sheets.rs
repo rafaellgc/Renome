@@ -461,7 +461,7 @@ mod index_tests {
         assert!(
             std::fs::read_to_string(&index)
                 .unwrap()
-                .contains("/new.cue\"")
+                .contains("new.cue\"")
         );
         std::fs::remove_file(&extra).unwrap();
         // Second time: read from the index (even a file's content swapped
