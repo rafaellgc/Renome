@@ -5377,6 +5377,55 @@ mod tests {
     }
 
     #[test]
+    fn a_rom_outside_the_one_game_choice_is_not_sent_to_the_collection() {
+        // 1G1R: the chosen game of a family goes to the collection's folder,
+        // the clones stay where they are (the person has not said to send
+        // them), whatever the rule packs or names.
+        let d = tempfile::tempdir().unwrap();
+        let source = d.path().join("origem");
+        let library = d.path().join("Jogos");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&library).unwrap();
+        let files = entries(&source, &["Jogo (USA).zip", "Jogo (Europe).zip"]);
+        let steps = vec![Step {
+            enabled: true,
+            only: String::new(),
+            rule: serde_json::from_value(serde_json::json!({
+                "type": "rom", "oneGame": true, "outsideRegions": true,
+                "pack": true, "packAs": "zip", "archiveName": "{game}", "looseName": "{file}",
+                "dropUnknown": true
+            }))
+            .unwrap(),
+        }];
+        let mut view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        for (f, pick) in files.iter().zip([
+            crate::rom::select::Pick::Keep,
+            crate::rom::select::Pick::Outside,
+        ]) {
+            let name = f.stem.clone();
+            view.roms.insert(
+                f.path.clone(),
+                crate::rom::FileResult {
+                    fate: crate::rom::Fate::Identified,
+                    dat: "Sistema".into(),
+                    game: name,
+                    pick: Some(pick),
+                    ..Default::default()
+                },
+            );
+        }
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        let sent: Vec<_> = p.operations().iter().map(|o| o.to.clone()).collect();
+        assert_eq!(sent, vec![library.join("Jogo (USA).zip")], "{:?}", p.items.iter().map(|i| (i.dest.clone(), i.unidentified, i.stays_behind)).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn a_video_tmdb_did_not_identify_is_not_sent_without_a_yes() {
         let d = tempfile::tempdir().unwrap();
         let old = d.path().join("baixando").join("Lancamento");
