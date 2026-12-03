@@ -92,7 +92,7 @@ export type Rule =
       type: "rom"; dats: string; looseName: string; archiveName: string;
       ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; backup: boolean; untrim: boolean; unswap: boolean; unheader: boolean; showNodump: boolean; arrangement: string; dropUnknown: boolean; sheets: string; unknownQuarantine: boolean; unknownDir: string;
       /** One game per family, and how it is chosen (see Rust's `rom::select`). */
-      oneGame: boolean; regions: string; outsideRegions: boolean; languages: string; kinds: string; criteria: string;
+      oneGame: boolean; regions: string; outsideRegions: boolean; onlyRegions: string; languages: string; kinds: string; criteria: string;
     }
   | {
       type: "subtitle"; toSrt: boolean; utf8: boolean; ads: boolean; hearing: boolean;

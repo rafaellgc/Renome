@@ -119,6 +119,7 @@ pub fn scan_files(
             one_game,
             regions,
             outside_regions,
+            only_regions,
             languages,
             kinds,
             criteria,
@@ -133,7 +134,8 @@ pub fn scan_files(
             languages,
             kinds,
             criteria,
-        );
+        )
+        .with_only_regions(only_regions);
         super::select::mark(r, &loaded.dats, &sel, *one_game);
     }
     // The DATs were the biggest part of what the scan held: give the

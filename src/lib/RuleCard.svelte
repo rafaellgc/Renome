@@ -265,14 +265,16 @@
     return l.length > 4 ? `${l.slice(0, 4).join(" > ")} > …` : l.join(" > ");
   };
   /** The game selection in one line: kinds left out, languages, 1G1R. */
-  const selectionBrief = (r: { kinds: string; languages: string; oneGame: boolean; regions: string }, families: boolean) => {
+  const selectionBrief = (r: { kinds: string; onlyRegions: string; languages: string; oneGame: boolean; regions: string }, families: boolean) => {
     const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
     // Each kind by its first word ("Demo, trial…" is "demo").
     const short = (k: string) => t(`romKind_${k}` as Key).split(/,| \(| e | y | and | ou | or | o /)[0].trim().toLowerCase();
     const out = lines(r.kinds).filter((l) => l.endsWith("=never")).map((l) => short(l.slice(0, -6)));
     const langs = lines(r.languages);
+    const only = lines(r.onlyRegions);
     const parts: string[] = [];
     if (out.length) parts.push(t("romSelectOut", { kinds: out.join(", ") }));
+    if (only.length) parts.push(t("romSelectRegions", { regions: regionsBrief(r.onlyRegions).replaceAll(" > ", ", ") }));
     if (langs.length) parts.push(t("romSelectLangs", { langs: langs.join(", ") }));
     if (r.oneGame && families) parts.push(r.regions.trim() ? t("romSelectOne", { regions: regionsBrief(r.regions) }) : "1G1R");
     return parts.length ? parts.join(" · ") : t("romSelectAll");

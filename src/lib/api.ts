@@ -113,7 +113,7 @@ export const api = {
   /** Which DATs of the library know the files (`rom-recognize-progress` as it reads); null when stopped. */
   romRecognize: (dats: string[], paths: string[]) => invoke<RomRecognition | null>("rom_recognize", { dats, paths }),
   /** The regions and languages of a DAT's games, and whether it has families. */
-  romChoices: (dat: string) => invoke<{ families: boolean; regions: string[]; languages: string[]; kinds: [string, string, number, string][]; criteria: string[] }>("rom_choices", { dat }),
+  romChoices: (dat: string) => invoke<{ families: boolean; regions: string[]; regionCounts: Record<string, number>; languages: string[]; kinds: [string, string, number, string][]; criteria: string[] }>("rom_choices", { dat }),
   /** Examines the files of the list for the ROM rule (`rom-progress` as it reads); null when stopped. */
   romScan: (rule: Rule, paths: string[]) =>
     invoke<{ files: Record<string, RomFile>; totals: RomTotals } | null>("rom_scan", { rule, paths }),

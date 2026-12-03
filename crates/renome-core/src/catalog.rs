@@ -1379,6 +1379,13 @@ pub const RULES: &[RuleSpec] = &[
             ),
             o("outsideRegions", Kind::Bool, NO, "romOutsideRegions", None),
             o(
+                "onlyRegions",
+                Kind::Lines,
+                EMPTY,
+                "romOnlyRegions",
+                Some("romOnlyRegionsHint"),
+            ),
+            o(
                 "languages",
                 Kind::Lines,
                 EMPTY,

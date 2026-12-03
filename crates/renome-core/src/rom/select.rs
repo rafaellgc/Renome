@@ -166,6 +166,9 @@ pub struct Selection {
     /// Language codes wanted, in the order liked; empty: all. A game
     /// whose languages are known and none is in the list is left out.
     pub languages: Vec<String>,
+    /// The only regions wanted; empty: all. A game whose name shows
+    /// regions, none of them in the list, is left out.
+    pub only_regions: Vec<String>,
     pub accept: HashMap<Sort, Accept>,
     pub order: Vec<Criterion>,
 }
@@ -217,20 +220,41 @@ impl Selection {
             regions: lines(regions),
             outside_regions: outside,
             languages: lines(langs),
+            only_regions: Vec::new(),
             accept,
             order,
         }
     }
 
-    /// Whether anything is left out (a kind, a language): the selection
-    /// then counts for every DAT, with families or not.
+    /// The only regions wanted, one per line (see [`Selection::only_regions`]).
+    pub fn with_only_regions(mut self, regions: &str) -> Selection {
+        self.only_regions = regions
+            .lines()
+            .map(|l| l.trim().to_lowercase())
+            .filter(|l| !l.is_empty())
+            .collect();
+        self
+    }
+
+    /// Whether anything is left out (a kind, a region, a language): the
+    /// selection then counts for every DAT, with families or not.
     pub fn narrows(&self) -> bool {
-        self.accept.values().any(|a| *a == Accept::Never) || !self.languages.is_empty()
+        self.accept.values().any(|a| *a == Accept::Never)
+            || !self.languages.is_empty()
+            || !self.only_regions.is_empty()
     }
 
     /// Whether a game of these kinds and this name is left out.
     fn leaves_out(&self, sorts: &[Sort], p: &Parsed) -> bool {
         if sorts.iter().any(|s| self.accept[s] == Accept::Never) {
+            return true;
+        }
+        // A name that shows no region is kept; one that shows some stays
+        // when at least one of them is wanted.
+        if !self.only_regions.is_empty()
+            && !p.regions.is_empty()
+            && !p.regions.iter().any(|r| self.only_regions.contains(r))
+        {
             return true;
         }
         if self.languages.is_empty() {
@@ -401,6 +425,21 @@ pub fn regions_in(dat: &Dat) -> Vec<String> {
         .collect();
     set.sort_by_key(|r| REGIONS.iter().position(|x| x == r));
     set
+}
+
+/// How many games of the DAT show each region in their names.
+pub fn region_counts(dat: &Dat) -> HashMap<String, usize> {
+    let mut n: HashMap<String, usize> = HashMap::new();
+    for e in &dat.entries {
+        let regions: HashSet<String> = naming::of_entry(&e.name, &e.description)
+            .regions
+            .into_iter()
+            .collect();
+        for r in regions {
+            *n.entry(r).or_default() += 1;
+        }
+    }
+    n
 }
 
 /// Every language code the DAT's names say, sorted.
@@ -993,6 +1032,34 @@ mod tests {
         // A rule of before, with `fallback`, keeps the kind.
         let old = Selection::from_rule("", false, "", "beta=fallback", "");
         assert!(!old.narrows());
+    }
+
+    #[test]
+    fn only_regions_leave_out_games_with_none_of_them() {
+        let d = dat(&[
+            ("A (USA)", None),
+            ("B (USA, Europe)", None),
+            ("C (Japan, USA)", None),
+            ("D (Europe)", None),
+            ("E (Japan)", None),
+            ("F (Beta)", None),
+        ]);
+        let none = Selection::from_rule("", false, "", "", "");
+        assert!(!none.with_only_regions("").narrows());
+        let s = Selection::from_rule("", false, "", "", "").with_only_regions("USA\nbrazil");
+        assert!(s.narrows());
+        let out = leave_out(&d, &s);
+        let mut names: Vec<&str> = out.picks.keys().map(String::as_str).collect();
+        names.sort();
+        // At least one wanted region keeps a game; a name without any
+        // region is kept too.
+        assert_eq!(names, ["D (Europe)", "E (Japan)"]);
+        assert!(out.picks.values().all(|p| *p == Pick::Outside));
+        let counts = region_counts(&d);
+        assert_eq!(
+            (counts["usa"], counts["europe"], counts["japan"]),
+            (3, 2, 2)
+        );
     }
 
     #[test]

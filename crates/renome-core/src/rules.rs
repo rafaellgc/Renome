@@ -626,6 +626,11 @@ pub enum Rule {
         /// taken too, after every other.
         #[serde(default)]
         outside_regions: bool,
+        /// The only regions wanted, one per line (empty: all). A game whose
+        /// name shows regions, none of them in the list, is outside the
+        /// selection for any DAT; one with at least one of them stays.
+        #[serde(default)]
+        only_regions: String,
         /// The language codes wanted, in the order liked, one per line
         /// (empty: all). Games in none of them are outside the selection
         /// for any DAT; with one game per family, the order is a criterion.

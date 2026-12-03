@@ -225,6 +225,9 @@ pub struct Choices {
     pub families: bool,
     pub regions: Vec<String>,
     pub languages: Vec<String>,
+    /// How many games of the DAT show each region in their names.
+    #[serde(default)]
+    pub region_counts: std::collections::HashMap<String, usize>,
     /// The kinds of version the DAT's names have: each with what is done
     /// with it by default, how many games are of it and the first one's
     /// name (kinds no game is of are left out).
@@ -240,6 +243,7 @@ pub fn choices(dat: &Path) -> Result<Choices, String> {
         families: d.entries.iter().any(|e| e.parent.is_some()),
         regions: super::select::regions_in(&d),
         languages: super::select::languages_in(&d),
+        region_counts: super::select::region_counts(&d),
         kinds: super::select::kinds_in(&d)
             .into_iter()
             .filter(|(_, n, _)| *n > 0)

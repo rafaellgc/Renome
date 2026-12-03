@@ -45,6 +45,7 @@ export interface RomChoice {
   oneGame: boolean;
   regions: string;
   outsideRegions: boolean;
+  onlyRegions: string;
   languages: string;
   kinds: string;
   criteria: string;
@@ -407,7 +408,7 @@ export class Roms {
   #choiceNow(): RomChoice | null {
     const r = this.rule?.rule;
     if (r?.type !== "rom") return null;
-    return { oneGame: r.oneGame, regions: r.regions, outsideRegions: r.outsideRegions, languages: r.languages, kinds: r.kinds, criteria: r.criteria };
+    return { oneGame: r.oneGame, regions: r.regions, outsideRegions: r.outsideRegions, onlyRegions: r.onlyRegions, languages: r.languages, kinds: r.kinds, criteria: r.criteria };
   }
 
   #putChoice(c: RomChoice) {
@@ -454,7 +455,7 @@ export class Roms {
     const c = all[Roms.choiceKey(d)] ?? all[DEFAULT_CHOICE];
     // Nothing kept: the regions are filled from the DAT when the choice is
     // opened (see `RomSelect`).
-    this.#putChoice(c ?? { oneGame: false, regions: "", outsideRegions: false, languages: "", kinds: "", criteria: "" });
+    this.#putChoice(c ?? { oneGame: false, regions: "", outsideRegions: false, onlyRegions: "", languages: "", kinds: "", criteria: "" });
   }
 
   /** Adds DATs (files, folders of them, zips) to the library: each is

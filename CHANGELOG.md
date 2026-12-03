@@ -19,6 +19,12 @@ changed in the code between releases and is kept for the unreleased work.
 - ROMs, the exam no longer lists as incomplete a game that only shares tracks
   with one the list has whole (another region or revision of it), and every
   exam starts by dropping what the earlier one said.
+- ROMs, **Game selection** has a **Regions** choice, between the kinds of
+  version and the languages: the regions the DAT's names have, with their
+  game counts, all ticked; a game whose name shows only unticked regions is
+  left out for any DAT, one with at least one ticked region stays, and a
+  name with no region stays. It comes before 1G1R. In the rule it is
+  `onlyRegions`; the choice is kept per DAT and saved with the default.
 - ROMs, **My collections** shows the exam of what lies in the collection's
   own folder only: an exam of files elsewhere is no longer written as the
   collection's, and a collection with an empty folder shows none.

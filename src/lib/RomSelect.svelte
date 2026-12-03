@@ -77,6 +77,18 @@
         .map(([k]) => k),
     ),
   );
+  /** The regions wanted (the rule's list; empty: all of the DAT's). */
+  const onlyRegions = $derived(rule ? lines(rule.onlyRegions) : []);
+  const regionOn = (r: string) => !onlyRegions.length || onlyRegions.includes(r);
+  function setRegion(r: string, on: boolean) {
+    if (!rule || !choices) return;
+    const all = choices.regions;
+    const now = onlyRegions.length ? onlyRegions : all;
+    const next = on ? all.filter((x) => now.includes(x) || x === r) : now.filter((x) => x !== r);
+    // Every region wanted is the same as no list; the last one stays.
+    if (!next.length) return;
+    rule.onlyRegions = next.length === all.length ? "" : next.join("\n");
+  }
   function setKept(kind: string, kept: boolean) {
     if (!rule) return;
     const out = new Set(leftOut);
@@ -101,7 +113,7 @@
   // The choice is kept for the DAT in use as it is changed.
   $effect(() => {
     if (!rule) return;
-    void [rule.oneGame, rule.regions, rule.outsideRegions, rule.languages, rule.kinds, rule.criteria];
+    void [rule.oneGame, rule.regions, rule.outsideRegions, rule.onlyRegions, rule.languages, rule.kinds, rule.criteria];
     const id = setTimeout(() => untrack(() => roms.rememberChoice()), 400);
     return () => clearTimeout(id);
   });
@@ -208,6 +220,24 @@
                 </label>
               {/each}
             </div>
+          {/if}
+        </section>
+        <section class="panel">
+          <h3>{t("romOnlyRegions")}</h3>
+          <p class="hint">{t("romOnlyRegionsHint")}</p>
+          {#if !choices.regions.length}
+            <p class="muted small">{t("romOnlyRegionsNone")}</p>
+          {:else}
+            <div class="kinds">
+              {#each choices.regions as r (r)}
+                <label class="kind">
+                  <input type="checkbox" checked={regionOn(r)} disabled={regionOn(r) && onlyRegions.length === 1} onchange={(e) => setRegion(r, (e.currentTarget as HTMLInputElement).checked)} />
+                  <span class="name">{regionName(r)}</span>
+                  <span class="count">{num(choices.regionCounts?.[r] ?? 0)}</span>
+                </label>
+              {/each}
+            </div>
+            {#if onlyRegions.length}<button class="link" onclick={() => rule && (rule.onlyRegions = "")}>{t("romOnlyRegionsAll")}</button>{/if}
           {/if}
         </section>
         <section class="panel">
