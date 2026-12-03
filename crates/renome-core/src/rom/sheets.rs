@@ -58,6 +58,58 @@ fn stamp(m: &std::fs::Metadata) -> u64 {
         .map_or(0, |d| d.as_nanos() as u64)
 }
 
+fn load_index(file: Option<&PathBuf>) -> HashMap<String, Kept> {
+    file.and_then(|f| std::fs::read(f).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_index(file: Option<&PathBuf>, index: &HashMap<String, Kept>) {
+    let Some(f) = file else { return };
+    let Ok(bytes) = serde_json::to_vec(index) else {
+        return;
+    };
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tmp = f.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, f);
+    }
+}
+
+/// What the file holds, for the index (`None`: not readable).
+fn keep(p: &std::path::Path, m: &std::fs::Metadata) -> Option<Kept> {
+    let mut f = std::fs::File::open(p).ok()?;
+    let h = hash_stream(&mut f, true, &|_| true).ok().flatten()?;
+    Some(Kept {
+        size: m.len(),
+        time: stamp(m),
+        crc32: h.crc32,
+        md5: h.md5.map(|x| super::dat::hex(&x)),
+        sha1: h.sha1.map(|x| super::dat::hex(&x)),
+    })
+}
+
+/// Puts the sheets just copied into the library in the index, so the first
+/// scan does not have to read them: the hashes are taken as they arrive.
+pub fn index_files(paths: &[PathBuf]) {
+    let file = INDEX_FILE.lock().ok().and_then(|f| f.clone());
+    if file.is_none() {
+        return;
+    }
+    let mut index = load_index(file.as_ref());
+    for p in paths {
+        let Ok(m) = std::fs::metadata(p) else {
+            continue;
+        };
+        if let Some(k) = keep(p, &m) {
+            index.insert(p.to_string_lossy().into_owned(), k);
+        }
+    }
+    save_index(file.as_ref(), &index);
+}
+
 /// The track sheets the person keeps (the ones the project that made the
 /// DAT publishes): found by what they hold, never by name. A sheet a DAT
 /// lists and nobody has as listed is taken from here when a file of the
@@ -78,11 +130,7 @@ impl Library {
     /// The sheets under `lines` (files, or folders searched below).
     pub fn new(lines: &[PathBuf]) -> Library {
         let file = INDEX_FILE.lock().ok().and_then(|f| f.clone());
-        let mut index: HashMap<String, Kept> = file
-            .as_ref()
-            .and_then(|f| std::fs::read(f).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut index = load_index(file.as_ref());
         let mut dirty = false;
         let mut seen = std::collections::HashSet::new();
         let mut lib = Library::default();
@@ -103,17 +151,7 @@ impl Library {
             let kept = match index.get(&key) {
                 Some(k) if k.size == m.len() && k.time == time => k.clone(),
                 _ => {
-                    let read = std::fs::File::open(&p)
-                        .ok()
-                        .and_then(|mut f| hash_stream(&mut f, true, &|_| true).ok().flatten());
-                    let Some(h) = read else { continue };
-                    let k = Kept {
-                        size: m.len(),
-                        time,
-                        crc32: h.crc32,
-                        md5: h.md5.map(|x| super::dat::hex(&x)),
-                        sha1: h.sha1.map(|x| super::dat::hex(&x)),
-                    };
+                    let Some(k) = keep(&p, &m) else { continue };
                     index.insert(key, k.clone());
                     dirty = true;
                     k
@@ -134,17 +172,8 @@ impl Library {
         let before = index.len();
         index.retain(|k, _| seen.contains(k) || !roots.iter().any(|r| k.starts_with(r.as_str())));
         dirty |= index.len() != before;
-        if dirty
-            && let Some(f) = file
-            && let Ok(bytes) = serde_json::to_vec(&index)
-        {
-            if let Some(d) = f.parent() {
-                let _ = std::fs::create_dir_all(d);
-            }
-            let tmp = f.with_extension("tmp");
-            if std::fs::write(&tmp, bytes).is_ok() {
-                let _ = std::fs::rename(&tmp, &f);
-            }
+        if dirty {
+            save_index(file.as_ref(), &index);
         }
         lib
     }
@@ -425,6 +454,16 @@ mod index_tests {
         assert_eq!(lib.find(&want_of(wanted)), Some(dir.join("123.cue")));
         assert_eq!(lib.find(&want_of(b"FILE \"9999.bin\" BINARY\n")), None);
         assert!(index.is_file());
+        // Sheets copied in are indexed at once (nothing to read later).
+        let extra = dir.join("new.cue");
+        std::fs::write(&extra, b"FILE \"new.bin\" BINARY\n").unwrap();
+        index_files(std::slice::from_ref(&extra));
+        assert!(
+            std::fs::read_to_string(&index)
+                .unwrap()
+                .contains("/new.cue\"")
+        );
+        std::fs::remove_file(&extra).unwrap();
         // Second time: read from the index (even a file's content swapped
         // under the same size and time would not be re-read; a changed one
         // is).

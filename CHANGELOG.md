@@ -14,7 +14,8 @@ changed in the code between releases and is kept for the unreleased work.
   `library/dats/<project>/<system>/<version>/`, with choices and collections
   per version. "Keep several versions" does the same for any other project.
 - ROMs, track sheets are looked up by an index: what each `.cue`/`.gdi` holds
-  (size, CRC, MD5, SHA-1) is read once and kept in the cache (re-read only if
+  (size, CRC, MD5, SHA-1) is read once (when the sheet is copied into the
+  library, while it is at hand) and kept in the cache (re-read only if
   the file's size or time changes), so a library of tens of thousands is
   searched by hash instead of read again at each scan.
 - ROMs, **the library is the program's own**: a DAT added (a file, a zip as

@@ -342,6 +342,7 @@ fn sheet_set(src: &Path) -> (String, String) {
 /// zips) into `<library>/sheets/<project>/<system>/`.
 pub fn import_sheets(sources: &[PathBuf], library: &Path) -> SheetsImported {
     let mut out = SheetsImported::default();
+    let mut copied: Vec<PathBuf> = Vec::new();
     let root = library.join("sheets");
     let scratch = library.join(".incoming");
     for src in sources {
@@ -402,6 +403,7 @@ pub fn import_sheets(sources: &[PathBuf], library: &Path) -> SheetsImported {
                 out.reused += 1;
             } else if fs::copy(f, &to).is_ok() {
                 out.copied += 1;
+                copied.push(to);
             } else {
                 out.skipped
                     .push((f.display().to_string(), "romStoreCopy".into()));
@@ -409,6 +411,8 @@ pub fn import_sheets(sources: &[PathBuf], library: &Path) -> SheetsImported {
         }
         out.sets.push(format!("{project}/{system}"));
     }
+    // What each copy holds goes in the index now, while it is at hand.
+    super::sheets::index_files(&copied);
     let _ = fs::remove_dir_all(&scratch);
     out
 }
