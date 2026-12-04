@@ -703,6 +703,10 @@
       if (!ok) return;
     }
     // Moved into a collection's folder: the list then shows the collection.
+    // Whether the game rule is on is read now: after the renames the rules
+    // may be turned off (the option), and what the rule did is still to be
+    // told from the list.
+    const romRan = !!roms.rule;
     // (A collection opened, or its folder picked as the destination.)
     const bare = (d: string) => d.replace(/[\\/]+$/, "");
     const collectionDir =
@@ -763,8 +767,8 @@
       ].filter(Boolean).join(" · ");
       // The game rule may have moved or deleted files besides renaming:
       // what is no longer there leaves the list.
-      if (roms.rule) await api.dropVanished().catch(() => 0);
-      if (collectionDir && roms.rule) {
+      if (romRan) await api.dropVanished().catch(() => 0);
+      if (collectionDir && romRan) {
         // What stayed behind is off the list (it is still on the disk: add
         // its folder again to look at it); the collection's folder is
         // examined as when it is opened.
@@ -773,6 +777,8 @@
         await addPaths([collectionDir]);
         sendTo = { dir: collectionDir, copy: false };
         sendIsCollection = true;
+        // The collection is shown as when it is opened: its rule on.
+        for (const st of steps) if (st.rule.type === "rom") st.enabled = true;
         notice = kept;
         await roms.scan();
       }
