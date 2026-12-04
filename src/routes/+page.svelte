@@ -403,8 +403,13 @@
       const p = await api.preview(payload(), $state.snapshot(overrides), $state.snapshot(view), settings.warnWindows);
       if (run === previewRun) {
         preview = p;
-        // An empty list has nothing selected, whatever finished last.
+        // An empty list has nothing selected, whatever finished last; and
+        // what left the list is no longer selected.
         if (!p.total && selected.size) selected = new Set();
+        else if (selected.size) {
+          const here = new Set(p.items.map((i) => i.path));
+          if ([...selected].some((x) => !here.has(x))) selected = new Set([...selected].filter((x) => here.has(x)));
+        }
       }
       photosProgress = null;
     } catch (e) {
@@ -698,7 +703,12 @@
       if (!ok) return;
     }
     // Moved into a collection's folder: the list then shows the collection.
-    const collectionDir = sendIsCollection && sendTo && !sendTo.copy && preview.changed ? sendTo.dir : null;
+    // (A collection opened, or its folder picked as the destination.)
+    const bare = (d: string) => d.replace(/[\\/]+$/, "");
+    const collectionDir =
+      sendTo && !sendTo.copy && preview.changed && (sendIsCollection || roms.collections.some((c) => c.folder && bare(c.folder) === bare(sendTo!.dir)))
+        ? sendTo.dir
+        : null;
     busy = true;
     task = "rename";
     applyProgress = null;
