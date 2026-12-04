@@ -658,6 +658,8 @@ pub struct Counts {
     pub rom_fix: usize,
     /// Files no DAT knows, sent to the trash.
     pub rom_drop: usize,
+    /// Games kept where they are: identified, named right already, nothing to do to them.
+    pub rom_kept: usize,
     /// Track sheets put beside the games that lack them.
     pub rom_sheets: usize,
     /// Files with work besides the renames (named right already): what
@@ -882,6 +884,7 @@ impl Counts {
             ("confirmRomInside", self.rom_inside),
             ("confirmRomConvert", self.rom_convert),
             ("confirmRomDrop", self.rom_drop),
+            ("confirmRomKept", self.rom_kept),
             ("confirmRomSheets", self.rom_sheets),
         ])
     }
@@ -903,6 +906,7 @@ impl Jobs {
             rom_inside: self.rom_inside.len(),
             rom_fix: self.rom_fix.len(),
             rom_drop: self.rom_drop.len(),
+            rom_kept: 0,
             rom_sheets: self.rom_sheets.len(),
             rom_convert: self
                 .rom_format
@@ -1317,6 +1321,32 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
         c.rom_fix = rom_fix_jobs(&all).len();
         c.rom_sheets = rom_sheet_jobs(&all).len();
         c.rom_drop = rom_drop_jobs(preview, &going).len();
+        // The games the rule keeps as they are: told beside what it discards.
+        let packed: HashSet<PathBuf> = if rom.bool("pack") {
+            rom_pack_jobs(&all)
+                .into_iter()
+                .flat_map(|j| j.members.into_iter().map(|(p, _)| p))
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        c.rom_kept = preview
+            .items
+            .iter()
+            .filter(|i| {
+                !i.is_dir
+                    && i.status == Status::Unchanged
+                    && !i.unidentified
+                    && !discarded(i)
+                    && !packed.contains(&i.path)
+                    && i.rom.as_ref().is_some_and(|r| {
+                        r.fate == renome_core::rom::Fate::Identified
+                            && r.fix.is_none()
+                            && r.inside.is_empty()
+                            && r.sheets.is_empty()
+                    })
+            })
+            .count();
         if let Some(f) = rom_format(&rom) {
             c.rom_convert = rom_convert_count(&rom_convert_jobs(&all), f);
         }
@@ -3179,6 +3209,15 @@ mod tests {
             &Chosen::default(),
         );
         assert_eq!(c.rom_drop, 3);
+        // The one kept is packed, so it does not stay as it is…
+        assert_eq!(c.rom_kept, 0);
+        // …without packing, named right already, it is told as staying.
+        let c = counts(
+            &[json!({ "type": "rom", "pack": false })],
+            &p,
+            &Chosen::default(),
+        );
+        assert_eq!(c.rom_kept, 1);
         // One the person said to send anyway is not discarded.
         let mut keep = p.clone();
         keep.items
