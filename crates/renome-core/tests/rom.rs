@@ -2042,3 +2042,41 @@ fn two_zips_of_one_game_in_different_folders_send_only_one_to_the_collection() {
     );
     assert_eq!(p.changed, 1);
 }
+
+#[test]
+fn a_game_found_loose_and_in_a_zip_keeps_the_zip_and_leaves_the_loose_copy() {
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let a = bytes(2, 500);
+    let root = d.path().join("roms");
+    // The loose file sorts first by its path; the zip is the one kept.
+    std::fs::create_dir_all(root.join("a-loose")).unwrap();
+    std::fs::create_dir_all(root.join("z-zipped")).unwrap();
+    std::fs::write(root.join("a-loose").join("anything.bin"), &a).unwrap();
+    let mut z = zip::ZipWriter::new(
+        std::fs::File::create(root.join("z-zipped").join("Beta Run.zip")).unwrap(),
+    );
+    z.start_file("beta.rom", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    z.write_all(&a).unwrap();
+    z.finish().unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Beta Run"><rom name="beta.rom" size="{}" crc="{:08x}"/></game></datafile>"#,
+        a.len(),
+        crc32fast::hash(&a)
+    );
+    let dat_path = d.path().join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    let to = plan::SendTo {
+        dir: d.path().join("library"),
+        copy: false,
+    };
+    let p = rule_preview(&root, &rule(&dat_path, false), Some(to));
+    let sent: Vec<String> = p
+        .items
+        .iter()
+        .filter(|i| i.status == renome_core::plan::Status::Ok)
+        .map(|i| i.original.clone())
+        .collect();
+    assert_eq!(sent, vec!["Beta Run.zip".to_string()]);
+}

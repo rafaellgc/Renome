@@ -5,6 +5,9 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: of one game found both loose and in an archive, the archive is the copy
+  kept (and sent to a collection), so a zip that is already right is not left
+  behind while a loose file is packed.
 - ROMs: after moving into a collection's folder, the list shows the collection
   (its folder, examined) and no longer what stayed behind in the source
   folders; those files are untouched on the disk.

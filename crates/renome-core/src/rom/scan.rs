@@ -1512,7 +1512,11 @@ fn plan(
     // The games already given to a file (one file each): a second one of
     // the same game is a copy, wherever it is.
     let mut taken_games: HashSet<(String, String)> = HashSet::new();
-    for (path, parts) in &by_path {
+    // Archives first: of one game found loose and in an archive, the
+    // archive is the one kept (nothing to write), the loose file the copy.
+    let mut order: Vec<(&&Path, &Vec<&Found>)> = by_path.iter().collect();
+    order.sort_by_key(|(_, parts)| !parts.iter().any(|f| f.place.inner.is_some()));
+    for (path, parts) in order {
         let archive = parts.iter().any(|f| f.place.inner.is_some());
         // An archive with a whole game and files no DAT knows: it is named
         // for the game, and those files are left out when it is written
