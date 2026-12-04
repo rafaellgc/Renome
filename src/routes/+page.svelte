@@ -697,6 +697,8 @@
       });
       if (!ok) return;
     }
+    // Moved into a collection's folder: the list then shows the collection.
+    const collectionDir = sendIsCollection && sendTo && !sendTo.copy && preview.changed ? sendTo.dir : null;
     busy = true;
     task = "rename";
     applyProgress = null;
@@ -752,6 +754,18 @@
       // The game rule may have moved or deleted files besides renaming:
       // what is no longer there leaves the list.
       if (roms.rule) await api.dropVanished().catch(() => 0);
+      if (collectionDir && roms.rule) {
+        // What stayed behind is off the list (it is still on the disk: add
+        // its folder again to look at it); the collection's folder is
+        // examined as when it is opened.
+        const kept = notice;
+        await clearAll();
+        await addPaths([collectionDir]);
+        sendTo = { dir: collectionDir, copy: false };
+        sendIsCollection = true;
+        notice = kept;
+        await roms.scan();
+      }
       await refresh();
       checkIdentical();
       if (!r.errors.length && notice) done(notice);

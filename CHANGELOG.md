@@ -5,6 +5,9 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: after moving into a collection's folder, the list shows the collection
+  (its folder, examined) and no longer what stayed behind in the source
+  folders; those files are untouched on the disk.
 - ROMs, **sending to a collection**: games go straight into the collection's
   folder, without the subfolders they came from; only a folder template (or
   "a folder with the DAT's name") makes folders. A game already inside the
