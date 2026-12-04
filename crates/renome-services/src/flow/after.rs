@@ -287,6 +287,8 @@ pub struct Jobs {
     /// What the ROM rule discards (files no DAT knows, copies, versions outside the selection): where each is now;
     /// they go to the trash, or to the quarantine folder when it is on.
     pub rom_drop: Vec<PathBuf>,
+    /// The folders the files were added with: none above them is cleared.
+    pub rom_roots: Vec<PathBuf>,
     /// The quarantine folder for them (none: the trash).
     pub rom_quarantine: Option<PathBuf>,
     /// Track sheets the person's library has for games that lack them:
@@ -428,6 +430,37 @@ fn rom_drop_jobs(preview: &Preview, moved: &HashMap<PathBuf, PathBuf>) -> Vec<Pa
                 .unwrap_or_else(|| i.path.clone())
         })
         .collect()
+}
+
+/// The folders the discarded files were in, when nothing but empty folders
+/// is left in them (the files the rule kept went elsewhere): removed, and so
+/// the empty folders above, one by one, up to the folder the person added
+/// (`roots`: it goes too when empty, and nothing above it is touched). A
+/// folder that still holds a file is left as it is, and so is everything in
+/// it.
+fn prune_empty_folders(files: &[PathBuf], roots: &[PathBuf]) {
+    let has_file = |d: &Path| {
+        walkdir::WalkDir::new(d)
+            .into_iter()
+            .filter_map(Result::ok)
+            .any(|e| !e.file_type().is_dir())
+    };
+    let mut seen = HashSet::new();
+    for f in files {
+        let mut dir = f.parent();
+        while let Some(d) = dir {
+            if d.as_os_str().is_empty()
+                || !roots.iter().any(|r| d.starts_with(r))
+                || !seen.insert(d.to_path_buf())
+                || std::fs::symlink_metadata(d).is_ok_and(|m| !m.is_dir())
+                || has_file(d)
+                || std::fs::remove_dir_all(d).is_err()
+            {
+                break;
+            }
+            dir = d.parent();
+        }
+    }
 }
 
 fn rom_inside_jobs(pairs: &[Pair]) -> Vec<(PathBuf, Vec<(String, String)>)> {
@@ -1006,6 +1039,14 @@ pub fn plan_with(
         jobs.rom_fills = rom_fill_map(&pairs);
         jobs.rom_sheets = rom_sheet_jobs(&pairs);
         jobs.rom_drop = rom_drop_jobs(preview, moved);
+        jobs.rom_roots = preview
+            .items
+            .iter()
+            .filter(|i| discarded(i))
+            .filter_map(|i| i.root.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
         jobs.rom_quarantine = rom_quarantine(&k.rom);
         jobs.rom_format = rom_format(&k.rom);
         if jobs.rom_format.is_some() {
@@ -1640,7 +1681,11 @@ pub async fn run(
         w.out.lines = w.out.lines();
         return w.out;
     }
-    w.rom_drop(&jobs.rom_drop, jobs.rom_quarantine.as_deref());
+    w.rom_drop(
+        &jobs.rom_drop,
+        &jobs.rom_roots,
+        jobs.rom_quarantine.as_deref(),
+    );
     w.movie_sidecars(jobs.movie_sidecars).await;
     w.covers(jobs.covers).await;
     w.playlists(jobs.playlists);
@@ -1813,7 +1858,12 @@ impl Work<'_> {
     /// The files no DAT knows go to the quarantine folder (moved, and
     /// undone from the History) or, without one, to the trash (which keeps
     /// them: they can be put back from there).
-    fn rom_drop(&mut self, files: &[PathBuf], quarantine: Option<&Path>) {
+    fn rom_drop(&mut self, files: &[PathBuf], roots: &[PathBuf], quarantine: Option<&Path>) {
+        self.rom_discard(files, quarantine);
+        prune_empty_folders(files, roots);
+    }
+
+    fn rom_discard(&mut self, files: &[PathBuf], quarantine: Option<&Path>) {
         if let Some(dir) = quarantine {
             let ops: Vec<renome_core::apply::Operation> = files
                 .iter()
@@ -3053,6 +3103,37 @@ mod tests {
         ]))
         .unwrap();
         renome_core::preview(&files, &steps, &HashMap::new(), &view)
+    }
+
+    #[test]
+    fn folders_left_with_nothing_but_empty_folders_are_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("added");
+        let gone = root.join("a").join("b");
+        std::fs::create_dir_all(&gone).unwrap();
+        std::fs::create_dir_all(root.join("a").join("empty").join("deeper")).unwrap();
+        std::fs::create_dir_all(root.join("keeps")).unwrap();
+        std::fs::write(root.join("keeps").join("x.txt"), b"x").unwrap();
+        std::fs::create_dir_all(root.join("keeps").join("sub")).unwrap();
+        // The discarded files were in `a/b` and in `keeps`.
+        prune_empty_folders(
+            &[gone.join("junk.txt"), root.join("keeps").join("y.txt")],
+            &[root.clone()],
+        );
+        assert!(!root.join("a").exists(), "a and all its empty folders go");
+        assert!(root.join("keeps").join("x.txt").exists());
+        assert!(
+            root.join("keeps").join("sub").exists(),
+            "a folder with a file is left whole"
+        );
+        // The folder added goes when nothing is left in it; what is above stays.
+        std::fs::remove_file(root.join("keeps").join("x.txt")).unwrap();
+        prune_empty_folders(&[root.join("keeps").join("x.txt")], &[root.clone()]);
+        assert!(!root.exists() && d.path().exists());
+        std::fs::create_dir_all(root.join("z")).unwrap();
+        // Without a root nothing is cleared.
+        prune_empty_folders(&[root.join("z").join("j")], &[]);
+        assert!(root.join("z").exists());
     }
 
     #[test]

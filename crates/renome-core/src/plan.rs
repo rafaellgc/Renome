@@ -267,6 +267,10 @@ pub struct PreviewItem {
     /// [`Operation::within`]).
     #[serde(skip)]
     pub within: Option<PathBuf>,
+    /// The folder it was added with, always (what the game rule never
+    /// clears folders above).
+    #[serde(skip)]
+    pub root: Option<PathBuf>,
     /// With a photo rule, a photo's or video's date came from (`none`:
     /// it has none and stays as it is).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2813,6 +2817,7 @@ impl<'a> Batch<'a> {
             drawn,
             lookup_name,
             within: view.send_to.as_ref().map(|_| file.base.clone()),
+            root: Some(file.base.clone()),
             photo_date: self.photo_groups.get(file.path.as_path()).map(|_| {
                 self.photos
                     .get(file.path.as_path())

@@ -2436,7 +2436,7 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   *outside* the selection (`Pick::Outside`, not renamed first) and an archive
   with only part of a game, nothing else, when another file holds the game
   whole (the scan turns it *repeated*), unless the person said to send them
-  anyway. Copying (`Preview::copy`) discards nothing. They go to the Trash, or, with
+  anyway. Copying (`Preview::copy`) discards nothing. After the discard (`prune_empty_folders`) the folders the discarded files were in, up to and including the folder added with (`PreviewItem::root`, never above it), are removed when no file is left in them (only empty folders). They go to the Trash, or, with
   `unknownQuarantine` and `unknownDir`, are moved there (undone by the
   History; the Trash is not). What is discarded is out of `pairs`, so the
   packing and the rewriting of archives only see what is left; the old
