@@ -289,6 +289,9 @@ pub struct Jobs {
     pub rom_drop: Vec<PathBuf>,
     /// The folders the files were added with: none above them is cleared.
     pub rom_roots: Vec<PathBuf>,
+    /// The files of the rule, where they were: their folders are cleared of
+    /// the empty ones at the end.
+    pub rom_prune: Vec<PathBuf>,
     /// The quarantine folder for them (none: the trash).
     pub rom_quarantine: Option<PathBuf>,
     /// Track sheets the person's library has for games that lack them:
@@ -1043,14 +1046,22 @@ pub fn plan_with(
         jobs.rom_fills = rom_fill_map(&pairs);
         jobs.rom_sheets = rom_sheet_jobs(&pairs);
         jobs.rom_drop = rom_drop_jobs(preview, moved);
-        jobs.rom_roots = preview
-            .items
-            .iter()
-            .filter(|i| discarded(i))
-            .filter_map(|i| i.root.clone())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
+        // The folders the games and what is discarded came from are looked at
+        // when everything is done (copying leaves them as they are).
+        if !preview.copy {
+            let mine = || {
+                preview
+                    .items
+                    .iter()
+                    .filter(|i| !i.is_dir && i.rom.is_some())
+            };
+            jobs.rom_prune = mine().map(|i| i.path.clone()).collect();
+            jobs.rom_roots = mine()
+                .filter_map(|i| i.root.clone())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+        }
         jobs.rom_quarantine = rom_quarantine(&k.rom);
         jobs.rom_format = rom_format(&k.rom);
         if jobs.rom_format.is_some() {
@@ -1772,6 +1783,7 @@ pub async fn run(
         .cloned()
         .collect();
     w.rom_left(&archives_left, &rewritten, jobs.rom_copy);
+    prune_empty_folders(&jobs.rom_prune, &jobs.rom_roots);
     host.report("after-stage", json!({ "stage": Value::Null }));
     w.out.lines = w.out.lines();
     w.out
@@ -1889,8 +1901,8 @@ impl Work<'_> {
     /// undone from the History) or, without one, to the trash (which keeps
     /// them: they can be put back from there).
     fn rom_drop(&mut self, files: &[PathBuf], roots: &[PathBuf], quarantine: Option<&Path>) {
+        let _ = roots;
         self.rom_discard(files, quarantine);
-        prune_empty_folders(files, roots);
     }
 
     fn rom_discard(&mut self, files: &[PathBuf], quarantine: Option<&Path>) {
