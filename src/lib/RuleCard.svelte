@@ -635,11 +635,8 @@
         <label class="check"><input type="checkbox" bind:checked={r.untrim} /> <span>{label("untrim")}<small>{optHint("untrim")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.unswap} /> <span>{label("unswap")}<small>{optHint("unswap")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.unheader} /> <span>{label("unheader")}<small>{optHint("unheader")}</small></span></label>
-        <label class="check"><input type="checkbox" bind:checked={r.dropUnknown} /> <span>{label("dropUnknown")}<small>{optHint("dropUnknown")}</small></span></label>
-        {#if r.dropUnknown}
-          <label class="check sub"><input type="checkbox" bind:checked={r.unknownQuarantine} /> <span>{label("unknownQuarantine")}<small>{optHint("unknownQuarantine")}</small></span></label>
-          {#if r.unknownQuarantine}<div class="sub"><RomPath label={label("unknownDir")} bind:value={r.unknownDir} /></div>{/if}
-        {/if}
+        <label class="check"><input type="checkbox" bind:checked={r.unknownQuarantine} /> <span>{label("unknownQuarantine")}<small>{optHint("unknownQuarantine")}</small></span></label>
+        {#if r.unknownQuarantine}<div class="sub"><RomPath label={label("unknownDir")} bind:value={r.unknownDir} /></div>{/if}
         <h4 class="sect">{t("sectFolders")}</h4>
         <p class="hint top">{t("romFoldersSectHint")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.byDat} /> <span>{label("byDat")}<small>{optHint("byDat")}</small></span></label>

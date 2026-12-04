@@ -1043,6 +1043,25 @@ fn place_own_folders(
     }
 }
 
+/// A version outside the Game rule's selection is discarded (after the
+/// renames), so it is not renamed first: it stays as it is. One the person
+/// said to send anyway is not held.
+fn hold_outside_the_selection(items: &mut [PreviewItem]) {
+    for i in items.iter_mut().filter(|i| {
+        !i.unidentified_ok
+            && i.status == Status::Ok
+            && i.rom.as_ref().is_some_and(|r| {
+                r.fate == crate::rom::Fate::Identified
+                    && r.pick == Some(crate::rom::select::Pick::Outside)
+            })
+    }) {
+        i.new_name = i.original.clone();
+        i.dest = None;
+        i.folder = None;
+        i.status = Status::Unchanged;
+    }
+}
+
 /// Sent elsewhere: the files no rule (or song) gave a folder keep the
 /// subfolders below the folder they were added with.
 fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo, view: &View) {
@@ -1927,6 +1946,7 @@ fn place_folders(
     if let Some(s) = &view.send_to {
         send_rest(items, files, s, view);
     }
+    hold_outside_the_selection(items);
     if photos_named {
         number_shots(items, photos, photo_groups, &view.identical);
     }
@@ -5493,8 +5513,7 @@ mod tests {
             only: String::new(),
             rule: serde_json::from_value(serde_json::json!({
                 "type": "rom", "oneGame": true, "outsideRegions": true,
-                "pack": true, "packAs": "zip", "archiveName": "{game}", "looseName": "{file}",
-                "dropUnknown": true
+                "pack": true, "packAs": "zip", "archiveName": "{game}", "looseName": "{file}"
             }))
             .unwrap(),
         }];

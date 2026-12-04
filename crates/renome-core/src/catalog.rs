@@ -1342,13 +1342,6 @@ pub const RULES: &[RuleSpec] = &[
                 Some("romSheetsHint"),
             ),
             o(
-                "dropUnknown",
-                Kind::Bool,
-                NO,
-                "romDropUnknown",
-                Some("romDropUnknownHint"),
-            ),
-            o(
                 "unknownQuarantine",
                 Kind::Bool,
                 NO,

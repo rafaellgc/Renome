@@ -166,7 +166,8 @@ fn pairs<'a>(
         .items
         .iter()
         // Held back (sent to another folder, it stays): nothing is written.
-        .filter(|i| !i.unidentified)
+        // What the Game rule discards is not worked on either.
+        .filter(|i| !i.unidentified && !discarded(i))
         .filter_map(|i| match moved.get(&i.path) {
             Some(to) => Some(Pair {
                 from: &i.path,
@@ -283,7 +284,7 @@ pub struct Jobs {
     /// Loose ROMs written as the DAT's file: where each is now, where it
     /// goes, and what it needs (ROM rule).
     pub rom_fix: Vec<(PathBuf, PathBuf, renome_core::rom::headers::Fix)>,
-    /// Files no DAT knows (ROM rule's `dropUnknown`): where each is now;
+    /// What the ROM rule discards (files no DAT knows, copies, versions outside the selection): where each is now;
     /// they go to the trash, or to the quarantine folder when it is on.
     pub rom_drop: Vec<PathBuf>,
     /// The quarantine folder for them (none: the trash).
@@ -394,20 +395,34 @@ fn rom_quarantine(rom: &Opts) -> Option<PathBuf> {
     (rom.bool("unknownQuarantine") && !dir.trim().is_empty()).then(|| PathBuf::from(dir.trim()))
 }
 
-/// The files no DAT knows (where they are after the renames): the rule
-/// sends them to the trash. Only what the scan found unknown: a file not
-/// looked at yet, left out, unreadable or only partly known stays.
-fn rom_drop_jobs(pairs: &[Pair]) -> Vec<PathBuf> {
-    pairs
-        .iter()
-        .filter(|p| !p.item.is_dir)
-        .filter(|p| {
-            p.item
-                .rom
-                .as_ref()
-                .is_some_and(|r| r.fate == renome_core::rom::Fate::Unknown)
+/// What the Game rule does not keep: the files no DAT knows, the copies of
+/// a game another file already has, and the versions the selection leaves
+/// out. (A file the person said to send anyway is kept.) Only what the scan
+/// found so: a file not looked at yet, left out, unreadable or only partly
+/// known stays.
+pub(crate) fn discarded(i: &PreviewItem) -> bool {
+    use renome_core::rom::{Fate, select::Pick};
+    !i.is_dir
+        && !i.unidentified_ok
+        && i.rom.as_ref().is_some_and(|r| match r.fate {
+            Fate::Unknown | Fate::Repeated => true,
+            Fate::Identified => r.pick == Some(Pick::Outside),
+            _ => false,
         })
-        .map(|p| p.now().clone())
+}
+
+/// The files the rule discards (where they are after the renames).
+fn rom_drop_jobs(preview: &Preview, moved: &HashMap<PathBuf, PathBuf>) -> Vec<PathBuf> {
+    preview
+        .items
+        .iter()
+        .filter(|i| discarded(i))
+        .map(|i| {
+            moved
+                .get(&i.path)
+                .cloned()
+                .unwrap_or_else(|| i.path.clone())
+        })
         .collect()
 }
 
@@ -706,17 +721,12 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
             .count()
     };
     let (held_partial, held_extras) = (held(Fate::Partial), held(Fate::Extras));
-    // Versions outside the one-game-per-title choice stay too.
-    let held_outside = preview
+    // What the rule discards (unknown files, copies, versions outside the
+    // selection) is told apart: it does not stay, it goes.
+    let discarded_held = preview
         .items
         .iter()
-        .filter(|i| {
-            i.unidentified
-                && i.rom.as_ref().is_some_and(|r| {
-                    r.fate == Fate::Identified
-                        && r.pick == Some(renome_core::rom::select::Pick::Outside)
-                })
-        })
+        .filter(|i| i.unidentified && discarded(i))
         .count();
     // The games of loose files the list holds only part of.
     let incomplete: HashSet<(&str, &str)> = preview
@@ -726,12 +736,11 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
         .filter(|r| r.fate == Fate::Identified && r.missing > 0)
         .map(|r| (r.dat.as_str(), r.game.as_str()))
         .collect();
-    let unidentified = preview.unidentified - held_partial - held_extras - held_outside;
+    let unidentified = preview.unidentified - held_partial - held_extras - discarded_held;
     let held_lines = lines(&[
         ("confirmUnidentified", unidentified),
         ("confirmRomHeldPartial", held_partial),
         ("confirmRomHeldExtras", held_extras),
-        ("confirmRomHeldOutside", held_outside),
     ]);
     let mut said = counts.lines.clone();
     said.extend(lines(&[
@@ -970,10 +979,8 @@ pub fn plan_with(
         jobs.rom_inside = rom_inside_jobs(&pairs);
         jobs.rom_fills = rom_fill_map(&pairs);
         jobs.rom_sheets = rom_sheet_jobs(&pairs);
-        if k.rom.bool("dropUnknown") {
-            jobs.rom_drop = rom_drop_jobs(&pairs);
-            jobs.rom_quarantine = rom_quarantine(&k.rom);
-        }
+        jobs.rom_drop = rom_drop_jobs(preview, moved);
+        jobs.rom_quarantine = rom_quarantine(&k.rom);
         jobs.rom_format = rom_format(&k.rom);
         if jobs.rom_format.is_some() {
             jobs.rom_convert = rom_convert_jobs(&pairs);
@@ -1242,11 +1249,7 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
         c.rom_inside = rom_inside_jobs(&all).len();
         c.rom_fix = rom_fix_jobs(&all).len();
         c.rom_sheets = rom_sheet_jobs(&all).len();
-        c.rom_drop = if rom.bool("dropUnknown") {
-            rom_drop_jobs(&all).len()
-        } else {
-            0
-        };
+        c.rom_drop = rom_drop_jobs(preview, &going).len();
         if let Some(f) = rom_format(&rom) {
             c.rom_convert = rom_convert_count(&rom_convert_jobs(&all), f);
         }
@@ -2984,6 +2987,101 @@ mod tests {
         assert!(!Opts::of(&rules, "movie").bool("nfo"));
     }
 
+    /// Files with a result each, for the rule `{ "type": "rom", "pack": true }`:
+    /// (name, fate, pick). Returns the preview.
+    fn discard_preview(
+        d: &Path,
+        list: &[(
+            &str,
+            renome_core::rom::Fate,
+            Option<renome_core::rom::select::Pick>,
+        )],
+    ) -> Preview {
+        for (n, _, _) in list {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        let files = renome_core::scan(
+            &[d.to_path_buf()],
+            &renome_core::ScanOptions::default(),
+            &HashSet::new(),
+        )
+        .files;
+        let mut view = renome_core::View::default();
+        for (n, fate, pick) in list {
+            view.roms.insert(
+                d.join(n),
+                renome_core::rom::FileResult {
+                    fate: *fate,
+                    dat: "Sistema".into(),
+                    game: (*n).into(),
+                    item: "item".into(),
+                    pack: "Jogo".into(),
+                    game_files: 1,
+                    pick: pick.clone(),
+                    ..Default::default()
+                },
+            );
+        }
+        let steps: Vec<renome_core::Step> = serde_json::from_value(json!([
+            { "enabled": true, "only": "", "rule": { "type": "rom", "pack": true } }
+        ]))
+        .unwrap();
+        renome_core::preview(&files, &steps, &HashMap::new(), &view)
+    }
+
+    #[test]
+    fn the_rule_discards_unknown_copies_and_versions_outside_the_selection() {
+        use renome_core::rom::{Fate, select::Pick};
+        let d = tempfile::tempdir().unwrap();
+        let p = discard_preview(
+            d.path(),
+            &[
+                ("a-kept.bin", Fate::Identified, Some(Pick::Keep)),
+                ("b-unknown.bin", Fate::Unknown, None),
+                ("c-copy.bin", Fate::Repeated, None),
+                ("d-outside.bin", Fate::Identified, Some(Pick::Outside)),
+                ("e-partial.bin", Fate::Partial, None),
+            ],
+        );
+        let mut names: Vec<String> = rom_drop_jobs(&p, &HashMap::new())
+            .iter()
+            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["b-unknown.bin", "c-copy.bin", "d-outside.bin"]);
+        // Only what is left is worked on (packed, renamed inside…).
+        let left: Vec<String> = pairs(&p, &HashMap::new(), &HashSet::new())
+            .iter()
+            .map(|x| x.item.original.clone())
+            .collect();
+        assert!(left.contains(&"a-kept.bin".to_string()), "{left:?}");
+        for gone in ["b-unknown.bin", "c-copy.bin", "d-outside.bin"] {
+            assert!(!left.contains(&gone.to_string()), "{gone} in {left:?}");
+        }
+        // The version outside the selection is not renamed on its way out.
+        let outside = p
+            .items
+            .iter()
+            .find(|i| i.original == "d-outside.bin")
+            .unwrap();
+        assert_eq!(outside.status, Status::Unchanged);
+        // Nor does it count for the Rename button.
+        let c = counts(
+            &[json!({ "type": "rom", "pack": true })],
+            &p,
+            &Chosen::default(),
+        );
+        assert_eq!(c.rom_drop, 3);
+        // One the person said to send anyway is not discarded.
+        let mut keep = p.clone();
+        keep.items
+            .iter_mut()
+            .find(|i| i.original == "b-unknown.bin")
+            .unwrap()
+            .unidentified_ok = true;
+        assert_eq!(rom_drop_jobs(&keep, &HashMap::new()).len(), 2);
+    }
+
     fn unknown_case(
         quarantine: bool,
     ) -> (tempfile::TempDir, renome_core::History, PathBuf, PathBuf) {
@@ -3011,13 +3109,15 @@ mod tests {
             );
         }
         let steps: Vec<renome_core::Step> = serde_json::from_value(json!([
-            { "enabled": true, "only": "", "rule": { "type": "rom", "dropUnknown": true } }
+            { "enabled": true, "only": "", "rule": { "type": "rom" } }
         ]))
         .unwrap();
         let preview = renome_core::preview(&files, &steps, &HashMap::new(), &view);
-        let pairs = pairs(&preview, &HashMap::new(), &HashSet::new());
         // Only what the scan found unknown goes.
-        assert_eq!(rom_drop_jobs(&pairs), vec![unknown.clone()]);
+        assert_eq!(
+            rom_drop_jobs(&preview, &HashMap::new()),
+            vec![unknown.clone()]
+        );
         let q = d.path().join("quarentena");
         let (mb, dg, ol) = (
             crate::musicbrainz::Client::default(),

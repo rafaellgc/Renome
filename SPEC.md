@@ -2428,7 +2428,17 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   the DAT gives it (nothing when the name is right), a repeated one keeps
   its own, the others are left alone, and each carries the state of its
   game as a tag (*incomplete game: N missing* beside the DAT's, *incomplete:
-  N missing*, *leftovers: N*). With `byDat` the file goes into a folder
+  N missing*, *leftovers: N*). **Discard:** the rule keeps at most the
+  games the DAT lists that the selection leaves in; with the renames it
+  discards (`flow::after::discarded`) the files *unknown*, the copies
+  (*repeated*: the same content, or a second file of a game that already has
+  one, an archive being kept over a loose file) and the identified versions
+  *outside* the selection (`Pick::Outside`, not renamed first), unless the
+  person said to send them anyway. They go to the Trash, or, with
+  `unknownQuarantine` and `unknownDir`, are moved there (undone by the
+  History; the Trash is not). What is discarded is out of `pairs`, so the
+  packing and the rewriting of archives only see what is left; the old
+  `dropUnknown` option no longer exists (always on). With `byDat` the file goes into a folder
   named for its DAT, inside the folder it was added with (with a
   destination, inside the destination); one already there stays.
 - **Pack** (`pack`): after the renames, each game whose every file (that

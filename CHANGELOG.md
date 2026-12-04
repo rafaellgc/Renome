@@ -5,6 +5,12 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs, **discard by default**: the Game rule now discards (Trash, or the
+  folder chosen under "Keep what is left over in a folder") what it does not
+  keep: files no DAT knows, repeated copies of a game and versions outside the
+  selection. The option "Delete unknown files when renaming" is gone (always
+  on); only what is left is renamed, packed and sent. Saved rules that had it
+  off now discard too.
 - ROMs: of one game found both loose and in an archive, the archive is the copy
   kept (and sent to a collection), so a zip that is already right is not left
   behind while a loose file is packed.

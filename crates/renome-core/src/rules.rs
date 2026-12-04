@@ -589,16 +589,13 @@ pub enum Rule {
         /// are never counted as missing either way).
         #[serde(default)]
         show_nodump: bool,
-        /// Files no DAT knows are sent to the trash as the list is renamed
-        /// (only what the scan found unknown).
-        #[serde(default)]
-        drop_unknown: bool,
         /// Where the track sheets (`.cue`, `.gdi`) are kept, one path per
         /// line: a game that lacks only a sheet the DAT lists gets the one
         /// that is exactly it, as it is named.
         #[serde(default)]
         sheets: String,
-        /// Instead of the trash, the unknown files are moved to
+        /// Instead of the trash, what the rule discards (files no DAT knows,
+        /// copies, versions outside the selection) is moved to
         /// `unknown_dir` (a quarantine; undone from the History).
         #[serde(default)]
         unknown_quarantine: bool,

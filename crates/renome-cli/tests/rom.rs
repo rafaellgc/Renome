@@ -226,10 +226,8 @@ fn rename_asks_applies_and_is_undone() {
     let (code, out, err) = p.run(&["--json", "rom", "rename", dir, "--dat", &p.dat(), "--yes"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(json(&out)["renamed"].as_u64(), Some(2));
-    assert_eq!(
-        p.names(&files),
-        vec!["Alpha Tale.bin", "junk.txt", "sub/Beta Run.bin"]
-    );
+    // The file no DAT knows is discarded (to the Trash) with the renames.
+    assert_eq!(p.names(&files), vec!["Alpha Tale.bin", "sub/Beta Run.bin"]);
     // Again: nothing to do.
     let (code, out, _) = p.run(&["--json", "rom", "rename", dir, "--dat", &p.dat(), "--yes"]);
     assert_eq!(code, 0);
@@ -237,7 +235,10 @@ fn rename_asks_applies_and_is_undone() {
 
     let (code, _, err) = p.run(&["undo", "last"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(p.names(&files), before);
+    // Everything comes back but the file discarded to the Trash.
+    let mut kept = before.clone();
+    kept.retain(|n| n != "junk.txt");
+    assert_eq!(p.names(&files), kept);
 }
 
 #[test]
@@ -270,7 +271,10 @@ fn paths_given_relative_are_undone_from_anywhere() {
         let (code, _, err) = p.run_in(&other, &["undo", id.as_str().unwrap()]);
         assert_eq!(code, 0, "{err}");
     }
-    assert_eq!(p.names(&files), before);
+    // Everything comes back but the file discarded to the Trash.
+    let mut kept = before.clone();
+    kept.retain(|n| n != "junk.txt");
+    assert_eq!(p.names(&files), kept);
     assert_eq!(
         std::fs::read(other.join("files/Alpha Tale.bin")).unwrap(),
         b"bait"
@@ -388,15 +392,14 @@ fn the_rule_names_the_files_in_the_preview_and_apply() {
     let after = p.names(&p.files());
     assert!(after.contains(&"Alpha Tale.bin".to_string()), "{after:?}");
     assert!(after.contains(&"sub/Beta Run.bin".to_string()), "{after:?}");
-    assert!(after.contains(&"junk.txt".to_string()), "{after:?}");
+    assert!(!after.contains(&"junk.txt".to_string()), "{after:?}");
 }
 
 #[test]
-fn with_a_destination_the_unknown_stay_unless_told() {
-    let p = Place::new("rule-to");
-    let files = p.files();
-    let library = p.root.join("library");
-    let run = |extra: &[&str]| {
+fn with_a_destination_the_unknown_are_discarded_unless_told() {
+    let run = |p: &Place, extra: &[&str]| {
+        let files = p.files();
+        let library = p.root.join("library");
         let mut args = vec![
             "apply",
             files.to_str().unwrap(),
@@ -406,26 +409,26 @@ fn with_a_destination_the_unknown_stay_unless_told() {
             library.to_str().unwrap(),
             "--yes",
         ];
-        args[3] = Box::leak(rule(&p).into_boxed_str());
+        args[3] = Box::leak(rule(p).into_boxed_str());
         args.extend_from_slice(extra);
         p.run(&args)
     };
-    let (code, out, err) = run(&[]);
+    let p = Place::new("rule-to");
+    let library = p.root.join("library");
+    let (code, out, err) = run(&p, &[]);
     assert!(code == 0 || code == 2, "{code} {err}\n{out}");
     assert!(
         library.join("Alpha Tale.bin").is_file(),
         "{:?}",
         p.names(&library)
     );
-    // The file nothing knew stays where it was, and the output says so.
-    assert!(p.files().join("junk.txt").is_file());
+    // The file nothing knew is discarded (to the Trash), not sent.
+    assert!(!p.files().join("junk.txt").exists());
     assert!(!library.join("junk.txt").exists());
-    assert!(
-        format!("{out}{err}").contains("not identified"),
-        "{out}\n{err}"
-    );
-    // With the flag it goes too, under its own name.
-    let (code, out, err) = run(&["--move-unidentified"]);
+    // With the flag it is sent instead, under its own name.
+    let p = Place::new("rule-to-all");
+    let library = p.root.join("library");
+    let (code, out, err) = run(&p, &["--move-unidentified"]);
     assert!(code == 0 || code == 2, "{code} {err}\n{out}");
     assert!(
         library.join("junk.txt").is_file(),
