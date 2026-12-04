@@ -2080,3 +2080,45 @@ fn a_game_found_loose_and_in_a_zip_keeps_the_zip_and_leaves_the_loose_copy() {
         .collect();
     assert_eq!(sent, vec!["Beta Run.zip".to_string()]);
 }
+
+#[test]
+fn an_archive_with_part_of_a_game_is_a_copy_when_another_file_has_it_whole() {
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (bytes(1, 300), bytes(2, 200));
+    let root = d.path().join("roms");
+    std::fs::create_dir_all(&root).unwrap();
+    let zip = |name: &str, files: &[(&str, &Vec<u8>)]| {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(root.join(name)).unwrap());
+        for (n, data) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+    };
+    zip("Two Parts.zip", &[("a.rom", &a), ("b.rom", &b)]);
+    zip("part.zip", &[("a.rom", &a)]);
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Two Parts"><rom name="a.rom" size="300" crc="{:08x}"/><rom name="b.rom" size="200" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&b)
+    );
+    let dat_path = d.path().join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    let fate_of = |p: &renome_core::Preview, name: &str| {
+        p.items
+            .iter()
+            .find(|i| i.original == name)
+            .and_then(|i| i.rom.as_ref().map(|r| r.fate))
+            .unwrap()
+    };
+    let p = rule_preview(&root, &rule(&dat_path, false), None);
+    assert_eq!(fate_of(&p, "Two Parts.zip"), Fate::Identified);
+    // The whole one is there: the part is one more copy.
+    assert_eq!(fate_of(&p, "part.zip"), Fate::Repeated);
+    // Without the whole one, the part stays a game to complete.
+    std::fs::remove_file(root.join("Two Parts.zip")).unwrap();
+    let p = rule_preview(&root, &rule(&dat_path, false), None);
+    assert_eq!(fate_of(&p, "part.zip"), Fate::Partial);
+}

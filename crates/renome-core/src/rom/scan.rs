@@ -1699,6 +1699,24 @@ fn plan(
             }
         }
     }
+    // A game some file already holds whole: an archive with only part of it
+    // (and nothing else: no leftovers, no other game's files, which would
+    // be lost) is one more copy, not a game to complete.
+    for r in report.files.values_mut() {
+        if r.fate == Fate::Partial
+            && r.extra == 0
+            && !r.game.is_empty()
+            && taken_games.contains(&(r.dat.clone(), r.game.clone()))
+        {
+            r.fate = Fate::Repeated;
+            r.name = None;
+            r.fix = None;
+            r.inside.clear();
+            r.sheets.clear();
+            r.missing = 0;
+            r.extra = 0;
+        }
+    }
     // Conflicts: a name already taken, or asked twice.
     let froms: HashSet<PathBuf> = wanted_ops.iter().map(|o| o.0.clone()).collect();
     let mut targets: HashSet<PathBuf> = HashSet::new();

@@ -5,6 +5,9 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: an archive with only part of a game (and nothing else) is a copy, and is
+  discarded, when another file holds the game whole; copying never discards
+  anything from the source.
 - ROMs, **discard by default**: the Game rule now discards (Trash, or the
   folder chosen under "Keep what is left over in a folder") what it does not
   keep: files no DAT knows, repeated copies of a game and versions outside the

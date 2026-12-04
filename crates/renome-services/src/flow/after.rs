@@ -413,6 +413,10 @@ pub(crate) fn discarded(i: &PreviewItem) -> bool {
 
 /// The files the rule discards (where they are after the renames).
 fn rom_drop_jobs(preview: &Preview, moved: &HashMap<PathBuf, PathBuf>) -> Vec<PathBuf> {
+    // Copying leaves the source as it is: what is not kept is just not copied.
+    if preview.copy {
+        return Vec::new();
+    }
     preview
         .items
         .iter()
@@ -722,12 +726,32 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
     };
     let (held_partial, held_extras) = (held(Fate::Partial), held(Fate::Extras));
     // What the rule discards (unknown files, copies, versions outside the
-    // selection) is told apart: it does not stay, it goes.
-    let discarded_held = preview
-        .items
-        .iter()
-        .filter(|i| i.unidentified && discarded(i))
-        .count();
+    // selection) is told apart: it does not stay, it goes. Copying discards
+    // nothing: those stay where they are, the outside ones told as before.
+    let discarded_held = if preview.copy {
+        0
+    } else {
+        preview
+            .items
+            .iter()
+            .filter(|i| i.unidentified && discarded(i))
+            .count()
+    };
+    let held_outside = if preview.copy {
+        preview
+            .items
+            .iter()
+            .filter(|i| {
+                i.unidentified
+                    && i.rom.as_ref().is_some_and(|r| {
+                        r.fate == Fate::Identified
+                            && r.pick == Some(renome_core::rom::select::Pick::Outside)
+                    })
+            })
+            .count()
+    } else {
+        0
+    };
     // The games of loose files the list holds only part of.
     let incomplete: HashSet<(&str, &str)> = preview
         .items
@@ -736,11 +760,13 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
         .filter(|r| r.fate == Fate::Identified && r.missing > 0)
         .map(|r| (r.dat.as_str(), r.game.as_str()))
         .collect();
-    let unidentified = preview.unidentified - held_partial - held_extras - discarded_held;
+    let unidentified =
+        preview.unidentified - held_partial - held_extras - discarded_held - held_outside;
     let held_lines = lines(&[
         ("confirmUnidentified", unidentified),
         ("confirmRomHeldPartial", held_partial),
         ("confirmRomHeldExtras", held_extras),
+        ("confirmRomHeldOutside", held_outside),
     ]);
     let mut said = counts.lines.clone();
     said.extend(lines(&[
@@ -3080,6 +3106,16 @@ mod tests {
             .unwrap()
             .unidentified_ok = true;
         assert_eq!(rom_drop_jobs(&keep, &HashMap::new()).len(), 2);
+        // Copying discards nothing: the source stays as it is.
+        let mut copying = p.clone();
+        copying.copy = true;
+        assert!(rom_drop_jobs(&copying, &HashMap::new()).is_empty());
+        let c = counts(
+            &[json!({ "type": "rom", "pack": true })],
+            &copying,
+            &Chosen::default(),
+        );
+        assert_eq!(c.rom_drop, 0);
     }
 
     fn unknown_case(
