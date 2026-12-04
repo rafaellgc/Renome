@@ -733,6 +733,8 @@ export interface AfterCounts {
   subtitles: number;
   /** Files named right already that get work: counted on the Rename button. */
   besides: number;
+  /** Files the Game rule discards: they let the button work, but are not counted on it. */
+  romDrop: number;
   /** What the question before renaming says of this work (Rust's lines: a text's key and its count). */
   lines: SaidLine[];
 }

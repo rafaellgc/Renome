@@ -168,7 +168,7 @@
       subLangs: subs.langs,
     });
   }
-  const NO_COUNTS: AfterCounts = { sidecars: 0, bookMeta: 0, covers: 0, playlists: 0, tags: 0, inside: 0, videoTags: 0, subTools: 0, subtitles: 0, besides: 0, lines: [] };
+  const NO_COUNTS: AfterCounts = { sidecars: 0, bookMeta: 0, covers: 0, playlists: 0, tags: 0, inside: 0, videoTags: 0, subTools: 0, subtitles: 0, besides: 0, romDrop: 0, lines: [] };
   /** What renaming would write besides the renames (asked of the shared flow whenever the list or the choices change). */
   let afterCounts = $state<AfterCounts>(NO_COUNTS);
   $effect(() => {
@@ -379,6 +379,8 @@
   ] as const);
   /** What the Rename button does: names and the files that only get data. */
   const applyCount = $derived(preview.changed + afterCounts.besides);
+  /** The number on the button: the work done to the files (what is discarded is told in the question before). */
+  const shownCount = $derived(Math.max(0, applyCount - afterCounts.romDrop));
   /** Example name for rule cards (the preview's: the first in natural order). */
   const sample = $derived(preview.hints.sample);
   const canMove = $derived(selected.size > 0 && sortKey !== "newName");
@@ -1339,7 +1341,7 @@
         </div>
       {/if}
       <button class="primary" title="{MOD}+Enter" disabled={!applyCount || busy || !!working} onclick={applyAll}>
-        {t(sending ? (sending.copy ? "copyAction" : "moveAction") : "rename")}<span class="count" class:none={!applyCount} aria-hidden={!applyCount}>{applyCount.toLocaleString(LOCALES[settings.lang])}</span>
+        {t(sending ? (sending.copy ? "copyAction" : "moveAction") : "rename")}<span class="count" class:none={!shownCount} aria-hidden={!shownCount}>{shownCount.toLocaleString(LOCALES[settings.lang])}</span>
       </button>
     </div>
     <span class="divider" aria-hidden="true"></span>
