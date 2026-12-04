@@ -5,6 +5,13 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: the loose files of an incomplete game of several files (a `.cue` with only some of its `.bin`…) go together into a folder named for the game, inside the template's folder (`D/Game/`) or, with no template, inside the folder added; once the game is whole it is packed (with packing on) and the folder goes.
+- **A game's cue sheet was deleted** when it was moved to another folder with its tracks renamed to the names it gives: the lists step pointed its tracks back to the old folder (where they never were with those names), found them missing and deleted the sheet as a useless list, and the game was then not packed. A reference is now only changed for a file that was there, and the sheet of a disc image (`BINARY`/`MOTOROLA` tracks) is never rebuilt nor deleted.
+- ROMs: a game not packed because one of its files is gone is now said, instead of skipped in silence.
+- ROMs: a loose file that is one part of a game an archive of the list holds whole (a game of two files, one of them loose) is now a copy of that archive, discarded with the others; before, it stayed as an incomplete game, renamed and moved but never packed.
+- ROMs, quarantine **keeps the folders**: what goes there is put in the same folders it was in below the folder added (`Quarantine/Mega Drive/NEW BKP/game.zip`), so files of one name from different folders never clash; `name (2)` only when that same place is already taken. Rebuild sets and `rom rebuild --quarantine` do the same.
+- ROMs: after renaming in the same folder, the list keeps only what is left (what went to the quarantine leaves it) and is examined again, so the totals, the Game card and the report speak of the folder as it is now, not as it was.
+- After a rename, files keep the folder they were added with: a folder template (`{letter}`…) no longer proposes moving them again into `S/S`.
 - ROMs, **copies no longer cause conflicts**: every file of the Game rule that is not kept (copies, unknown files, versions outside the selection, archives that fall short) stays as it is until it is discarded, without a new name or a template folder; before, a folder template (`{letter}`…) gave the copies the kept game's place, which made thousands of conflicts and could move a backup in place of the game.
 - ROMs: which copy of a game stays is decided the same way every time: an archive over a loose file, then the one already named right, then the one in the fewest subfolders below the folder added (the collection over its backups), then the path. The report lists each game with the file that stays and its copies.
 - ROMs: the Game rule's files no longer make an old folder "(more files)": that is for the video rules.

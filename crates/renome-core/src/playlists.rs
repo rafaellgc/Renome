@@ -96,8 +96,10 @@ fn new_reference(
     let target = normalize(&was.join(&path));
     let renamed = match moved.get(&target) {
         Some(to) => to.clone(),
-        // The file stayed, but the list moved: the path changes.
-        None if was != now && !path.is_absolute() => target,
+        // The file stayed, but the list moved: the path changes. One that
+        // was not there either (a sheet naming its tracks as they are
+        // named after the renames) is left as it is.
+        None if was != now && !path.is_absolute() && target.exists() => target,
         None => return None,
     };
     let out = if path.is_absolute() {
@@ -177,6 +179,17 @@ fn references(text: &str, cue: bool) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// A cue sheet of a disc image: a file of data tracks (`BINARY`,
+/// `MOTOROLA`), not of songs.
+fn disc_sheet(text: &str) -> bool {
+    text.lines().any(|l| {
+        CUE_FILE.captures(l).is_some_and(|c| {
+            let kind = c[4].trim().to_ascii_uppercase();
+            kind == "BINARY" || kind == "MOTOROLA"
+        })
+    })
 }
 
 fn resolves(dir: &Path, reference: &str) -> bool {
@@ -319,6 +332,21 @@ pub fn changes(done: &[Operation]) -> Vec<ListChange> {
         let current = rewritten.as_deref().unwrap_or(&text);
         let refs = references(current, cue);
         let all_missing = !refs.is_empty() && refs.iter().all(|r| !resolves(now_dir, r));
+        // The sheet of a disc image (a game's data tracks) is part of the
+        // game, checked against its DAT: never rebuilt for songs nor
+        // deleted, whatever it names.
+        if all_missing && cue && disc_sheet(current) {
+            if let Some(t) = rewritten
+                && let Some(b) = encode(&t, utf8)
+            {
+                out.push(ListChange {
+                    path: now,
+                    old: bytes,
+                    new: Some(b),
+                });
+            }
+            continue;
+        }
         let new: Option<String> = if !all_missing {
             match rewritten {
                 Some(t) => Some(t),
@@ -537,6 +565,33 @@ mod tests {
             fs::read(p.join("list.m3u")).unwrap(),
             b"01 - Can\xe7\xe3o.mp3\r\nsub\\y.mp3\r\n"
         );
+    }
+
+    #[test]
+    fn a_disc_sheet_is_never_deleted_and_names_not_there_are_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        fs::create_dir_all(p.join("sub")).unwrap();
+        fs::create_dir_all(p.join("D")).unwrap();
+        // A game's sheet naming its tracks as the DAT names them; the
+        // tracks, named otherwise, are renamed to those names beside it.
+        let sheet = "FILE \"Disc (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\n";
+        fs::write(p.join("D/Disc.cue"), sheet).unwrap();
+        fs::write(p.join("D/Disc (Track 1).bin"), "x").unwrap();
+        let op = |from: &str, to: &str| Operation {
+            from: p.join(from),
+            to: p.join(to),
+            copy: false,
+            within: None,
+        };
+        let done = vec![
+            op("sub/x.cue", "D/Disc.cue"),
+            op("sub/x1.bin", "D/Disc (Track 1).bin"),
+        ];
+        assert!(changes(&done).is_empty());
+        // Its tracks nowhere (an incomplete game): still not deleted.
+        fs::remove_file(p.join("D/Disc (Track 1).bin")).unwrap();
+        assert!(changes(&done[..1]).is_empty());
     }
 
     #[test]

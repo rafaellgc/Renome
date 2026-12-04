@@ -514,6 +514,25 @@ impl Report {
 }
 
 impl FileResult {
+    /// The folder of its own a loose file of a game of several files goes
+    /// into while the game is incomplete (named as its archive would be),
+    /// so its files stay together, apart from the whole games; none for
+    /// anything else (a whole game, an archive, one file).
+    pub fn own_folder(&self) -> Option<String> {
+        (self.lot() == Lot::Kept
+            && !self.item.is_empty()
+            && self.game_files > 1
+            && self.missing > 0)
+            .then(|| {
+                if self.pack.is_empty() {
+                    clean(&self.game)
+                } else {
+                    self.pack.clone()
+                }
+            })
+            .filter(|f| !f.is_empty())
+    }
+
     /// What the Game rule does with the file (see [`Lot`]).
     pub fn lot(&self) -> Lot {
         match self.fate {
@@ -1836,10 +1855,10 @@ fn plan(
             result.copy_of = Some(first.clone());
             result.name = None;
             result.fix = None;
-        } else if let Some(first) = taken_games
-            .get(&(dat.clone(), game.clone()))
-            .filter(|_| whole)
-        {
+        } else if let Some(first) = taken_games.get(&(dat.clone(), game.clone())) {
+            // Another file holds the game whole (only whole ones are
+            // taken): this one is a copy of it, whole or one loose part of
+            // it (a part would stay as an incomplete game beside it).
             result.fate = Fate::Repeated;
             result.copy_of = Some(first.clone());
             result.name = None;
@@ -1878,6 +1897,9 @@ fn plan(
                     }
                 } else if d.by_dat {
                     dir.push(clean(&dat));
+                }
+                if let Some(own) = report.files.get(*path).and_then(FileResult::own_folder) {
+                    dir.push(own);
                 }
                 let to = dir.join(&final_name);
                 if to == *path {

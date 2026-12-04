@@ -2450,12 +2450,23 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   a folder's leftovers. They go to the Trash, or, with the rule's one
   quarantine (`quarantine` and `quarantineDir`, read from the old
   `unknownQuarantine` and `unknownDir`; the old `backup` is dropped), are
-  moved there with their names (`rebuild::free_name`: `name (2)`… on a
-  clash; undone by the History; the Trash is not). What is discarded is out of `pairs`, so the
+  moved there in the folders they were in below the folder they were
+  added with, whose own name is kept (`rebuild::quarantine_place`, the
+  deepest root wins; `name (2)` only when that place is taken; undone by
+  the History; the Trash is not); the originals a rewrite replaces and
+  old sheets go the same way, and so does a rebuild's quarantine
+  (`Options::quarantine_roots`: the window passes the list's roots, the
+  command line its paths). What goes there leaves the window's list
+  (`AfterReport::quarantined`), and after renaming in the same folder the
+  window examines the list again. A renamed entry keeps its `base` while
+  still under it (so `{letter}` is not applied from the new folder). What is discarded is out of `pairs`, so the
   packing and the rewriting of archives only see what is left; the old
   `dropUnknown` option no longer exists (always on). With `byDat` the file goes into a folder
   named for its DAT, inside the folder it was added with (with a
   destination, inside the destination); one already there stays.
+  A loose file of an incomplete game of several files gets one more
+  level, a folder of its own named as its archive would be
+  (`FileResult::own_folder`), with or without a template.
 - **Pack** (`pack`): after the renames, each game whose every file (that
   can be found) is among the files where they go becomes one zip named
   with `archiveName`, in the folder of its first file, the items inside

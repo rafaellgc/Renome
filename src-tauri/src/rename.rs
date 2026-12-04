@@ -120,8 +120,14 @@ pub(crate) fn followed(
         if path != f.path {
             moved.push((f.path.clone(), path.clone()));
             if let Ok(meta) = std::fs::symlink_metadata(&path)
-                && let Some(e) = FileEntry::from_path(&path, &meta)
+                && let Some(mut e) = FileEntry::from_path(&path, &meta)
             {
+                // Still the folder it was added with, when it is still under
+                // it: the rules' folders ({letter}…) go from there, not from
+                // the folder it went to (which would make `S/S`).
+                if path.starts_with(&f.base) {
+                    e.base = f.base.clone();
+                }
                 *f = e;
             }
         }
@@ -332,6 +338,13 @@ pub(crate) async fn after_rename(
         if !report.trashed.is_empty() {
             s.files
                 .retain(|f| !report.trashed.iter().any(|t| f.path.starts_with(t)));
+        }
+        // What went to the quarantine is not part of what was renamed: off
+        // the list, as what went to the trash.
+        if !report.quarantined.is_empty() {
+            let gone: std::collections::HashSet<&PathBuf> =
+                report.quarantined.iter().map(|op| &op.from).collect();
+            s.files.retain(|f| !gone.contains(&f.path));
         }
     }
     forget_tags_of(&state, report.retagged.clone());

@@ -1291,6 +1291,9 @@ fn rule_move(rule: &Rule, ctx: &Ctx, stem: &str) -> Option<Move> {
         } else {
             Vec::new()
         };
+        // An incomplete game of several files: its loose files together in
+        // a folder of its own, inside the template's.
+        let levels: Vec<String> = levels.into_iter().chain(r.own_folder()).collect();
         // No folders asked for: the games it keeps are gathered in the folder
         // they were added with (those it discards, and the ones held back,
         // stay where they are).

@@ -2254,3 +2254,111 @@ fn copies_in_subfolders_are_not_moved_and_the_file_already_right_stays() {
     };
     assert_eq!(choice(&p), choice(&again));
 }
+
+/// A game of two files kept whole in an archive: a loose file that is one
+/// part of it, and an archive with only that part, are copies of it
+/// (discarded), not an incomplete game left loose beside it.
+#[test]
+fn a_loose_part_of_a_game_an_archive_holds_whole_is_a_copy() {
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("Mega");
+    for dir in ["ROMs", "NOVO BKP", "NOVO2"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let (main, lock) = (bytes(1, 300), bytes(2, 200));
+    let mk_zip = |path: &Path, files: &[(&str, &[u8])]| {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (n, b) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap();
+    };
+    mk_zip(
+        &root.join("ROMs/Two Part.zip"),
+        &[("Two Part.md", &main), ("Two Part (Lock).bin", &lock)],
+    );
+    mk_zip(&root.join("NOVO2/Two Part.zip"), &[("Two Part.md", &main)]);
+    std::fs::write(root.join("NOVO BKP/Two Part.md"), &main).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Two Part"><rom name="Two Part.md" size="300" crc="{:08x}"/><rom name="Two Part (Lock).bin" size="200" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&main),
+        crc32fast::hash(&lock)
+    );
+    let dat_path = d.path().join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    let mut step = rule(&dat_path, false);
+    if let Rule::Rom { folders, .. } = &mut step.rule {
+        *folders = "{letter}".into();
+    }
+    let p = rule_preview(&root, &step, None);
+    let at = |rel: &str| p.items.iter().find(|i| i.path == root.join(rel)).unwrap();
+    let whole = at("ROMs/Two Part.zip");
+    assert_eq!(whole.rom.as_ref().unwrap().fate, Fate::Identified);
+    assert_eq!(whole.target(), root.join("T").join("Two Part.zip"));
+    for copy in ["NOVO BKP/Two Part.md", "NOVO2/Two Part.zip"] {
+        let c = at(copy);
+        let r = c.rom.as_ref().unwrap();
+        assert_eq!(r.fate, Fate::Repeated, "{copy}");
+        assert_eq!(r.copy_of.as_deref(), Some(whole.path.as_path()), "{copy}");
+        assert!(c.rom_discarded(), "{copy}");
+        assert_eq!(c.target(), c.path, "{copy}");
+    }
+}
+
+/// The loose files of an incomplete game of several files go together into
+/// a folder of their own, named for the game, inside the template's folder
+/// (or the folder added, with no template); a whole one does not.
+#[test]
+fn an_incomplete_game_of_several_files_gets_a_folder_of_its_own() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("CD");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    let (t1, t2, sheet) = (bytes(1, 300), bytes(2, 200), bytes(3, 40));
+    std::fs::write(root.join("sub/a.cue"), &sheet).unwrap();
+    std::fs::write(root.join("sub/a1.bin"), &t1).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Disc Tale"><rom name="Disc Tale.cue" size="40" crc="{:08x}"/><rom name="Disc Tale (Track 1).bin" size="300" crc="{:08x}"/><rom name="Disc Tale (Track 2).bin" size="200" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&sheet),
+        crc32fast::hash(&t1),
+        crc32fast::hash(&t2)
+    );
+    let dat_path = d.path().join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    for (template, dir) in [
+        ("{letter}", root.join("D/Disc Tale")),
+        ("", root.join("Disc Tale")),
+    ] {
+        let mut step = rule(&dat_path, false);
+        if let Rule::Rom { folders, .. } = &mut step.rule {
+            *folders = template.into();
+        }
+        let p = rule_preview(&root, &step, None);
+        let at = |rel: &str| p.items.iter().find(|i| i.path == root.join(rel)).unwrap();
+        assert_eq!(
+            at("sub/a.cue").target(),
+            dir.join("Disc Tale.cue"),
+            "{template}"
+        );
+        assert_eq!(
+            at("sub/a1.bin").target(),
+            dir.join("Disc Tale (Track 1).bin"),
+            "{template}"
+        );
+    }
+    // Whole: no folder of its own.
+    std::fs::write(root.join("sub/a2.bin"), &t2).unwrap();
+    let mut step = rule(&dat_path, false);
+    if let Rule::Rom { folders, .. } = &mut step.rule {
+        *folders = "{letter}".into();
+    }
+    let p = rule_preview(&root, &step, None);
+    let cue = p
+        .items
+        .iter()
+        .find(|i| i.path == root.join("sub/a.cue"))
+        .unwrap();
+    assert_eq!(cue.target(), root.join("D/Disc Tale.cue"));
+}

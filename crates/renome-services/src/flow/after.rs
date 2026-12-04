@@ -495,6 +495,9 @@ pub struct Rewrite {
     pub sent: HashSet<PathBuf>,
     /// The Game rule's quarantine folder (none: the trash).
     pub quarantine: Option<PathBuf>,
+    /// The folders the files were added with: the originals keep the
+    /// folders they were in below them, in the quarantine.
+    pub roots: Vec<PathBuf>,
     pub copy: bool,
     pub format: Option<renome_core::rom::rebuild::Output>,
 }
@@ -1616,6 +1619,10 @@ pub struct Report {
     /// What went to the trash (the window takes it off its list).
     #[serde(skip)]
     pub trashed: Vec<PathBuf>,
+    /// What went to the quarantine folder (the window takes it off its
+    /// list too: it is not part of what was renamed).
+    #[serde(skip)]
+    pub quarantined: Vec<Operation>,
     /// Files whose tags changed (the window reads them again).
     #[serde(skip)]
     pub retagged: Vec<PathBuf>,
@@ -1730,6 +1737,7 @@ pub async fn run(
             .map(|(a, _, _)| a.clone())
             .collect(),
         quarantine: jobs.rom_quarantine.clone(),
+        roots: jobs.rom_roots.clone(),
         copy: jobs.rom_copy,
         format: jobs.rom_format,
     };
@@ -1742,7 +1750,11 @@ pub async fn run(
         .cloned()
         .collect();
     w.rom_left(&fix_left, &fixed, jobs.rom_copy);
-    w.rom_sheets(&jobs.rom_sheets, jobs.rom_quarantine.as_deref());
+    w.rom_sheets(
+        &jobs.rom_sheets,
+        jobs.rom_quarantine.as_deref(),
+        &jobs.rom_roots,
+    );
     let packed = w.rom_packs(jobs.rom_packs);
     let mut rewritten = w.rom_inside(jobs.rom_inside, &jobs.rom_fills, &rw);
     if let Some(format) = jobs.rom_format {
@@ -1797,7 +1809,12 @@ impl Work<'_> {
     /// them. A sheet of the same name already there (an old version) goes
     /// to the quarantine folder (or to the trash) first; each one is read
     /// again once in place, to be sure it is the library's.
-    fn rom_sheets(&mut self, jobs: &[(PathBuf, PathBuf)], quarantine: Option<&Path>) {
+    fn rom_sheets(
+        &mut self,
+        jobs: &[(PathBuf, PathBuf)],
+        quarantine: Option<&Path>,
+        roots: &[PathBuf],
+    ) {
         let jobs: Vec<&(PathBuf, PathBuf)> =
             jobs.iter().filter(|(_, from)| from.is_file()).collect();
         if jobs.is_empty() {
@@ -1820,7 +1837,7 @@ impl Work<'_> {
                     .iter()
                     .map(|o: &renome_core::apply::Operation| o.to.clone())
                     .collect();
-                let to = renome_core::rom::rebuild::free_name(q, dest, &taken);
+                let to = renome_core::rom::rebuild::quarantine_place(q, dest, roots, &taken);
                 aside.push(renome_core::apply::Operation {
                     from: dest.clone(),
                     to,
@@ -1833,7 +1850,7 @@ impl Work<'_> {
         }
         if !aside.is_empty() {
             let r = self.history.apply_with(&aside, &hooks);
-            self.out.moved.extend(r.done);
+            self.out.quarantined.extend(r.done);
             errors.extend(
                 r.errors
                     .iter()
@@ -1874,19 +1891,19 @@ impl Work<'_> {
     /// undone from the History) or, without one, to the trash (which keeps
     /// them: they can be put back from there).
     fn rom_drop(&mut self, files: &[PathBuf], roots: &[PathBuf], quarantine: Option<&Path>) {
-        let _ = roots;
-        self.rom_discard(files, quarantine);
+        self.rom_discard(files, roots, quarantine);
     }
 
-    fn rom_discard(&mut self, files: &[PathBuf], quarantine: Option<&Path>) {
+    fn rom_discard(&mut self, files: &[PathBuf], roots: &[PathBuf], quarantine: Option<&Path>) {
         if let Some(dir) = quarantine {
-            // With their names (`name (2)`… when one is there).
+            // In the folders they were in below the folder added, with their
+            // names (`name (2)`… when one is there).
             let mut taken: HashSet<PathBuf> = HashSet::new();
             let ops: Vec<renome_core::apply::Operation> = files
                 .iter()
                 .filter(|f| f.is_file())
                 .map(|f| {
-                    let to = renome_core::rom::rebuild::free_name(dir, f, &taken);
+                    let to = renome_core::rom::rebuild::quarantine_place(dir, f, roots, &taken);
                     taken.insert(to.clone());
                     renome_core::apply::Operation {
                         from: f.clone(),
@@ -1906,7 +1923,8 @@ impl Work<'_> {
             };
             let r = self.history.apply_with(&ops, &hooks);
             self.out.rom_dropped += r.done.len();
-            self.out.moved.extend(r.done);
+            // Off the list, as what goes to the trash.
+            self.out.quarantined.extend(r.done);
             let errors: Vec<(String, String)> = r
                 .errors
                 .iter()
@@ -2248,6 +2266,15 @@ impl Work<'_> {
                 })
                 .collect();
             if sources.len() != job.members.len() {
+                // A file of the game is no longer where it was: the game is
+                // not packed (and is said so), its files stay as they are.
+                let gone = job
+                    .members
+                    .iter()
+                    .find(|(p, _)| !p.is_file())
+                    .map(|(p, _)| p.display().to_string())
+                    .unwrap_or_default();
+                errors.push((gone, "err.notFound".into()));
                 continue;
             }
             let packed = match renome_core::rom::pack::pack(&job.zip, &sources, &*stop) {
@@ -2384,9 +2411,10 @@ impl Work<'_> {
                 // Copied elsewhere: the original stays where it is.
                 o.quarantine = None;
             } else {
-                // The original goes to the quarantine folder, or to the
-                // trash.
+                // The original goes to the quarantine folder (in the
+                // folders it was in), or to the trash.
                 o.discard = rw.quarantine.is_none();
+                o.quarantine_roots = rw.roots.clone();
             }
             let part = Plan {
                 movable: plan
@@ -3284,6 +3312,7 @@ mod tests {
         let jobs = Jobs {
             rom_drop: vec![unknown.clone()],
             rom_quarantine: quarantine.then(|| q.clone()),
+            rom_roots: vec![d.path().to_path_buf()],
             ..Jobs::default()
         };
         let r = tokio::runtime::Runtime::new().unwrap().block_on(run(
@@ -3304,7 +3333,12 @@ mod tests {
     fn an_unknown_file_goes_to_the_quarantine_and_comes_back_with_the_undo() {
         let (_d, h, unknown, q) = unknown_case(true);
         assert!(!unknown.exists());
-        assert!(q.join("lixo.bin").exists());
+        // In the folder it was in, named for the folder added.
+        assert!(
+            q.join(_d.path().file_name().unwrap())
+                .join("lixo.bin")
+                .exists()
+        );
         undo_all(&h);
         assert!(unknown.exists());
     }
@@ -3354,7 +3388,7 @@ mod tests {
         assert_eq!(std::fs::read(&old).unwrap(), b"certa");
         assert_eq!(std::fs::read(&none).unwrap(), b"outra");
         assert_eq!(
-            std::fs::read(d.path().join("quarentena/Jogo.cue")).unwrap(),
+            std::fs::read(d.path().join("quarentena/Jogo/Jogo.cue")).unwrap(),
             b"velha"
         );
         // The library is not touched.

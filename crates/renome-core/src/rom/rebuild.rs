@@ -90,6 +90,12 @@ pub struct Options {
     /// Send the files used to this folder instead of leaving them
     /// (archives only when everything in them was used).
     pub quarantine: Option<PathBuf>,
+    /// The folders the files were added with: given, what goes to the
+    /// quarantine keeps there the folders it was in below them
+    /// ([`quarantine_place`]) instead of all the names in one folder, and
+    /// so does what a new set replaces under one of them (elsewhere, it
+    /// keeps the folders below `dest`).
+    pub quarantine_roots: Vec<PathBuf>,
     /// Link instead of copy (folders and loose output only, loose files
     /// and disk images);
     /// where the system does not allow it, the file is copied.
@@ -120,6 +126,7 @@ impl Default for Options {
             by_dat: false,
             partial: false,
             quarantine: None,
+            quarantine_roots: Vec::new(),
             link: Link::Copy,
             replaced: None,
             discard: false,
@@ -1511,6 +1518,35 @@ fn read_full(r: &mut dyn Read, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(have)
 }
 
+/// Where `file` goes in the quarantine folder `q`: in the folders it was
+/// in, as they are below the folder it was added with (the longest of
+/// `roots` it is under, whose own name is kept: `q/Coleção/bkp/x.zip`),
+/// so files of one name from different folders never meet; a file under
+/// none of them goes under its own folder's name. A place taken (on the
+/// disk, or in `taken`) gets `name (2)`…
+pub fn quarantine_place(
+    q: &Path,
+    file: &Path,
+    roots: &[PathBuf],
+    taken: &HashSet<PathBuf>,
+) -> PathBuf {
+    let under = roots
+        .iter()
+        .filter(|r| file.starts_with(r) && file != r.as_path())
+        .max_by_key(|r| r.components().count())
+        .and_then(|r| file.strip_prefix(r.parent().unwrap_or(r)).ok())
+        .map(Path::to_path_buf);
+    let rel = under.unwrap_or_else(|| {
+        let name = PathBuf::from(file.file_name().unwrap_or_default());
+        match file.parent().and_then(Path::file_name) {
+            Some(dir) => Path::new(dir).join(name),
+            None => name,
+        }
+    });
+    let want = q.join(rel);
+    free_name(want.parent().unwrap_or(q), &want, taken)
+}
+
 /// Where `file` goes in the folder `dir`: with its name, or `name (2).ext`,
 /// `(3)`… when a file there (or one of `taken`) has it.
 pub fn free_name(dir: &Path, file: &Path, taken: &HashSet<PathBuf>) -> PathBuf {
@@ -1729,7 +1765,20 @@ pub fn run(
     let mut replaced_at: HashMap<PathBuf, usize> = HashMap::new();
     for (n, _) in &built {
         let g = &todo[*n];
-        if g.action == Action::Replace && !o.discard {
+        if g.action == Action::Replace
+            && !o.discard
+            && o.quarantine_roots.iter().any(|r| g.target.starts_with(r))
+        {
+            let taken: HashSet<PathBuf> = ops.iter().map(|op| op.to.clone()).collect();
+            let to = quarantine_place(&replaced_dir, &g.target, &o.quarantine_roots, &taken);
+            replaced_at.insert(g.target.clone(), ops.len());
+            ops.push(Operation {
+                from: g.target.clone(),
+                to,
+                copy: false,
+                within: None,
+            });
+        } else if g.action == Action::Replace && !o.discard {
             let rel = g.target.strip_prefix(&o.dest).unwrap_or(&g.target);
             let mut to = replaced_dir.join(rel);
             let mut k = 1;
@@ -1760,9 +1809,13 @@ pub fn run(
             out.errors
                 .push((q.clone(), "romRebuildQuarantineSkipped".into()));
         }
-        let mut taken: HashSet<PathBuf> = HashSet::new();
+        let mut taken: HashSet<PathBuf> = ops.iter().map(|op| op.to.clone()).collect();
         for p in plan.movable.iter().filter(|_| built.len() == todo.len()) {
-            let to = free_name(q, p, &taken);
+            let to = if o.quarantine_roots.is_empty() {
+                free_name(q, p, &taken)
+            } else {
+                quarantine_place(q, p, &o.quarantine_roots, &taken)
+            };
             taken.insert(to.clone());
             ops.push(Operation {
                 from: p.clone(),
@@ -1921,6 +1974,42 @@ pub fn run(
 mod tests {
     use super::*;
     use crate::rom::dat::parse;
+
+    #[test]
+    fn the_quarantine_keeps_the_folders_files_were_in() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("Coleção");
+        let q = d.path().join("q");
+        let roots = vec![root.clone()];
+        let none = HashSet::new();
+        // Two files of one name in two folders: each in its own.
+        let a = quarantine_place(&q, &root.join("bkp/x.zip"), &roots, &none);
+        let b = quarantine_place(&q, &root.join("NOVO BKP/x.zip"), &roots, &none);
+        assert_eq!(a, q.join("Coleção/bkp/x.zip"));
+        assert_eq!(b, q.join("Coleção/NOVO BKP/x.zip"));
+        // At the top of the folder added.
+        assert_eq!(
+            quarantine_place(&q, &root.join("y.md"), &roots, &none),
+            q.join("Coleção/y.md")
+        );
+        // The deepest folder added wins.
+        let inner = vec![root.clone(), root.join("bkp")];
+        assert_eq!(
+            quarantine_place(&q, &root.join("bkp/x.zip"), &inner, &none),
+            q.join("bkp/x.zip")
+        );
+        // Under none: under its own folder's name.
+        assert_eq!(
+            quarantine_place(&q, Path::new("/outro/lugar/z.zip"), &roots, &none),
+            q.join("lugar/z.zip")
+        );
+        // A place taken: `name (2)` beside it.
+        let taken = HashSet::from([a.clone()]);
+        assert_eq!(
+            quarantine_place(&q, &root.join("bkp/x.zip"), &roots, &taken),
+            q.join("Coleção/bkp/x (2).zip")
+        );
+    }
 
     fn bytes(seed: u8, len: usize) -> Vec<u8> {
         let mut x = u32::from(seed).wrapping_mul(2654435761).wrapping_add(12345);

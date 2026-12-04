@@ -816,6 +816,16 @@
         for (const st of steps) if (st.rule.type === "rom") st.enabled = true;
         notice = kept;
         await roms.scan();
+      } else if (romRan) {
+        // Renamed where they are: the exam spoke of the list as it was (the
+        // copies, the unknown files…). The list as it is now is examined
+        // again, so its report, the Game card and the totals speak of what
+        // is left, as after sending the games to another folder.
+        const kept = notice;
+        await refresh();
+        for (const st of steps) if (st.rule.type === "rom") st.enabled = true;
+        await roms.scan();
+        notice = kept;
       }
       await refresh();
       checkIdentical();

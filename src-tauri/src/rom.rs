@@ -486,6 +486,18 @@ pub(crate) async fn rom_rebuild_plan(
         options.gentle = *gentle;
     }
     in_background(app, move |state| {
+        // The files moved to the quarantine keep the folders they were in
+        // below the folders added to the list (as renaming does).
+        if options.quarantine.is_some() {
+            let roots: std::collections::BTreeSet<PathBuf> = state
+                .shown
+                .locked()
+                .iter()
+                .flat_map(|p| &p.items)
+                .filter_map(|i| i.root.clone())
+                .collect();
+            options.quarantine_roots = roots.into_iter().collect();
+        }
         let _disk = state.busy_disk.locked();
         let dats = rom::dats_of(&rule)?;
         let store = renome_services::rom_hashes();
