@@ -2122,3 +2122,23 @@ fn an_archive_with_part_of_a_game_is_a_copy_when_another_file_has_it_whole() {
     let p = rule_preview(&root, &rule(&dat_path, false), None);
     assert_eq!(fate_of(&p, "part.zip"), Fate::Partial);
 }
+
+#[test]
+fn renaming_in_place_gathers_the_games_kept_in_the_folder_added() {
+    let d = tempfile::tempdir().unwrap();
+    let a = bytes(1, 300);
+    let root = d.path().join("roms");
+    let sub = root.join("deep").join("er");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("a.md"), &a).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Game A"><rom name="Game A.md" size="300" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a)
+    );
+    let dat_path = d.path().join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    let p = rule_preview(&root, &rule(&dat_path, false), None);
+    let i = p.items.iter().find(|i| i.original == "a.md").unwrap();
+    // Renamed and brought up to the folder added.
+    assert_eq!(i.target(), root.join("Game A.md"));
+}

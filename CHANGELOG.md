@@ -5,6 +5,7 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: renaming in the same folder with the Game rule (no folder template) brings the games kept up to the folder added; the subfolders they leave empty are removed.
 - ROMs: the question before renaming also says how many games stay as they are (named right already), after the files it discards.
 - The Rename/Move/Copy button no longer counts the files the Game rule discards (the question before it still says how many).
 - ROMs: after the discard, the folder added (and the folders inside it) is removed when nothing but empty folders is left; nothing above it is touched.

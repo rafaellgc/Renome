@@ -227,7 +227,7 @@ fn rename_asks_applies_and_is_undone() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(json(&out)["renamed"].as_u64(), Some(2));
     // The file no DAT knows is discarded (to the Trash) with the renames.
-    assert_eq!(p.names(&files), vec!["Alpha Tale.bin", "sub/Beta Run.bin"]);
+    assert_eq!(p.names(&files), vec!["Alpha Tale.bin", "Beta Run.bin"]);
     // Again: nothing to do.
     let (code, out, _) = p.run(&["--json", "rom", "rename", dir, "--dat", &p.dat(), "--yes"]);
     assert_eq!(code, 0);
@@ -391,7 +391,7 @@ fn the_rule_names_the_files_in_the_preview_and_apply() {
     assert!(code == 0 || code == 2, "{code} {err}\n{out}");
     let after = p.names(&p.files());
     assert!(after.contains(&"Alpha Tale.bin".to_string()), "{after:?}");
-    assert!(after.contains(&"sub/Beta Run.bin".to_string()), "{after:?}");
+    assert!(after.contains(&"Beta Run.bin".to_string()), "{after:?}");
     assert!(!after.contains(&"junk.txt".to_string()), "{after:?}");
 }
 

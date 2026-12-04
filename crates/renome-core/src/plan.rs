@@ -2155,6 +2155,10 @@ fn move_target(
         // The rules' folders go into the destination (the
         // other files get theirs at the end, see `send_rest`).
         (Some(s), Some(Move::OwnFolder)) => (s.dir.clone(), vec![folder]),
+        // (No folder asked for, sent elsewhere: `send_rest` places it.)
+        (Some(_), Some(Move::Into { folders, .. })) if folders.is_empty() => {
+            (file.dir.clone(), Vec::new())
+        }
         (Some(s), Some(Move::Into { folders, .. })) => (s.dir.clone(), folders),
         (None, Some(Move::OwnFolder)) if !inside => (file.dir.clone(), vec![folder]),
         (None, Some(Move::Into { root, folders })) => (root, folders),

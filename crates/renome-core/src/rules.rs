@@ -1291,6 +1291,20 @@ fn rule_move(rule: &Rule, ctx: &Ctx, stem: &str) -> Option<Move> {
         } else {
             Vec::new()
         };
+        // No folders asked for: the games it keeps are gathered in the folder
+        // they were added with (those it discards, and the ones held back,
+        // stay where they are).
+        let gathered = levels.is_empty()
+            && r.fate == crate::rom::Fate::Identified
+            && r.pick != Some(crate::rom::select::Pick::Outside)
+            && ctx.file.dir != ctx.file.base
+            && ctx.file.dir.starts_with(&ctx.file.base);
+        if gathered {
+            moved = Some(Move::Into {
+                root: ctx.file.base.clone(),
+                folders: Vec::new(),
+            });
+        }
         // Already in its folder: it stays.
         let target = levels.iter().fold(ctx.file.base.clone(), |p, l| p.join(l));
         if !levels.is_empty() && !levels.iter().any(String::is_empty) && ctx.file.dir != target {
