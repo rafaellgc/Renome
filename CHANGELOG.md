@@ -5,6 +5,7 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: after moving or copying with the Game rule, the list shows the folder the games went to (not only for collections).
 - ROMs: an archive with only part of a game (and nothing else) is a copy, and is
   discarded, when another file holds the game whole; copying never discards
   anything from the source.
