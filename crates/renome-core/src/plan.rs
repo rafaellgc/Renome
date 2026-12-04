@@ -1082,10 +1082,17 @@ fn send_rest(items: &mut [PreviewItem], files: &[FileEntry], to: &SendTo, view: 
         .iter_mut()
         .filter(|i| i.dest.is_none() && !i.release_junk && !i.stays_behind)
     {
-        let rel = base
-            .get(i.path.as_path())
-            .and_then(|b| i.dir.strip_prefix(b).ok())
-            .unwrap_or(Path::new(""));
+        // A game of the ROM rule goes straight into the destination: the
+        // folders it came from are not copied there (only a folder template
+        // of the rule makes folders, and those were given above).
+        // (One already inside the destination stays where it is.)
+        let rel = if i.rom.is_some() && !i.dir.starts_with(&to.dir) {
+            Path::new("")
+        } else {
+            base.get(i.path.as_path())
+                .and_then(|b| i.dir.strip_prefix(b).ok())
+                .unwrap_or(Path::new(""))
+        };
         let dest = to.dir.join(rel);
         if dest == i.dir {
             // Already where it goes: nothing to do, nothing to ask.
@@ -5385,6 +5392,89 @@ mod tests {
         assert_eq!(p.items[0].target(), library.join("Jogo (USA).zip"));
         assert_eq!(p.items[1].status, Status::Unchanged);
         assert_eq!(p.operations().len(), 1);
+    }
+
+    /// Games in two subfolders of the folder added, sent to a collection
+    /// with the rule `extra` adds to it: where each one goes.
+    fn sent_from_subfolders(extra: serde_json::Value) -> Vec<PathBuf> {
+        let d = tempfile::tempdir().unwrap();
+        let library = d.path().join("Jogos");
+        let (one, two) = (d.path().join("origem/um"), d.path().join("origem/dois"));
+        for dir in [&one, &two, &library] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let mut files = entries(&one, &["Jogo A (USA).zip"]);
+        files.extend(entries(&two, &["Jogo B (Europe).zip"]));
+        for f in &mut files {
+            f.base = d.path().join("origem");
+        }
+        let mut rule = serde_json::json!({ "type": "rom", "archiveName": "{game}" });
+        rule.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let steps = vec![Step {
+            enabled: true,
+            only: String::new(),
+            rule: serde_json::from_value(rule).unwrap(),
+        }];
+        let mut view = View {
+            send_to: Some(SendTo {
+                dir: library.clone(),
+                copy: false,
+            }),
+            ..View::default()
+        };
+        for f in &files {
+            view.roms.insert(
+                f.path.clone(),
+                crate::rom::FileResult {
+                    fate: crate::rom::Fate::Identified,
+                    dat: "Sistema".into(),
+                    game: f.stem.clone(),
+                    ..Default::default()
+                },
+            );
+        }
+        let p = preview(&files, &steps, &HashMap::new(), &view);
+        p.operations()
+            .iter()
+            .map(|o| o.to.strip_prefix(&library).unwrap().to_path_buf())
+            .collect()
+    }
+
+    #[test]
+    fn games_sent_to_a_collection_go_loose_without_the_folders_they_came_from() {
+        let mut to = sent_from_subfolders(serde_json::json!({}));
+        to.sort();
+        assert_eq!(
+            to,
+            vec![
+                PathBuf::from("Jogo A (USA).zip"),
+                PathBuf::from("Jogo B (Europe).zip")
+            ]
+        );
+    }
+
+    #[test]
+    fn games_sent_to_a_collection_keep_the_folders_a_template_makes() {
+        let mut to = sent_from_subfolders(serde_json::json!({ "folders": "{letter}" }));
+        to.sort();
+        assert_eq!(
+            to,
+            vec![
+                PathBuf::from("J/Jogo A (USA).zip"),
+                PathBuf::from("J/Jogo B (Europe).zip")
+            ]
+        );
+        let mut by_dat = sent_from_subfolders(serde_json::json!({ "byDat": true }));
+        by_dat.sort();
+        assert_eq!(
+            by_dat,
+            vec![
+                PathBuf::from("Sistema/Jogo A (USA).zip"),
+                PathBuf::from("Sistema/Jogo B (Europe).zip")
+            ]
+        );
     }
 
     #[test]

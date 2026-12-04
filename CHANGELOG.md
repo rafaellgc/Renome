@@ -5,6 +5,10 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs, **sending to a collection**: games go straight into the collection's
+  folder, without the subfolders they came from; only a folder template (or
+  "a folder with the DAT's name") makes folders. A game already inside the
+  collection's folder stays where it is.
 - ROMs, **sending to a collection**: a second copy of a game (same content,
   or a zip of a game already given to another file) stays where it is instead
   of going to its own subfolder, and a file held back is not renamed either.
