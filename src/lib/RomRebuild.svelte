@@ -23,8 +23,14 @@
   let output = $state<RomRebuildOptions["output"]>(multi ? "zip" : "loose");
   let byDat = $state(false);
   let partial = $state(false);
-  let useQuarantine = $state(false);
-  let quarantine = $state(storedQuarantine());
+  // The Game card's quarantine folder first (the one for everything the
+  // rule takes away), then the one the last rebuild used.
+  const card = untrack(() => {
+    const r = roms.rule?.rule;
+    return r?.type === "rom" && r.quarantine && r.quarantineDir.trim() ? r.quarantineDir.trim() : "";
+  });
+  let useQuarantine = $state(!!card);
+  let quarantine = $state(card || storedQuarantine());
   $effect(() => {
     if (useQuarantine && quarantine.trim()) rememberQuarantine(quarantine.trim());
   });

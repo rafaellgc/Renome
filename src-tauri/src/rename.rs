@@ -11,14 +11,36 @@ pub(crate) fn rule_steps(mut steps: Vec<Value>, view: &mut View) -> Result<Vec<S
     serde_json::from_value(Value::Array(steps)).map_err(|e| e.to_string())
 }
 
+/// The rules that are on, as the shared flow reads them (with what each
+/// leaves out filled in: `catalog::normalize_steps`, as the preview).
+fn rules_on(rules: Vec<Value>) -> Vec<Value> {
+    let mut steps: Vec<Value> = rules
+        .into_iter()
+        .map(|rule| serde_json::json!({ "enabled": true, "only": "", "rule": rule }))
+        .collect();
+    renome_core::catalog::normalize_steps(&mut steps);
+    steps
+        .into_iter()
+        .filter_map(|mut s| s.get_mut("rule").map(Value::take))
+        .collect()
+}
+
 #[tauri::command]
 pub(crate) async fn preview(
     app: AppHandle,
     steps: Vec<Value>,
     overrides: Overrides,
     mut view: View,
+    chosen: renome_services::flow::after::Chosen,
     warn_windows: bool,
 ) -> Result<Shown, String> {
+    let rules = rules_on(
+        steps
+            .iter()
+            .filter(|s| s.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+            .filter_map(|s| s.get("rule").cloned())
+            .collect(),
+    );
     let steps = rule_steps(steps, &mut view)?;
     let emitter = app.clone();
     in_background(app, move |state| {
@@ -62,7 +84,8 @@ pub(crate) async fn preview(
                 f.keep_read(other);
             }
         }
-        Shown::of(preview, &steps, warn_windows)
+        let sum = renome_services::flow::said::sum(&preview, &rules, &chosen);
+        Shown::of(preview, &steps, sum, warn_windows)
     })
     .await
 }
@@ -140,11 +163,13 @@ pub(crate) async fn apply(
     mut view: View,
 ) -> Result<Applied, String> {
     // The rules on, as the shared flow reads them.
-    let rules: Vec<Value> = steps
-        .iter()
-        .filter(|s| s.get("enabled").and_then(Value::as_bool).unwrap_or(true))
-        .filter_map(|s| s.get("rule").cloned())
-        .collect();
+    let rules = rules_on(
+        steps
+            .iter()
+            .filter(|s| s.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+            .filter_map(|s| s.get("rule").cloned())
+            .collect(),
+    );
     let steps = rule_steps(steps, &mut view)?;
     let sent = view.send_to.as_ref().map(|s| s.copy);
     let stop = stop_signal(&app);
@@ -215,11 +240,12 @@ pub(crate) fn after_counts(
     app: AppHandle,
     rules: Vec<Value>,
     chosen: renome_services::flow::after::Chosen,
-) -> renome_services::flow::after::Counts {
+) -> renome_services::flow::said::Sum {
+    let rules = rules_on(rules);
     let state = app.state::<AppState>();
     let shown = state.shown.locked();
     match shown.as_ref() {
-        Some(p) => renome_services::flow::after::counts(&rules, p, &chosen),
+        Some(p) => renome_services::flow::said::sum(p, &rules, &chosen),
         None => Default::default(),
     }
 }
@@ -243,7 +269,7 @@ pub(crate) fn rename_ask(
     let Some(p) = shown.as_ref() else {
         return Default::default();
     };
-    let counts = after::counts(&rules, p, &chosen);
+    let counts = after::counts(&rules_on(rules), p, &chosen);
     let ask = after::ask(
         p,
         &counts,
@@ -277,6 +303,7 @@ pub(crate) async fn after_rename(
         .or_else(|| state.shown.locked().clone())
         .unwrap_or_default();
     let moved: HashMap<PathBuf, PathBuf> = done.into_iter().collect();
+    let rules = rules_on(rules);
     let direct = after::rom_direct(&rules, &preview);
     let jobs = after::plan_with(&rules, &preview, &chosen, &moved, &direct);
     let services = after::Services {

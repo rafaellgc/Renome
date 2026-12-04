@@ -1050,6 +1050,14 @@ fn rom() -> Command {
                         .requires("to"),
                 )
                 .arg(
+                    Arg::new("quarantine")
+                        .long("quarantine")
+                        .help(t("argRomRenameQuarantine", &[]))
+                        .value_name("DIR")
+                        .value_parser(absolute)
+                        .value_hint(clap::ValueHint::DirPath),
+                )
+                .arg(
                     Arg::new("yes")
                         .short('y')
                         .long("yes")

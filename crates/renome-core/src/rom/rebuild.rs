@@ -98,9 +98,10 @@ pub struct Options {
     pub replaced: Option<PathBuf>,
     /// No copy of the originals is kept: what a new set replaces, and the
     /// archive it was made of (each set from one archive of
-    /// [`Plan::movable`]), are deleted once the set is in its place. Undo
-    /// brings the new set back to where its archive was (the original
-    /// itself is gone). `quarantine` and `replaced` are not used.
+    /// [`Plan::movable`]), go to the trash (with their names) once the set
+    /// is in its place. Undo brings the new set back to where its archive
+    /// was (the original is in the trash). `quarantine` and `replaced` are
+    /// not used.
     pub discard: bool,
     pub ignore: Vec<String>,
     pub extensions: Vec<String>,
@@ -1298,7 +1299,7 @@ pub struct Outcome {
     pub replaced: usize,
     pub same: usize,
     pub moved: usize,
-    /// Originals deleted (with [`Options::discard`]).
+    /// Originals sent to the trash (with [`Options::discard`]).
     pub discarded: usize,
     /// (what, why: text keys or system messages).
     pub errors: Vec<(PathBuf, String)>,
@@ -1508,6 +1509,30 @@ fn read_full(r: &mut dyn Read, buf: &mut [u8]) -> std::io::Result<usize> {
         have += n;
     }
     Ok(have)
+}
+
+/// Where `file` goes in the folder `dir`: with its name, or `name (2).ext`,
+/// `(3)`… when a file there (or one of `taken`) has it.
+pub fn free_name(dir: &Path, file: &Path, taken: &HashSet<PathBuf>) -> PathBuf {
+    let name = file.file_name().unwrap_or_default();
+    let first = dir.join(name);
+    let free = |p: &PathBuf| !taken.contains(p) && p.symlink_metadata().is_err();
+    if free(&first) {
+        return first;
+    }
+    let stem = file
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let ext = file
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (2..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(free)
+        .unwrap_or(first)
 }
 
 fn new_path(target: &Path) -> PathBuf {
@@ -1735,18 +1760,10 @@ pub fn run(
             out.errors
                 .push((q.clone(), "romRebuildQuarantineSkipped".into()));
         }
-        for (k, p) in plan
-            .movable
-            .iter()
-            .enumerate()
-            .filter(|_| built.len() == todo.len())
-        {
-            let name = p
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            let to = q.join(format!("{k:05}-{name}"));
+        let mut taken: HashSet<PathBuf> = HashSet::new();
+        for p in plan.movable.iter().filter(|_| built.len() == todo.len()) {
+            let to = free_name(q, p, &taken);
+            taken.insert(to.clone());
             ops.push(Operation {
                 from: p.clone(),
                 to,
@@ -1788,16 +1805,22 @@ pub fn run(
             out.errors.push((g.target.clone(), "romPackExists".into()));
             continue;
         }
-        // Without copies, what the set replaces steps aside until the set
-        // is in, then goes.
+        // Without copies, what the set replaces steps aside (with its
+        // name, in a folder of its own beside it) until the set is in, then
+        // goes to the trash.
         let old = (o.discard && g.action == Action::Replace && g.target.exists()).then(|| {
-            let mut name = g.target.file_name().unwrap_or_default().to_os_string();
-            name.push(".renome-old");
-            g.target.with_file_name(name)
+            let aside = g
+                .target
+                .with_file_name(format!(".renome-old-{}", std::process::id()));
+            aside.join(g.target.file_name().unwrap_or_default())
         });
         if let Some(old) = &old
-            && let Err(e) = fs::rename(&g.target, old)
+            && let Err(e) = old
+                .parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| fs::rename(&g.target, old))
         {
+            let _ = old.parent().map(fs::remove_dir);
             let _ = fs::remove_file(temp);
             let _ = fs::remove_dir_all(temp);
             out.errors.push((g.target.clone(), e.to_string()));
@@ -1806,15 +1829,22 @@ pub fn run(
         match fs::rename(temp, &g.target) {
             Ok(()) => {
                 if let Some(old) = &old {
-                    let _ = fs::remove_file(old);
-                    let _ = fs::remove_dir_all(old);
-                    out.discarded += 1;
+                    match crate::files::to_trash(old) {
+                        Ok(()) => {
+                            let _ = old.parent().map(fs::remove_dir);
+                            out.discarded += 1;
+                        }
+                        // Left where it stepped aside, and told.
+                        Err(e) => out.errors.push((old.clone(), e)),
+                    }
                 }
                 let source = sources[*n]
                     .as_ref()
                     .filter(|s| o.discard && movable.contains(s) && **s != g.target);
                 if let Some(source) = source
-                    && fs::remove_file(source).is_ok()
+                    && crate::files::to_trash(source)
+                        .map_err(|e| out.errors.push((source.clone(), e)))
+                        .is_ok()
                 {
                     out.discarded += 1;
                     // The set alone stands for its archive now: undo takes
@@ -1862,6 +1892,7 @@ pub fn run(
             Err(e) => {
                 if let Some(old) = &old {
                     let _ = fs::rename(old, &g.target);
+                    let _ = old.parent().map(fs::remove_dir);
                 }
                 let _ = fs::remove_file(temp);
                 let _ = fs::remove_dir_all(temp);

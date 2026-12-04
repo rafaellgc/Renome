@@ -2430,15 +2430,28 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   game as a tag (*incomplete game: N missing* beside the DAT's, *incomplete:
   N missing*, *leftovers: N*). **Discard:** the rule keeps at most the
   games the DAT lists that the selection leaves in; with the renames it
-  discards (`flow::after::discarded`) the files *unknown*, the copies
-  (*repeated*: the same content, or a second file of a game that already has
-  one, an archive being kept over a loose file) and the identified versions
+  discards (`flow::after::discarded`, `PreviewItem::rom_discarded`) the
+  files *unknown*, the copies (*repeated*: the same content, or a second
+  file of a game that already has one; which one stays is decided in
+  `rom::scan::plan`, in this order: an archive over a loose file, one
+  already named as the rule names it, the fewest folders below the folder
+  all the files are under, then the path; the copy records the file that
+  stays in `FileResult.copy_of`, which the report's repeated list groups
+  by) and the identified versions
   *outside* the selection (`Pick::Outside`, not renamed first) and an archive
   with only part of a game, nothing else, when another file holds the game
   whole (the scan turns it *repeated*), unless the person said to send them
-  anyway. Renaming in place with no folders asked for, the games kept (identified, not outside the selection) go up to the folder added with (`Move::Into` with no levels, from `Rule::Rom`; `move_target` leaves it to `send_rest` when sent elsewhere). Copying (`Preview::copy`) discards nothing. After the discard (`prune_empty_folders`) the folders the discarded files were in, up to and including the folder added with (`PreviewItem::root`, never above it), are removed when no file is left in them (only empty folders). They go to the Trash, or, with
-  `unknownQuarantine` and `unknownDir`, are moved there (undone by the
-  History; the Trash is not). What is discarded is out of `pairs`, so the
+  anyway. Renaming in place with no folders asked for, the games kept (identified, not outside the selection) go up to the folder added with (`Move::Into` with no levels, from `Rule::Rom`; `move_target` leaves it to `send_rest` when sent elsewhere). Copying (`Preview::copy`) discards nothing. After the discard (`prune_empty_folders`) the folders the discarded files were in, up to and including the folder added with (`PreviewItem::root`, never above it), are removed when no file is left in them (only empty folders). Every
+  file of the rule that is not kept (`rom::Lot`: `FileResult::lot`, kept
+  = identified and not outside the selection) is held as it is before the
+  renames (`plan::hold_rom`, no name, no folder, unless the person said to
+  send it), so a copy never takes a template folder nor competes for the
+  kept file's place, and `folder_moves` never counts the rule's files as
+  a folder's leftovers. They go to the Trash, or, with the rule's one
+  quarantine (`quarantine` and `quarantineDir`, read from the old
+  `unknownQuarantine` and `unknownDir`; the old `backup` is dropped), are
+  moved there with their names (`rebuild::free_name`: `name (2)`… on a
+  clash; undone by the History; the Trash is not). What is discarded is out of `pairs`, so the
   packing and the rewriting of archives only see what is left; the old
   `dropUnknown` option no longer exists (always on). With `byDat` the file goes into a folder
   named for its DAT, inside the folder it was added with (with a
@@ -2781,7 +2794,7 @@ are preferred to archived ones.
     Renaming (`flow::after`, `rom_sheet_jobs` → `Work::rom_sheets`)
     puts each beside the game as it is named, after the loose files'
     renames and before the packs: an existing file of that name goes to
-    `_replaced` (the trash without `backup`) in its own History entry,
+    the quarantine folder (the trash without it) in its own History entry,
     then the sheet is copied (`Operation.copy`) and read back to check
     it equals the library's file. The question says how many
     (`confirmRomSheets`), the notice says how many were put
@@ -2816,8 +2829,8 @@ are preferred to archived ones.
     renames leave them, `Work::rom_fix` makes a `rebuild::Plan` of one
     `Output::Loose` game per file with `Origin{skip, swap, pad}` and runs
     it through `Rewrite` (written straight where the file goes, checked by
-    the DAT's size and CRC; the original kept, sent to `_replaced` or
-    deleted as `backup` says). Packing runs after, on the fixed files.
+    the DAT's size and CRC; the original goes to the quarantine folder or
+    the trash, as a rewritten archive's). Packing runs after, on the fixed files.
     Members of archives are not fixed when renaming (the rebuild does).
     Row tags `romRowUntrim`, `romRowUnswap`, `romRowUnheader`; question
     line `confirmRomFix`; result `romFixedN`.
@@ -2863,21 +2876,24 @@ are preferred to archived ones.
     whole game (and nothing of another game) is `Identified` too: it is
     named for the game, `FileResult.extra` counts those files and
     `inside` lists each as (name now, empty), which `plan_inside` leaves
-    out (tag `romRowDropped`; the old archive goes to `_replaced`).
+    out (tag `romRowDropped`; the old archive goes to the quarantine or the trash).
     Since 2026-12-01 the archives these after-rename rewrites touch
     (inside names, leftovers, format) are not moved by the renames
     (`flow::after::rom_direct`, left out by `flow::after::operations`):
     the new archive is written straight from the source to the place the
     preview gives it (`Rewrite::place`, one write for names and format
     together); one not rewritten after all is moved after
-    (`Work::rom_left`). The original, by the rule's `backup` option
-    (default on): on and sent elsewhere, it stays at the source untouched;
-    on and renamed in place, it goes to `_replaced` in the folder all the
-    renamed games came from (`Jobs.rom_originals`); off, it is deleted once
-    the new one is checked (`rebuild::Options::discard`, no `_replaced`),
-    and the History records the new archive as moved from the old place
+    (`Work::rom_left`). The original (`Rewrite.quarantine`): with the
+    rule's quarantine folder, it goes there (in place, as what the new
+    archive replaces, `rebuild::Options::replaced`; sent elsewhere, as a
+    source used, `Options::quarantine`), undone by the History; without
+    it, it goes to the trash once the new one is in place
+    (`rebuild::Options::discard`: what the new archive replaces steps aside
+    under its own name in a `.renome-old-PID` folder beside it, then goes
+    to the trash; a source used goes straight there), and the History
+    records the new archive as moved from the old place
     (`History::add_moved`), so undo brings it back there but not the
-    original content; copied, it is never touched.
+    original content (it is in the trash); copied, it is never touched.
     `convert::plan_inside` makes the plan (`GamePlan.output` keeps the
     archive's own format: zip, zip with Zstandard, 7z) and
     `rebuild::run` rewrites each in place. CLI `rom rename-inside`; the
@@ -3201,7 +3217,7 @@ closes a ROM window, and the list's shortcuts do not act behind one.
   identify (no match in `View.movies` or `View.episodes`, not an extra, not a release advert, not a folder)
   is not sent: `send_rest` leaves it where it is, with `unidentified` on
   its row (tag "not identified", counted in `Preview.unidentified`, said by
-  `said::totals` and, before renaming, by `after::ask` as
+  `said::totals` (the Game rule's files are not in it: `Preview.rom`) and, before renaming, by `after::ask` as
   `confirmUnidentified`). The person sends it anyway by clicking the tag
   (`View.moveUnidentified`: its path; the row then has `unidentifiedOk`,
   tag "not identified · send"; clicking again undoes it); the command
@@ -3475,8 +3491,21 @@ files get `.nfo` and images, covers, playlists, tags, details inside,
 conversions, the subtitle rule's fixes and the subtitles downloaded —
 from the rules that are on, the list as it was renamed and what the
 lookups chose — done in one order by `after::run`, which records it for
-undo; the window's question before renaming and its Rename button count
-the same plan, `after::counts`, as the command line's question does; the
+undo; the window's question before renaming, its Rename button and the
+totals under the list count the same plan, `after::counts`, as the
+command line's question and totals do. The Game rule's files of the
+list are counted once each (`plan::RomCounts` in `Preview.rom`: by
+`rom::Lot`, and how many are discarded and held), and the report counts
+the same files the same way (`rom::Totals.lots`, recounted when the
+selection changes; the repeated list is counted in copies, each set the
+file kept and its copies). `said::sum` makes the totals
+(`said::totals`: files, changed, other work `otherWorkN` = `Counts.besides`,
+discarded `discardedN` = `Counts.rom_drop`, held `romHeldN`, conflicts…)
+and the button's number (`said::work` = changed + other work +
+discarded, the sum of those totals) from one look at the preview; the
+window's preview command returns it with the preview (it takes what the
+lookups chose), and `after_counts` returns it again, on the preview
+last shown, when only those choices change; the
 command line searches the subtitles before renaming, as the window's
 review does; `flow::missing`, what is missing from the list — the
 window's faded rows and `--missing`; `flow::edit`, details typed by hand

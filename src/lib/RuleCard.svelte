@@ -2,10 +2,11 @@
   import { slide } from "svelte/transition";
   import Icon from "./Icon.svelte";
   import RomPath from "./RomPath.svelte";
+  import RomQuarantineEmpty from "./RomQuarantineEmpty.svelte";
   import { LOCALES, t, type Key } from "./i18n";
   import { TABLE, choicesOf, comicPreset, comicPresetOf, limitsOf, menuOf, type ComicPreset } from "./rules";
   import { settings } from "./settings.svelte";
-  import type { RuleType, Step } from "./types";
+  import type { RomTally, RuleType, Step } from "./types";
   /** Rules that pick their own kind of file: no filter of their own (the
    *  Rust catalog's group). */
   const byKind = (type: RuleType) => TABLE.media.includes(type);
@@ -89,10 +90,9 @@
     /** The ROM rule: the DAT in use, the scan's state and actions. */
     rom?: {
       progress: string | null;
-      /** How many rows were identified, not identified, or not looked at yet. */
-      identified: number;
-      unknown: number;
-      pending: number;
+      /** The rule's files of the list by what it does with them (the
+       *  list's own count: `Preview.rom`); none without the rule's files. */
+      lots: RomTally | null;
       /** Whether a scan has been made (its report can be opened). */
       scanned: boolean;
       /** A DAT is in use (the card works only then). */
@@ -228,7 +228,9 @@
         return list([[r.toSrt, "SRT"], [r.utf8, "UTF-8"], [r.ads, short("subAds")], [r.hearing, short("subHearing")], [!!r.shiftMs || !!r.fpsFrom, short("sectTime")], [r.extract, short("subExtract")]]);
       case "rom": {
         const n = r.dats.split("\n").filter((l) => l.trim()).length;
-        return n ? `${t("romDats")}: ${n}${rom && (rom.identified || rom.unknown) ? ` · ${t("briefFound", { found: rom.identified, n: rom.identified + rom.unknown })}` : ""}` : "";
+        const l = rom?.lots;
+        const examined = l ? l.files - l.pending : 0;
+        return n ? `${t("romDats")}: ${n}${l && examined ? ` · ${t("briefFound", { found: l.kept + l.repeated + l.outside, n: examined })}` : ""}` : "";
       }
       case "movie":
       case "series":
@@ -631,12 +633,14 @@
           </label>
           <p class="hint sub">{optHint("packAs")}</p>
         {/if}
-        <label class="check"><input type="checkbox" bind:checked={r.backup} /> <span>{label("backup")}<small>{optHint("backup")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.untrim} /> <span>{label("untrim")}<small>{optHint("untrim")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.unswap} /> <span>{label("unswap")}<small>{optHint("unswap")}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={r.unheader} /> <span>{label("unheader")}<small>{optHint("unheader")}</small></span></label>
-        <label class="check"><input type="checkbox" bind:checked={r.unknownQuarantine} /> <span>{label("unknownQuarantine")}<small>{optHint("unknownQuarantine")}</small></span></label>
-        {#if r.unknownQuarantine}<div class="sub"><RomPath label={label("unknownDir")} bind:value={r.unknownDir} /></div>{/if}
+        <!-- One quarantine for all the rule takes away (copies, unknown files,
+             versions outside the selection, originals written again, old
+             sheets); the rebuild window starts from it too. -->
+        <label class="check"><input type="checkbox" bind:checked={r.quarantine} /> <span>{label("quarantine")}<small>{optHint("quarantine")}</small></span></label>
+        {#if r.quarantine}<div class="sub"><RomPath label={label("quarantineDir")} bind:value={r.quarantineDir} /><RomQuarantineEmpty dir={r.quarantineDir} /></div>{/if}
         <h4 class="sect">{t("sectFolders")}</h4>
         <p class="hint top">{t("romFoldersSectHint")}</p>
         <label class="check"><input type="checkbox" bind:checked={r.byDat} /> <span>{label("byDat")}<small>{optHint("byDat")}</small></span></label>
@@ -676,8 +680,16 @@
           </div>
           {#if rom.progress}
             <p class="hint">{rom.progress}</p>
-          {:else if rom.scanned || rom.pending}
-            <p class="hint">{t("romSummary", { identified: rom.identified, unknown: rom.unknown, pending: rom.pending })}</p>
+          {:else if rom.lots && (rom.scanned || rom.lots.pending)}
+            {@const l = rom.lots}
+            <!-- The same counts, in the same words, as the exam's report. -->
+            <p class="hint">{[
+              t("files", { n: l.files }),
+              t("romCountIdentified", { n: l.kept }),
+              ...([["romCountRepeated", l.repeated], ["romCountUnknown", l.unknown], ["romCountOutsideFiles", l.outside], ["romCountHeld", l.held], ["romCountPending", l.pending]] as const)
+                .filter(([, n]) => n > 0)
+                .map(([k, n]) => t(k, { n })),
+            ].join(" · ")}</p>
           {/if}
           <!-- Any DAT: sets of several files, or one file a game written loose (links, the quarantine, files put right as the DAT's). -->
           <h4 class="sect">{t("romTools")}</h4>

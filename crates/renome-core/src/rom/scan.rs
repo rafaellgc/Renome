@@ -286,9 +286,14 @@ pub struct Left {
 pub struct Totals {
     pub files: usize,
     pub bytes: u64,
+    /// Files of games kept, copies and files no DAT knows: as `lots` counts
+    /// them (each file of the list once, as the list tells it).
     pub identified: usize,
     pub unknown: usize,
     pub repeated: usize,
+    /// The files by what the Game rule does with them.
+    #[serde(default)]
+    pub lots: Tally,
     pub unreadable: usize,
     pub ignored: usize,
     pub games: usize,
@@ -368,6 +373,77 @@ impl Fate {
     }
 }
 
+/// What the Game rule does with a file of the list, by what the exam made
+/// of it: the one way the list, its totals, the question before renaming,
+/// the report and the command line tell the files apart (each counted
+/// once, in one of these).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Lot {
+    /// A game the collection keeps: renamed, moved, written again or left
+    /// as it is.
+    Kept,
+    /// A copy of a game (or of a file) another file of the list holds.
+    Repeated,
+    /// A version the selection of games leaves out.
+    Outside,
+    /// Nothing in it is in a DAT.
+    Unknown,
+    /// Stays as it is: part of a game, a game with files no DAT knows, one
+    /// that fits several games, one that could not be read, one left out
+    /// by the ignore list or the extensions.
+    Held,
+    /// Not examined yet (the list changed since the exam).
+    Pending,
+}
+
+impl Lot {
+    /// What renaming discards (to the quarantine folder, or the trash).
+    pub fn discarded(self) -> bool {
+        matches!(self, Lot::Repeated | Lot::Outside | Lot::Unknown)
+    }
+}
+
+/// How many files of each [`Lot`] (they add up to `files`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Tally {
+    pub files: usize,
+    pub kept: usize,
+    pub repeated: usize,
+    pub outside: usize,
+    pub unknown: usize,
+    pub held: usize,
+    pub pending: usize,
+}
+
+impl Tally {
+    pub fn add(&mut self, lot: Lot) {
+        self.files += 1;
+        *match lot {
+            Lot::Kept => &mut self.kept,
+            Lot::Repeated => &mut self.repeated,
+            Lot::Outside => &mut self.outside,
+            Lot::Unknown => &mut self.unknown,
+            Lot::Held => &mut self.held,
+            Lot::Pending => &mut self.pending,
+        } += 1;
+    }
+
+    pub fn of<'a>(results: impl IntoIterator<Item = &'a FileResult>) -> Tally {
+        let mut t = Tally::default();
+        for r in results {
+            t.add(r.lot());
+        }
+        t
+    }
+
+    /// The files renaming discards.
+    pub fn discarded(&self) -> usize {
+        self.repeated + self.outside + self.unknown
+    }
+}
+
 /// One file's result: what the rom rule reads to name it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -418,6 +494,39 @@ pub struct FileResult {
     /// path inside), and the archive counts as the whole game.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheets: Vec<SheetFill>,
+    /// For a copy ([`Fate::Repeated`]): the file of the list that holds
+    /// the same game (or the same content), the one that stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<PathBuf>,
+}
+
+impl Report {
+    /// The files counted by what the Game rule does with them (see
+    /// [`Lot`]), in the totals: again once the choice of games marks the
+    /// versions it leaves out.
+    pub fn count_lots(&mut self) {
+        let lots = Tally::of(self.files.values());
+        self.totals.lots = lots;
+        self.totals.identified = lots.kept;
+        self.totals.unknown = lots.unknown;
+        self.totals.repeated = lots.repeated;
+    }
+}
+
+impl FileResult {
+    /// What the Game rule does with the file (see [`Lot`]).
+    pub fn lot(&self) -> Lot {
+        match self.fate {
+            Fate::Identified if self.pick == Some(super::select::Pick::Outside) => Lot::Outside,
+            Fate::Identified => Lot::Kept,
+            Fate::Repeated => Lot::Repeated,
+            Fate::Unknown => Lot::Unknown,
+            Fate::Pending => Lot::Pending,
+            Fate::Partial | Fate::Extras | Fate::Ambiguous | Fate::Unreadable | Fate::Ignored => {
+                Lot::Held
+            }
+        }
+    }
 }
 
 /// A track sheet the library has for a game that lacks it.
@@ -1337,17 +1446,12 @@ pub fn scan(
     }
     t.files = containers.len();
     t.bytes = containers.iter().map(|c| c.size).sum();
-    t.identified = found[..listed]
-        .iter()
-        .filter(|f| !f.refs.is_empty())
-        .count();
-    t.unknown = report.unknown.len();
-    t.repeated = report.repeated.len();
     t.ignored = report.ignored.len();
     t.unreadable = report.unreadable.len();
     t.renames = report.operations.len();
     t.not_renamed = report.left.len();
     report.totals = t;
+    report.count_lots();
     report.grouped();
     Ok(Some(report))
 }
@@ -1508,15 +1612,40 @@ fn plan(
         by_path.entry(f.place.path.as_path()).or_default().push(f);
     }
     let mut wanted_ops: Vec<(PathBuf, PathBuf, String)> = Vec::new();
-    let mut taken_content: HashSet<(u64, u32)> = HashSet::new();
-    // The games already given to a file (one file each): a second one of
-    // the same game is a copy, wherever it is.
-    let mut taken_games: HashSet<(String, String)> = HashSet::new();
-    // Archives first: of one game found loose and in an archive, the
-    // archive is the one kept (nothing to write), the loose file the copy.
-    let mut order: Vec<(&&Path, &Vec<&Found>)> = by_path.iter().collect();
-    order.sort_by_key(|(_, parts)| !parts.iter().any(|f| f.place.inner.is_some()));
-    for (path, parts) in order {
+    // Each file as the rule would name it, first: which of the copies of a
+    // game stays is chosen by that (see below). What no game is made of is
+    // left alone now.
+    struct Ready<'a> {
+        path: &'a Path,
+        archive: bool,
+        trimmed: bool,
+        parts: Vec<&'a Found>,
+        unknown: Vec<&'a Found>,
+        filled: Vec<(Found, SheetFill)>,
+        current: String,
+        new_name: String,
+        dat: String,
+        game: String,
+        /// How many folders below the one all the files are under.
+        depth: usize,
+    }
+    // The folder all the files are under: how deep each is is counted from
+    // it, so the same files give the same choice however they were given
+    // (a folder, or its files one by one, as the window does).
+    let mut common: Option<&Path> = None;
+    for path in by_path.keys() {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        common = Some(match common {
+            None => dir,
+            Some(c) => c
+                .ancestors()
+                .find(|a| dir.starts_with(a))
+                .unwrap_or(Path::new("")),
+        });
+    }
+    let common = common.unwrap_or(Path::new(""));
+    let mut ready: Vec<Ready> = Vec::new();
+    for (path, parts) in &by_path {
         let archive = parts.iter().any(|f| f.place.inner.is_some());
         // An archive with a whole game and files no DAT knows: it is named
         // for the game, and those files are left out when it is written
@@ -1524,17 +1653,21 @@ fn plan(
         let (known, unknown): (Vec<&Found>, Vec<&Found>) =
             parts.iter().copied().partition(|f| !f.refs.is_empty());
         let trimmed = archive && !unknown.is_empty() && !known.is_empty();
-        let parts: &Vec<&Found> = if trimmed { &known } else { parts };
+        let parts: Vec<&Found> = if trimmed {
+            known.clone()
+        } else {
+            parts.clone()
+        };
         // An archive that lacks only track sheets the library has exactly:
         // they are written inside, and it is the whole game.
         let filled = if archive {
-            archive_fills(index, parts, sheet_lib)
+            archive_fills(index, &parts, sheet_lib)
         } else {
             Vec::new()
         };
         let target = if archive {
             if filled.is_empty() {
-                archive_name(index, parts, opts)
+                archive_name(index, &parts, opts)
             } else {
                 let full: Vec<&Found> = parts
                     .iter()
@@ -1556,7 +1689,7 @@ fn plan(
             t => t,
         };
         let Some((new_stem_or_name, dat, game)) = target else {
-            plan_left_alone(index, parts, path, report, &mut extras);
+            plan_left_alone(index, &parts, path, report, &mut extras);
             continue;
         };
         let current = path
@@ -1572,6 +1705,58 @@ fn plan(
         } else {
             new_stem_or_name
         };
+        let depth = path
+            .strip_prefix(common)
+            .map_or(usize::MAX, |rel| rel.components().count());
+        ready.push(Ready {
+            path,
+            archive,
+            trimmed,
+            parts,
+            unknown,
+            filled,
+            current,
+            new_name,
+            dat,
+            game,
+            depth,
+        });
+    }
+    // Of the copies of a game, the one that stays is, in this order: an
+    // archive (of one game found loose and in an archive, the archive is
+    // kept: nothing to write), one already named as the rule names it, the
+    // one in the fewest folders below the one all are under (a collection
+    // over the backups kept in its subfolders), then by path. So the file already
+    // where and as it should be stays, and the same files always give the
+    // same choice, however they were found.
+    ready.sort_by(|a, b| {
+        (!a.archive, a.new_name != a.current, a.depth, a.path).cmp(&(
+            !b.archive,
+            b.new_name != b.current,
+            b.depth,
+            b.path,
+        ))
+    });
+    // The file each content and each game was given to (one file each): a
+    // second one of the same is a copy of it, wherever it is.
+    let mut taken_content: HashMap<(u64, u32), PathBuf> = HashMap::new();
+    let mut taken_games: HashMap<(String, String), PathBuf> = HashMap::new();
+    for r in ready {
+        let Ready {
+            path,
+            archive,
+            trimmed,
+            parts,
+            unknown,
+            filled,
+            current,
+            new_name,
+            dat,
+            game,
+            ..
+        } = r;
+        let path = &path;
+        let parts = &parts;
         let differs = new_name != current;
         let rename = differs;
         let (item, missing, pack, game_files) = match locate(index, parts[0], &dat, &game) {
@@ -1633,6 +1818,7 @@ fn plan(
             },
             pick: None,
             sheets: filled.into_iter().map(|(_, s)| s).collect(),
+            copy_of: None,
         };
         if !archive
             && let Some(lib) = sheet_lib
@@ -1641,21 +1827,32 @@ fn plan(
             result.sheets = sheet_fills(index, r, game_have.get(&(r.dat, r.entry)), lib);
         }
         // Two copies of one file: only the first is named.
-        if !archive
-            && let Some(h) = &parts[0].hashes
-            && !taken_content.insert((h.size, h.crc32))
-        {
+        let content = (!archive)
+            .then(|| parts[0].hashes.as_ref().map(|h| (h.size, h.crc32)))
+            .flatten();
+        let whole = archive || result.game_files <= 1;
+        if let Some(first) = content.and_then(|c| taken_content.get(&c)) {
             result.fate = Fate::Repeated;
+            result.copy_of = Some(first.clone());
             result.name = None;
             result.fix = None;
-        } else if (archive || result.game_files <= 1)
-            && !taken_games.insert((dat.clone(), game.clone()))
+        } else if let Some(first) = taken_games
+            .get(&(dat.clone(), game.clone()))
+            .filter(|_| whole)
         {
             result.fate = Fate::Repeated;
+            result.copy_of = Some(first.clone());
             result.name = None;
             result.fix = None;
             result.inside.clear();
             result.sheets.clear();
+        } else {
+            if let Some(c) = content {
+                taken_content.insert(c, path.to_path_buf());
+            }
+            if whole {
+                taken_games.insert((dat.clone(), game.clone()), path.to_path_buf());
+            }
         }
         report.files.insert(path.to_path_buf(), result);
         if report
@@ -1706,9 +1903,10 @@ fn plan(
         if r.fate == Fate::Partial
             && r.extra == 0
             && !r.game.is_empty()
-            && taken_games.contains(&(r.dat.clone(), r.game.clone()))
+            && let Some(first) = taken_games.get(&(r.dat.clone(), r.game.clone()))
         {
             r.fate = Fate::Repeated;
+            r.copy_of = Some(first.clone());
             r.name = None;
             r.fix = None;
             r.inside.clear();

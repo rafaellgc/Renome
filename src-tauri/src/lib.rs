@@ -135,8 +135,9 @@ use renome_services::protected_dirs;
 struct Shown {
     #[serde(flatten)]
     preview: Preview,
-    /// Its totals (`said::totals`).
-    totals: Vec<renome_services::flow::after::Line>,
+    /// Its totals and the number on the Rename button (`said::sum`).
+    #[serde(flatten)]
+    sum: renome_services::flow::said::Sum,
     /// The old folders left with files (`said::left`).
     left: Vec<renome_services::flow::after::Line>,
     /// Each row's tags, by path (`said::tags`; rows without none left out).
@@ -146,7 +147,12 @@ struct Shown {
 }
 
 impl Shown {
-    fn of(preview: Preview, steps: &[Step], warn_windows: bool) -> Self {
+    fn of(
+        preview: Preview,
+        steps: &[Step],
+        sum: renome_services::flow::said::Sum,
+        warn_windows: bool,
+    ) -> Self {
         use renome_services::flow::said;
         let tags = preview
             .items
@@ -157,7 +163,7 @@ impl Shown {
             })
             .collect();
         Self {
-            totals: said::totals(&preview),
+            sum,
             left: said::left(&preview.left_folders),
             tags,
             summaries: said::summaries(&preview, steps),

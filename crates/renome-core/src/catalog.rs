@@ -1306,13 +1306,6 @@ pub const RULES: &[RuleSpec] = &[
                 Some("romPackAsHint"),
             ),
             o(
-                "backup",
-                Kind::Bool,
-                YES,
-                "romBackup",
-                Some("romBackupHint"),
-            ),
-            o(
                 "untrim",
                 Kind::Bool,
                 YES,
@@ -1341,14 +1334,22 @@ pub const RULES: &[RuleSpec] = &[
                 "romSheets",
                 Some("romSheetsHint"),
             ),
-            o(
+            renamed(
+                "quarantine",
                 "unknownQuarantine",
                 Kind::Bool,
                 NO,
-                "romUnknownQuarantine",
-                Some("romUnknownQuarantineHint"),
+                "romQuarantine",
+                Some("romQuarantineHint"),
             ),
-            o("unknownDir", Kind::Text, EMPTY, "romQuarantineDir", None),
+            renamed(
+                "quarantineDir",
+                "unknownDir",
+                Kind::Text,
+                EMPTY,
+                "romQuarantineDir",
+                None,
+            ),
             o(
                 "arrangement",
                 ARRANGEMENT,
@@ -1788,6 +1789,12 @@ pub fn migrate_rule(rule: &mut Map<String, Value>) {
         {
             rule.entry(opt.name).or_insert(v);
         }
+    }
+    // The Game rule kept the archives it wrote again apart from what it
+    // discarded (`backup`, beside them): both go to the one quarantine
+    // folder now, or to the trash.
+    if spec.kind == "rom" {
+        rule.remove("backup");
     }
     if spec.kind == "comic"
         && let Some(split) = rule.remove("split")

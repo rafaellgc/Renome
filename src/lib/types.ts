@@ -90,7 +90,7 @@ export type Rule =
   | {
       /** ROMs and disc images named by the DATs (one path per line in `dats`). */
       type: "rom"; dats: string; looseName: string; archiveName: string;
-      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; backup: boolean; untrim: boolean; unswap: boolean; unheader: boolean; showNodump: boolean; arrangement: string; sheets: string; unknownQuarantine: boolean; unknownDir: string;
+      ignore: string; extensions: string; byDat: boolean; folders: string; fresh: boolean; pack: boolean; filter: string; gentle: boolean; packAs: string; untrim: boolean; unswap: boolean; unheader: boolean; showNodump: boolean; arrangement: string; sheets: string; quarantine: boolean; quarantineDir: string;
       /** One game per family, and how it is chosen (see Rust's `rom::select`). */
       oneGame: boolean; regions: string; outsideRegions: boolean; onlyRegions: string; languages: string; kinds: string; criteria: string;
     }
@@ -222,8 +222,10 @@ export interface Preview {
   conflicts: number;
   /** Of the conflicts, files already where they go (the same file is there). */
   sameThere: number;
-  /** Files TMDB did not identify that stay where they are, not sent. */
+  /** Files TMDB did not identify that stay where they are, not sent (the Game rule's are in `rom`). */
   unidentified: number;
+  /** With the Game rule: its files, each counted once (the core's `RomCounts`). */
+  rom?: RomCounts;
   /** A show's old folders renamed for the files that stay in them. */
   leftFolders: { from: string; to: string; files: number }[];
   /** Advertisements sent to the trash after the moves (where they are
@@ -233,6 +235,11 @@ export interface Preview {
   /** The totals under the list, the old folders left with files and each
    *  row's tags, as Rust says them (`flow::said`, the command line's too). */
   totals: SaidLine[];
+  /** The number on the Rename button: the parts of `totals` that say what
+   *  it does, added up (`said::work`). */
+  work: number;
+  /** The work after the renames (`flow::after::counts`). */
+  counts: AfterCounts;
   left: SaidLine[];
   tags: Record<string, RowTag[]>;
   /** What each step's card says under it (`said::summaries`). */
@@ -731,10 +738,12 @@ export interface AfterCounts {
   subTools: number;
   /** Subtitle files to download, for every file. */
   subtitles: number;
-  /** Files named right already that get work: counted on the Rename button. */
+  /** Work on files that keep their names: counted on the Rename button. */
   besides: number;
-  /** Files the Game rule discards: they let the button work, but are not counted on it. */
+  /** Files the Game rule discards: counted on the Rename button. */
   romDrop: number;
+  /** The Game rule's quarantine folder (none: the trash). */
+  quarantine?: string;
   /** What the question before renaming says of this work (Rust's lines: a text's key and its count). */
   lines: SaidLine[];
 }
@@ -1021,6 +1030,8 @@ export interface RomTotals {
   /** DATs no file of the list is a game of, and their games (not in the counts above). */
   idleDats: number;
   idleGames: number;
+  /** The files by what the Game rule does with them (`identified`, `unknown` and `repeated` are its `kept`, `unknown` and `repeated`). */
+  lots: RomTally;
   /** One game per family was chosen: the counts of games are of the chosen ones. */
   oneGame: boolean;
   /** The game selection left kinds or languages out (not in the counts). */
@@ -1045,6 +1056,31 @@ export interface RomDatSummary {
   absent: number;
 }
 /** The last scan's report at a glance (Rust's `rom::Overview`). */
+/** The Game rule's files by what it does with them (the core's `rom::Tally`). */
+export interface RomTally {
+  files: number;
+  kept: number;
+  repeated: number;
+  outside: number;
+  unknown: number;
+  held: number;
+  pending: number;
+}
+/** The Game rule's files of the list (the core's `plan::RomCounts`). */
+export interface RomCounts {
+  lots: RomTally;
+  /** Discarded once renamed (to the quarantine folder, or the trash). */
+  discarded: number;
+  /** Left as they are, not kept. */
+  held: number;
+}
+/** The list's totals and the Rename button's number, from one look (`said::Sum`). */
+export interface Sum {
+  totals: SaidLine[];
+  work: number;
+  counts: AfterCounts;
+}
+
 export interface RomOverview {
   totals: RomTotals;
   dats: RomDatSummary[];

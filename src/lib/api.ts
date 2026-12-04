@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
-import type { RomAdjustAction, RomAdjustOutcome, RomQuarantineCleaned, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomRecognition, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
+import type { RomAdjustAction, RomAdjustOutcome, RomQuarantineCleaned, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomRecognition, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Sum, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
 
@@ -76,7 +76,8 @@ export const api = {
   /** What the lookups say is missing from the list as shown (the shared flow decides). */
   missingItems: (rules: Rule[], known: unknown, descending: boolean) => invoke<Omit<Ghost, "ghost">[]>("missing_items", { rules, known, descending }).then((l) => l.map((g): Ghost => ({ ...g, ghost: true }))),
   /** What renaming would write besides the renames (the shared flow decides). */
-  afterCounts: (rules: Rule[], chosen: unknown) => invoke<AfterCounts>("after_counts", { rules, chosen }),
+  /** The list's totals and the Rename button's number again, with what the lookups chose now (on the list as last shown). */
+  afterCounts: (rules: Rule[], chosen: unknown) => invoke<Sum>("after_counts", { rules, chosen }),
   /** What the question before renaming says, with the work besides the renames (the shared flow decides). */
   renameAsk: (rules: Rule[], chosen: unknown, sendTo: { dir: string; copy: boolean } | null) =>
     invoke<[AfterCounts, RenameAsk]>("rename_ask", { rules, chosen, sendTo }),
@@ -193,8 +194,8 @@ export const api = {
   picturePlaces: (group: string[]) => invoke<string[]>("picture_places", { group }),
   pictureCards: (paths: string[], max: number) => invoke<PictureCard[]>("picture_cards", { paths, max }),
   trashFiles: (paths: string[]) => invoke<{ trashed: string[]; failed: [string, string][] }>("trash_files", { paths }),
-  preview: (steps: Step[], overrides: Overrides, view: View, warnWindows: boolean) =>
-    invoke<Preview>("preview", { steps, overrides, view, warnWindows }),
+  preview: (steps: Step[], overrides: Overrides, view: View, chosen: unknown, warnWindows: boolean) =>
+    invoke<Preview>("preview", { steps, overrides, view, chosen, warnWindows }),
   apply: (steps: Step[], overrides: Overrides, view: View) =>
     invoke<ApplyReport>("apply", { steps, overrides, view }),
   history: () => invoke<HistoryEntry[]>("history"),

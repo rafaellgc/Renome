@@ -455,10 +455,12 @@ fn show_list(
     settings: Option<&Value>,
     steps: &[Step],
     preview: &Preview,
+    counts: &renome_services::flow::after::Counts,
     missing: &[crate::missing::Missing],
 ) {
     show(
         preview,
+        counts,
         steps,
         m.get_flag("all"),
         missing,
@@ -490,18 +492,17 @@ fn finish(
     missing: &[crate::missing::Missing],
     doubtful: usize,
 ) -> Result<Exit, String> {
-    if !apply {
-        show_list(m, settings, steps, preview, missing);
-        return Ok(doubts_or_done(preview, doubtful));
-    }
-    if !out::json() {
-        show_list(m, settings, steps, preview, missing);
-    }
     // What is written besides the renames is decided by the shared flow,
     // as in the window: from the rules that are on and what was chosen
-    // (the subtitles searched now, before the videos move).
+    // (renaming, the subtitles searched now, before the videos move). The
+    // totals under the list count it, as the window's do.
     let typed: std::collections::HashSet<PathBuf> = edits.keys().cloned().collect();
     let mut chosen = crate::lookup::chosen(found.as_ref(), &typed);
+    if !apply {
+        let counts = renome_services::flow::after::counts(rules_on, preview, &chosen);
+        show_list(m, settings, steps, preview, &counts, missing);
+        return Ok(doubts_or_done(preview, doubtful));
+    }
     let auth = crate::lookup::subs_auth(settings);
     if let Some(crate::lookup::Found::Movies(_) | crate::lookup::Found::Series(_)) = &found {
         runtime()?.block_on(crate::lookup::subtitles(
@@ -512,7 +513,10 @@ fn finish(
         ));
     }
     let counts = renome_services::flow::after::counts(rules_on, preview, &chosen);
-    if preview.changed == 0 && counts.besides == 0 {
+    if !out::json() {
+        show_list(m, settings, steps, preview, &counts, missing);
+    }
+    if renome_services::flow::said::work(preview, &counts) == 0 {
         if out::json() {
             println!(
                 "{}",
@@ -788,6 +792,7 @@ pub fn ask(question: &str) -> bool {
 /// folder, then the totals.
 fn show(
     p: &Preview,
+    counts: &renome_services::flow::after::Counts,
     steps: &[Step],
     all: bool,
     missing: &[crate::missing::Missing],
@@ -801,11 +806,11 @@ fn show(
             .collect::<Vec<_>>(),
     );
     if out::json() {
-        show_json(p, all, missing, warn_windows, &notes);
+        show_json(p, counts, all, missing, warn_windows, &notes);
         return;
     }
     let unchanged = show_items(p, all, warn_windows);
-    show_totals(p, unchanged);
+    show_totals(p, counts, unchanged);
     for l in &notes {
         out::note(&out::dim(l));
     }
@@ -816,6 +821,7 @@ fn show(
 /// what is missing.
 fn show_json(
     p: &Preview,
+    counts: &renome_services::flow::after::Counts,
     all: bool,
     missing: &[crate::missing::Missing],
     warn_windows: bool,
@@ -831,7 +837,8 @@ fn show_json(
         "{}",
         serde_json::to_string_pretty(&json!({
             "items": items,
-            "totals": { "files": p.total, "changed": p.changed, "conflicts": p.real_conflicts(), "sameThere": p.same_there, "unidentified": p.unidentified, "leftFolders": p.left_folders.len() },
+            "totals": { "files": p.total, "changed": p.changed, "otherWork": counts.besides, "discarded": counts.rom_drop, "romHeld": p.rom.map_or(0, |r| r.held), "work": renome_services::flow::said::work(p, counts), "conflicts": p.real_conflicts(), "sameThere": p.same_there, "unidentified": p.unidentified, "leftFolders": p.left_folders.len() },
+            "rom": p.rom,
             "trash": p.trash,
             "trashFolders": p.trash_folders,
             "notes": notes,
@@ -842,13 +849,19 @@ fn show_json(
 }
 
 /// One line per file that changes (all with `all`), grouped by folder.
-/// How many were left out as unchanged.
+/// How many were left out as unchanged (but the Game rule's that are not
+/// kept: the totals count them as discarded or left as they are).
 fn show_items(p: &Preview, all: bool, warn_windows: bool) -> usize {
     let mut last_dir: Option<&Path> = None;
     let mut unchanged = 0;
     for i in &p.items {
         if i.status == Status::Unchanged && !all && !i.to_trash {
-            unchanged += 1;
+            let counted = i
+                .rom_lot()
+                .is_some_and(|l| l != renome_core::rom::Lot::Kept && !i.unidentified_ok);
+            if !counted {
+                unchanged += 1;
+            }
             continue;
         }
         if last_dir != Some(i.dir.as_path()) {
@@ -891,8 +904,8 @@ fn show_items(p: &Preview, all: bool, warn_windows: bool) -> usize {
 }
 
 /// The list's totals, as under the window's list (`said::totals`).
-fn show_totals(p: &Preview, unchanged: usize) {
-    let mut totals: Vec<String> = renome_services::flow::said::totals(p)
+fn show_totals(p: &Preview, counts: &renome_services::flow::after::Counts, unchanged: usize) {
+    let mut totals: Vec<String> = renome_services::flow::said::totals(p, counts)
         .iter()
         .map(|l| {
             let text = crate::lookup::said(std::slice::from_ref(l)).concat();

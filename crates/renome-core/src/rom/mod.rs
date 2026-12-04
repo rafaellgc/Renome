@@ -43,7 +43,7 @@ pub use rule::{
     trim_memory,
 };
 pub use scan::{
-    DatReport, Dest, EntryReport, Expected, Fate, FileResult, Hint, ItemReport, Left, Options,
-    Place, Report, SetIssue, SetState, SheetFill, State, Totals, Unknown, Verdict, Want,
+    DatReport, Dest, EntryReport, Expected, Fate, FileResult, Hint, ItemReport, Left, Lot, Options,
+    Place, Report, SetIssue, SetState, SheetFill, State, Tally, Totals, Unknown, Verdict, Want,
     check_folders, check_template, folder_levels, scan,
 };

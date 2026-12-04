@@ -422,8 +422,11 @@ pub struct Preview {
     pub same_there: usize,
     /// Files TMDB did not identify that stay where they are instead of
     /// going to the folder files are sent to (see
-    /// [`PreviewItem::unidentified`]).
+    /// [`PreviewItem::unidentified`]); the Game rule's are in `rom`.
     pub unidentified: usize,
+    /// With the Game rule: its files, each counted once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rom: Option<RomCounts>,
     /// Old folders renamed for what stays in them.
     pub left_folders: Vec<LeftFolder>,
     /// The release's advertisements to send to the trash after the moves,
@@ -593,6 +596,55 @@ impl PreviewItem {
     /// Where the file ends up.
     pub fn target(&self) -> PathBuf {
         self.dest.as_ref().unwrap_or(&self.dir).join(&self.new_name)
+    }
+
+    /// What the Game rule does with the file (see [`crate::rom::Lot`]);
+    /// none for a file of no Game rule.
+    pub fn rom_lot(&self) -> Option<crate::rom::Lot> {
+        self.rom.as_ref().filter(|_| !self.is_dir).map(|r| r.lot())
+    }
+
+    /// The Game rule discards the file once the list is renamed (a copy,
+    /// unknown to the DATs, outside the selection), unless the person
+    /// said to send it anyway. Copying the list discards nothing (see
+    /// [`RomCounts`]).
+    pub fn rom_discarded(&self) -> bool {
+        !self.unidentified_ok && self.rom_lot().is_some_and(crate::rom::Lot::discarded)
+    }
+}
+
+/// The Game rule's files of the list, each counted once: by what the exam
+/// made of them, and by what renaming does with them. The totals under
+/// the list, the Rename button, the question before renaming and the
+/// command line all say these.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RomCounts {
+    /// By what the exam made of them.
+    pub lots: crate::rom::Tally,
+    /// Discarded once renamed (to the quarantine folder, or the trash).
+    pub discarded: usize,
+    /// Left as they are, not kept: what falls short of a game, what was
+    /// not examined, and (copying) what is not copied.
+    pub held: usize,
+}
+
+impl RomCounts {
+    fn of(items: &[PreviewItem], copying: bool) -> RomCounts {
+        let mut c = RomCounts::default();
+        for i in items {
+            let Some(lot) = i.rom_lot() else { continue };
+            c.lots.add(lot);
+            if i.unidentified_ok || lot == crate::rom::Lot::Kept {
+                continue;
+            }
+            if lot.discarded() && !copying {
+                c.discarded += 1;
+            } else {
+                c.held += 1;
+            }
+        }
+        c
     }
 }
 
@@ -1047,22 +1099,26 @@ fn place_own_folders(
     }
 }
 
-/// A version outside the Game rule's selection is discarded (after the
-/// renames), so it is not renamed first: it stays as it is. One the person
-/// said to send anyway is not held.
-fn hold_outside_the_selection(items: &mut [PreviewItem]) {
+/// What the Game rule does not keep stays as it is until renaming is
+/// over: the copies, the files no DAT knows and the versions outside the
+/// selection are then discarded (to the quarantine folder, or the trash),
+/// and what falls short of a game (part of one, files no DAT knows
+/// besides, fits several, unreadable, not examined) stays where it is. None
+/// of them is renamed or moved first, so none takes the name or the place
+/// of a game that is kept. One the person said to send anyway is not held.
+fn hold_rom(items: &mut [PreviewItem]) {
     for i in items.iter_mut().filter(|i| {
         !i.unidentified_ok
-            && i.status == Status::Ok
-            && i.rom.as_ref().is_some_and(|r| {
-                r.fate == crate::rom::Fate::Identified
-                    && r.pick == Some(crate::rom::select::Pick::Outside)
-            })
+            && i.status != Status::Unchanged
+            && i.rom
+                .as_ref()
+                .is_some_and(|r| r.lot() != crate::rom::Lot::Kept)
     }) {
         i.new_name = i.original.clone();
         i.dest = None;
         i.folder = None;
         i.status = Status::Unchanged;
+        i.problem = None;
     }
 }
 
@@ -1950,7 +2006,7 @@ fn place_folders(
     if let Some(s) = &view.send_to {
         send_rest(items, files, s, view);
     }
-    hold_outside_the_selection(items);
+    hold_rom(items);
     if photos_named {
         number_shots(items, photos, photo_groups, &view.identical);
     }
@@ -2899,7 +2955,12 @@ pub fn preview(
         .iter()
         .filter(|i| i.problem == Some(Problem::SameThere))
         .count();
-    let unidentified = items.iter().filter(|i| i.unidentified).count();
+    let unidentified = items
+        .iter()
+        .filter(|i| i.unidentified && i.rom.is_none())
+        .count();
+    let copying = view.send_to.as_ref().is_some_and(|s| s.copy);
+    let rom = pipeline.roms().then(|| RomCounts::of(&items, copying));
     let (left_folders, trash_folders, emptied) = left_folders(&items, view);
     // A folder that was added and holds nothing but the release is no
     // longer a root to keep: it goes once empty.
@@ -2936,6 +2997,7 @@ pub fn preview(
         conflicts,
         same_there,
         unidentified,
+        rom,
         left_folders,
         trash,
         trash_folders,
@@ -3273,7 +3335,13 @@ fn place_movie_folders(items: &mut [PreviewItem], view: &View) {
 /// Each old folder and the new one its files go to (none: several).
 fn folder_moves(items: &[PreviewItem], view: &View) -> Vec<(PathBuf, Option<PathBuf>)> {
     let mut pairs: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
-    for i in items.iter().filter(|i| i.status == Status::Ok && !i.is_dir) {
+    // The Game rule's folders are not a work's own: what it leaves in the
+    // old ones is discarded or stays, and the folders left empty go (see
+    // `flow::after`), none is renamed for what stays in it.
+    for i in items
+        .iter()
+        .filter(|i| i.status == Status::Ok && !i.is_dir && i.rom.is_none())
+    {
         let (Some(folder), Some(dest)) = (&i.folder, &i.dest) else {
             continue;
         };
@@ -5362,7 +5430,12 @@ mod tests {
             assert_eq!(held.target(), held.path);
         }
         assert_eq!(p.operations().len(), 1, "nothing to do for the held back");
-        assert_eq!(p.unidentified, 3);
+        // The Game rule's files are counted by what renaming does with them,
+        // not as files no lookup identified.
+        assert_eq!(p.unidentified, 0);
+        let c = p.rom.unwrap();
+        assert_eq!((c.lots.kept, c.lots.outside, c.lots.held), (1, 2, 1));
+        assert_eq!((c.discarded, c.held), (2, 1));
 
         // Said yes for one: it goes, to its folder.
         view.move_unidentified.insert(files[1].path.clone());
@@ -5374,7 +5447,8 @@ mod tests {
                 .as_ref()
                 .is_some_and(|d| d.ends_with("Brazil/J"))
         );
-        assert_eq!(p.unidentified, 2);
+        let c = p.rom.unwrap();
+        assert_eq!((c.discarded, c.held), (1, 1), "the one sent is neither");
     }
 
     #[test]

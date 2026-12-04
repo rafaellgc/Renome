@@ -1526,6 +1526,14 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "argRomRenameQuarantine",
+        [
+            "Pasta de quarentena: o que a regra tira do lugar (cópias, desconhecidos, versões fora da seleção, originais regravados, folhas antigas) vai para ela em vez da Lixeira",
+            "Quarantine folder: what the rule takes away (copies, unknown files, versions outside the selection, originals written again, old sheets) goes there instead of the Trash",
+            "Carpeta de cuarentena: lo que la regla quita (copias, desconocidos, versiones fuera de la selección, originales reescritos, hojas antiguas) va allí en vez de la Papelera",
+        ],
+    ),
+    (
         "romNeedDat",
         [
             "Informe pelo menos um DAT com --dat",

@@ -794,6 +794,7 @@ pub fn mark(report: &mut super::scan::Report, dats: &[Dat], sel: &Selection, one
     for f in report.files.values_mut() {
         f.pick = picks.get(&(f.dat.clone(), f.game.clone())).cloned();
     }
+    report.count_lots();
 }
 
 #[cfg(test)]

@@ -282,6 +282,13 @@ fn rename(m: &ArgMatches) -> Result<Exit, String> {
         rule.insert("folders".into(), json!(folders));
         rule.insert("byDat".into(), json!(m.get_flag("by-dat")));
     }
+    // What the rule takes away (copies, unknown files, versions outside the
+    // selection, originals written again, old sheets): to this folder, or
+    // to the trash.
+    if let Some(q) = m.get_one::<PathBuf>("quarantine") {
+        rule.insert("quarantine".into(), json!(true));
+        rule.insert("quarantineDir".into(), json!(q));
+    }
     let steps = json!([{ "enabled": true, "rule": rule }]);
     // Handed over as a rules file, as `apply --rules` reads it.
     let file =

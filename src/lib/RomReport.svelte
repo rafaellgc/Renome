@@ -159,7 +159,10 @@
       l.total = page.total;
       l.groups = mergeGroups(l.groups, page.groups);
       l.sets = [...l.sets, ...page.sets];
-      l.loaded += kind === "repeated" ? page.sets.length : page.groups.reduce((n, g) => n + g.files.length, 0);
+      // The repeated are counted in copies (the file kept of each is not one).
+      l.loaded += kind === "repeated"
+        ? page.sets.flat().reduce((n, g) => n + g.files.filter((f) => f.why !== "kept").length, 0)
+        : page.groups.reduce((n, g) => n + g.files.length, 0);
     } catch (e) {
       told(false, tError(e));
     } finally {
@@ -185,7 +188,7 @@
   });
 
   /** The words that say why a file is on a list. */
-  const WHY: Record<string, Key> = { exists: "romLeftExists", incomplete: "romSetIncomplete", surplus: "romSetSurplus", repeatedSet: "romSetRepeated", unneeded: "romSetUnneeded" };
+  const WHY: Record<string, Key> = { exists: "romLeftExists", incomplete: "romSetIncomplete", surplus: "romSetSurplus", repeatedSet: "romSetRepeated", unneeded: "romSetUnneeded", kept: "romCopyKept", copy: "romCopyDiscarded" };
   const whyKey = (why: string): Key => WHY[why] ?? "romLeftRepeated";
   const otherCount = $derived(r ? (r.changed ?? 0) + r.ambiguous + r.unreadable + r.ignored + r.left : 0);
   const idleLine = $derived(sum && sum.idleDats ? t("romIdleDats", { dats: num(sum.idleDats), games: num(sum.idleGames) }) : "");
@@ -254,9 +257,15 @@
           <span class="chip ok">{t("romCountComplete", { n: num(sum.complete) })}</span>
           <span class="chip warn">{t("romCountPartial", { n: num(sum.partial) })}</span>
           <span class="chip">{t("romCountAbsent", { n: num(sum.absent) })}</span>
-          <span class="chip">{t("romCountUnknown", { n: num(sum.unknown) })}</span>
-          <span class="chip">{t("romCountRepeated", { n: num(sum.repeated) })}</span>
-          <span class="chip">{t("romCountFiles", { n: num(sum.files) })}</span>
+        </div>
+        <!-- The files, each counted once by what renaming does with them
+             (the list's totals and the Game card say the same). -->
+        <div class="summary" aria-label={t("romCountFiles", { n: num(sum.lots.files) })}>
+          <span class="chip">{t("romCountFiles", { n: num(sum.lots.files) })}</span>
+          <span class="chip ok">{t("romCountIdentified", { n: num(sum.lots.kept) })}</span>
+          {#each [["romCountRepeated", sum.lots.repeated], ["romCountUnknown", sum.lots.unknown], ["romCountOutsideFiles", sum.lots.outside], ["romCountHeld", sum.lots.held], ["romCountPending", sum.lots.pending]] as const as [k, n] (k)}
+            {#if n || k === "romCountRepeated" || k === "romCountUnknown"}<span class="chip">{t(k, { n: num(n) })}</span>{/if}
+          {/each}
           {#if r.changed}<span class="chip bad" title={t("romChangedTip")}>⚠ {t("romCountChanged", { n: num(r.changed) })}</span>{/if}
           {#if sum.badDumps}<span class="chip warn">{t("romCountBad", { n: num(sum.badDumps) })}</span>{/if}
           {#if sum.oneGame}

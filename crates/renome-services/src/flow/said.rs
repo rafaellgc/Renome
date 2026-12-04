@@ -291,7 +291,10 @@ mod tests {
             }],
             ..Preview::default()
         };
-        let keys: Vec<_> = totals(&p).iter().map(|l| (l.key, l.n)).collect();
+        let keys: Vec<_> = totals(&p, &Default::default())
+            .iter()
+            .map(|l| (l.key, l.n))
+            .collect();
         // No item shown of the five: the filter's count.
         assert_eq!(
             keys,
@@ -309,6 +312,42 @@ mod tests {
             l.more,
             [("from", "Old".into()), ("to", "Old (more)".into())]
         );
+    }
+
+    #[test]
+    fn the_rename_button_is_the_sum_of_what_the_totals_say_it_does() {
+        let p = Preview {
+            total: 10,
+            changed: 3,
+            rom: Some(renome_core::plan::RomCounts {
+                discarded: 4,
+                held: 2,
+                ..Default::default()
+            }),
+            ..Preview::default()
+        };
+        let c = super::super::after::Counts {
+            besides: 1,
+            rom_drop: 4,
+            ..Default::default()
+        };
+        let keys: Vec<_> = totals(&p, &c).iter().map(|l| (l.key, l.n)).collect();
+        assert_eq!(
+            keys,
+            [
+                ("shownOf", 10),
+                ("changed", 3),
+                ("otherWorkN", 1),
+                ("discardedN", 4),
+                ("romHeldN", 2)
+            ]
+        );
+        let parts: usize = keys
+            .iter()
+            .filter(|(k, _)| ["changed", "otherWorkN", "discardedN"].contains(k))
+            .map(|(_, n)| n)
+            .sum();
+        assert_eq!(work(&p, &c), parts);
     }
 
     #[test]
@@ -389,10 +428,21 @@ mod tests {
     }
 }
 
-/// The list's totals under it: its files (those the filter shows), the
-/// names that change, the real conflicts, the files already where they go
-/// and the old folders left with files.
-pub fn totals(p: &Preview) -> Vec<Line> {
+/// What the Rename button does to the list, the number on it: the names
+/// that change, the work on files that keep their names (see
+/// [`super::after::Counts::besides`]) and the files the Game rule discards.
+/// Each is one of the list's totals ([`totals`]), and the question before
+/// renaming says each ([`super::after::ask`]).
+pub fn work(p: &Preview, c: &super::after::Counts) -> usize {
+    p.changed + c.besides + c.rom_drop
+}
+
+/// The list's totals under it: its files (those the filter shows), what the
+/// Rename button does to them (the names that change, the other work, what
+/// the Game rule discards: they add up to [`work`]), the Game rule's files
+/// left as they are, the real conflicts, the files already where they go,
+/// the files no lookup identified and the old folders left with files.
+pub fn totals(p: &Preview, c: &super::after::Counts) -> Vec<Line> {
     let mut out = vec![if p.items.len() == p.total {
         line("files", p.total)
     } else {
@@ -408,6 +458,9 @@ pub fn totals(p: &Preview) -> Vec<Line> {
     }];
     out.push(line("changed", p.changed));
     for (key, n) in [
+        ("otherWorkN", c.besides),
+        ("discardedN", c.rom_drop),
+        ("romHeldN", p.rom.map_or(0, |r| r.held)),
         ("conflicts", p.real_conflicts()),
         ("sameThereN", p.same_there),
         ("unidentifiedN", p.unidentified),
@@ -418,6 +471,30 @@ pub fn totals(p: &Preview) -> Vec<Line> {
         }
     }
     out
+}
+
+/// The list's totals and the number on the Rename button, from one look at
+/// the list and the work after the renames: they always agree.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sum {
+    /// Under the list ([`totals`]).
+    pub totals: Vec<Line>,
+    /// On the Rename button ([`work`]).
+    pub work: usize,
+    /// The work after the renames ([`super::after::counts`]).
+    pub counts: super::after::Counts,
+}
+
+/// [`Sum`] of the list `p`, with the rules that are on and what the lookups
+/// chose.
+pub fn sum(p: &Preview, rules: &[serde_json::Value], chosen: &super::after::Chosen) -> Sum {
+    let counts = super::after::counts(rules, p, chosen);
+    Sum {
+        totals: totals(p, &counts),
+        work: work(p, &counts),
+        counts,
+    }
 }
 
 /// What each step's card says under it (the command line's preview says

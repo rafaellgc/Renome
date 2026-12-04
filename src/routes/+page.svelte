@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -52,14 +52,14 @@
   import { TABLE, isKindRule, ruleNames, setRuleTable, type Blocked, newRule, newStep } from "$lib/rules";
   import { loadSecrets, refreshLangs, saveSecrets, saveSettings, secretFields, settings, tmdbLang } from "$lib/settings.svelte";
   import type {
-    AfterCounts, AfterReport, ApplyReport, RenameAsk, Candidate, Copies, MovieStatus, HistoryEntry, Preview, PreviewItem, Rule, RuleType, Step, View, ViewSort,
+    AfterCounts, AfterReport, ApplyReport, RenameAsk, Sum, Candidate, Copies, MovieStatus, HistoryEntry, Preview, PreviewItem, Rule, RuleType, Step, View, ViewSort,
   } from "$lib/types";
   import type { DetailColumn, UpdateFound } from "$lib/types";
 
   let ready = $state(false);
   let steps = $state<Step[]>([]);
   let overrides = $state<Record<string, string>>({});
-  let preview = $state<Preview>({ items: [], ruleErrors: [], filterError: null, total: 0, changed: 0, conflicts: 0, sameThere: 0, unidentified: 0, leftFolders: [], trash: [], trashFolders: [], totals: [], left: [], tags: {}, summaries: [], hints: { sample: "", files: 0, pairs: 0, names: [], pairNames: [], steps: [] } });
+  let preview = $state<Preview>({ items: [], ruleErrors: [], filterError: null, total: 0, changed: 0, conflicts: 0, sameThere: 0, unidentified: 0, leftFolders: [], trash: [], trashFolders: [], totals: [], left: [], tags: {}, summaries: [], hints: { sample: "", files: 0, pairs: 0, names: [], pairNames: [], steps: [] }, work: 0, counts: { sidecars: 0, bookMeta: 0, covers: 0, playlists: 0, tags: 0, inside: 0, videoTags: 0, subTools: 0, subtitles: 0, besides: 0, romDrop: 0, lines: [] } });
   let selected = $state(new Set<string>());
   let filter = $state("");
   let sortKey = $state<ViewSort>("newName");
@@ -168,20 +168,37 @@
       subLangs: subs.langs,
     });
   }
+  /** The totals under the list and the number on the Rename button, from
+   *  one look of Rust's at the list and the work after the renames
+   *  (`said::sum`): the preview brings them, and they are asked again when
+   *  only the lookups' choices change. They always agree. */
   const NO_COUNTS: AfterCounts = { sidecars: 0, bookMeta: 0, covers: 0, playlists: 0, tags: 0, inside: 0, videoTags: 0, subTools: 0, subtitles: 0, besides: 0, romDrop: 0, lines: [] };
-  /** What renaming would write besides the renames (asked of the shared flow whenever the list or the choices change). */
-  let afterCounts = $state<AfterCounts>(NO_COUNTS);
+  let sum = $state<Sum>({ totals: [], work: 0, counts: NO_COUNTS });
+  /** The choices `sum` was made with, and the preview it was made on. */
+  let sumChosen = "";
+  let sumRun = 0;
+  /** `p`: the preview as read from the state (the same proxy `preview` gives). */
+  function takeSum(p: Preview, s: Sum, key: string) {
+    if (p !== preview) return;
+    sum = s;
+    sumChosen = key;
+  }
   $effect(() => {
-    const p = preview;
-    const rules = onRules();
     const c = chosen();
-    if (!p.total || !rules.length) {
-      afterCounts = NO_COUNTS;
-      return;
-    }
-    api.afterCounts(rules, c).then((n) => {
-      if (p === preview) afterCounts = n;
-    }, () => {});
+    const key = JSON.stringify(c);
+    const rules = onRules();
+    untrack(() => {
+      const p = preview;
+      if (!p.total || !rules.length) {
+        sum = { totals: p.totals, work: p.work, counts: p.counts };
+        return;
+      }
+      if (key === sumChosen) return;
+      const run = ++sumRun;
+      api.afterCounts(rules, c).then((s) => {
+        if (run === sumRun) takeSum(p, s, key);
+      }, () => {});
+    });
   });
   /** A long operation under way: the list waits for it, with what it is
    *  doing and how far it got (no count: still finding out). Searches can
@@ -377,10 +394,8 @@
     { label: "ruleGroupMedia", types: ruleOrder[0] },
     { label: "ruleGroupText", types: ruleOrder[1] },
   ] as const);
-  /** What the Rename button does: names and the files that only get data. */
-  const applyCount = $derived(preview.changed + afterCounts.besides);
-  /** The number on the button: the work done to the files (what is discarded is told in the question before). */
-  const shownCount = $derived(Math.max(0, applyCount - afterCounts.romDrop));
+  /** What the Rename button does: the names that change, the other work and what the Game rule discards (each one of the totals under the list). */
+  const applyCount = $derived(sum.work);
   /** Example name for rule cards (the preview's: the first in natural order). */
   const sample = $derived(preview.hints.sample);
   const canMove = $derived(selected.size > 0 && sortKey !== "newName");
@@ -402,9 +417,25 @@
   async function refresh() {
     const run = ++previewRun;
     try {
-      const p = await api.preview(payload(), $state.snapshot(overrides), $state.snapshot(view), settings.warnWindows);
+      const picked = chosen();
+      const key = JSON.stringify(picked);
+      const p = await api.preview(payload(), $state.snapshot(overrides), $state.snapshot(view), picked, settings.warnWindows);
       if (run === previewRun) {
         preview = p;
+        // Its totals and the button's number come with it; an older count
+        // still on its way is dropped. (`preview` read back, not `p`: the
+        // state holds a proxy of it, which `takeSum` compares.)
+        const shown = preview;
+        sumRun++;
+        takeSum(shown, { totals: p.totals, work: p.work, counts: p.counts }, key);
+        // The choices changed while it was made: counted again.
+        const now = JSON.stringify(untrack(chosen));
+        if (now !== key) {
+          const r = ++sumRun;
+          api.afterCounts(onRules(), JSON.parse(now)).then((s) => {
+            if (r === sumRun) takeSum(shown, s, now);
+          }, () => {});
+        }
         // An empty list has nothing selected, whatever finished last; and
         // what left the list is no longer selected.
         if (!p.total && selected.size) selected = new Set();
@@ -678,8 +709,8 @@
     const picked = chosen();
     // What the question says, and whether it is asked anyway (old folders
     // left behind, adverts to the trash): the shared flow decides.
-    const [counts, ask] = await api.renameAsk(rules, picked, $state.snapshot(sending)).catch((): [AfterCounts, RenameAsk] => [afterCounts, { question: null, lines: [], left: [], leftHead: null, always: false, held: [] }]);
-    if (!preview.changed && !counts.besides) return;
+    const [counts, ask] = await api.renameAsk(rules, picked, $state.snapshot(sending)).catch((): [AfterCounts, RenameAsk] => [sum.counts, { question: null, lines: [], left: [], leftHead: null, always: false, held: [] }]);
+    if (!preview.changed && !counts.besides && !counts.romDrop) return;
     const left = said(ask.left);
     if (settings.confirmApply || ask.always) {
       // The question, then what else is done, then what stays where it is.
@@ -1341,7 +1372,7 @@
         </div>
       {/if}
       <button class="primary" title="{MOD}+Enter" disabled={!applyCount || busy || !!working} onclick={applyAll}>
-        {t(sending ? (sending.copy ? "copyAction" : "moveAction") : "rename")}<span class="count" class:none={!shownCount} aria-hidden={!shownCount}>{shownCount.toLocaleString(LOCALES[settings.lang])}</span>
+        {t(sending ? (sending.copy ? "copyAction" : "moveAction") : "rename")}<span class="count" class:none={!applyCount} aria-hidden={!applyCount}>{applyCount.toLocaleString(LOCALES[settings.lang])}</span>
       </button>
     </div>
     <span class="divider" aria-hidden="true"></span>
@@ -1396,7 +1427,7 @@
             rom={step.rule.type === "rom"
               ? {
                   progress: roms.progress ? t("romScanning", { p: roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0 }) : null,
-                  ...roms.counts,
+                  lots: preview.rom?.lots ?? null,
                   scanned: !!roms.totals,
                   onscan: () => roms.scan(),
                   active: !!roms.active,
@@ -1561,11 +1592,14 @@
   <footer>
     {#if preview.total}
       <!-- The totals Rust says (the command line's too): files, changed,
-           conflicts, already there, folders left with files. -->
-      {#each preview.totals as l (l.key)}
+           other work, discarded (these three make the button's number),
+           left as they are, conflicts, already there, folders left with
+           files. -->
+      {#each sum.totals as l (l.key)}
         {@const text = said([l])[0]}
         {#if l.key === "changed"}<span class="ok">{text}</span>
         {:else if l.key === "conflicts"}<span class="bad">{text}</span>
+        {:else if l.key === "discardedN"}<span class="warn" title={t(sum.counts.quarantine ? "discardedToTip" : "discardedTip", { dir: sum.counts.quarantine ?? "" })}>{text}</span>
         {:else if l.key === "sameThereN"}<span title={t("problem.sameThere")}>{text}</span>
         {:else if l.key === "leftoverCount"}<span class="warn" title={said(preview.left).join("\n\n")}>{text}</span>
         {:else}<span>{text}</span>{/if}

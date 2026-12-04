@@ -146,17 +146,78 @@ impl Report {
     /// Fills [`Report::groups`] from the lists: the files of each by
     /// folder.
     pub fn grouped(&mut self) {
+        use super::scan::Lot;
+        // The files no DAT knows anything of (as the list tells them): a
+        // loose one with what it looks like, an archive with the files in
+        // it. What no DAT knows inside an archive kept, or one that falls
+        // short, is told with its game (its leftovers).
+        let mut inside: BTreeMap<&Path, Vec<&super::scan::Unknown>> = BTreeMap::new();
+        for u in &self.unknown {
+            inside.entry(u.place.path.as_path()).or_default().push(u);
+        }
         let unknown = self
-            .unknown
+            .files
             .iter()
-            .map(|u| {
-                let (dir, mut f) = file_of(&u.place);
-                f.size = Some(u.size);
-                if u.hint != Hint::None {
-                    f.hint = Some(u.hint);
-                    f.named = u.named.clone();
+            .filter(|(_, r)| r.lot() == Lot::Unknown)
+            .map(|(path, _)| {
+                let (dir, mut f) = file_of(&Place {
+                    path: path.clone(),
+                    inner: None,
+                });
+                let parts = inside.get(path.as_path()).map(Vec::as_slice).unwrap_or(&[]);
+                match parts {
+                    [u] if u.place.inner.is_none() => {
+                        f.size = Some(u.size);
+                        if u.hint != Hint::None {
+                            f.hint = Some(u.hint);
+                            f.named = u.named.clone();
+                        }
+                    }
+                    _ => {
+                        let mut names: Vec<String> =
+                            parts.iter().filter_map(|u| u.place.inner.clone()).collect();
+                        names.sort();
+                        f.detail = names;
+                    }
                 }
                 (dir, f)
+            })
+            .collect();
+        // Each game (or content) that has copies: the file that stays, then
+        // its copies.
+        let mut copies: BTreeMap<&Path, Vec<&Path>> = BTreeMap::new();
+        for (path, r) in &self.files {
+            if r.lot() == Lot::Repeated {
+                let first = r.copy_of.as_deref().unwrap_or(path.as_path());
+                copies.entry(first).or_default().push(path.as_path());
+            }
+        }
+        let repeated: Vec<Vec<Group>> = copies
+            .into_iter()
+            .map(|(first, mut copies)| {
+                copies.sort();
+                let mut files = Vec::new();
+                if self
+                    .files
+                    .get(first)
+                    .is_some_and(|r| r.lot() != Lot::Repeated)
+                {
+                    let (dir, mut f) = file_of(&Place {
+                        path: first.to_path_buf(),
+                        inner: None,
+                    });
+                    f.why = "kept".into();
+                    files.push((dir, f));
+                }
+                for c in copies {
+                    let (dir, mut f) = file_of(&Place {
+                        path: c.to_path_buf(),
+                        inner: None,
+                    });
+                    f.why = "copy".into();
+                    files.push((dir, f));
+                }
+                group(files)
             })
             .collect();
         let left = self
@@ -204,7 +265,7 @@ impl Report {
             unreadable: of_paths(&self.unreadable),
             ignored: of_paths(&self.ignored),
             left: group(left),
-            repeated: self.repeated.iter().map(|g| of_places(g)).collect(),
+            repeated,
         };
     }
 
@@ -263,6 +324,11 @@ pub const LABELS: &[&str] = &[
     "romExpIdentified",
     "romExpUnknown",
     "romExpRepeated",
+    "romExpOutside",
+    "romExpHeld",
+    "romExpPending",
+    "romCopyKept",
+    "romCopyDiscarded",
     "romExpComplete",
     "romExpPartial",
     "romExpAbsent",
@@ -482,17 +548,25 @@ fn text(
     let mut o = String::new();
     let t = &r.totals;
     o.push_str(&format!("{}\n", label("romExpTitle")));
-    o.push_str(&format!(
-        "{}: {} · {}: {} · {}: {} · {}: {}\n",
-        label("romExpFiles"),
-        t.files,
-        label("romExpIdentified"),
-        t.identified,
-        label("romExpUnknown"),
-        t.unknown,
-        label("romExpRepeated"),
-        t.repeated
-    ));
+    // The files, each in one count (they add up to the first).
+    let lots = &t.lots;
+    let mut files = vec![
+        format!("{}: {}", label("romExpFiles"), t.files),
+        format!("{}: {}", label("romExpIdentified"), lots.kept),
+        format!("{}: {}", label("romExpRepeated"), lots.repeated),
+    ];
+    for (key, n) in [
+        ("romExpOutside", lots.outside),
+        ("romExpUnknown", lots.unknown),
+        ("romExpHeld", lots.held),
+        ("romExpPending", lots.pending),
+    ] {
+        if n > 0 || key == "romExpUnknown" {
+            files.push(format!("{}: {n}", label(key)));
+        }
+    }
+    o.push_str(&files.join(" · "));
+    o.push('\n');
     o.push_str(&format!(
         "{}: {} · {}: {} · {}: {} · {}: {}\n",
         label("romExpComplete"),
@@ -539,7 +613,7 @@ fn text(
         o.push_str(&format!(
             "\n{} ({})\n",
             label("romExpRepeatedSection"),
-            g.repeated.len()
+            copies_in(&g.repeated)
         ));
         for set in &g.repeated {
             o.push_str("  --\n");
@@ -688,6 +762,8 @@ fn folder_text(o: &mut String, g: &Group, label: &dyn Fn(&str) -> String, depth:
             "incomplete" => line.push_str(&format!(" ({})", label("romSetIncomplete"))),
             "surplus" => line.push_str(&format!(" ({})", label("romSetSurplus"))),
             "unneeded" => line.push_str(&format!(" ({})", label("romSetUnneeded"))),
+            "kept" => line.push_str(&format!(" ({})", label("romCopyKept"))),
+            "copy" => line.push_str(&format!(" ({})", label("romCopyDiscarded"))),
             _ => {}
         }
         o.push_str(&line);
@@ -767,6 +843,8 @@ fn csv_text(
                             f.why.clone()
                         } else {
                             format!("{} {}", f.why, f.detail.join("; "))
+                                .trim()
+                                .to_string()
                         },
                         grp.dir.clone(),
                         f.name.clone(),
@@ -1108,6 +1186,16 @@ pub struct ListPage {
     pub sets: Vec<Vec<Group>>,
 }
 
+/// The copies in these sets of the repeated (the file that stays of each
+/// is not one).
+fn copies_in(sets: &[Vec<Group>]) -> usize {
+    sets.iter()
+        .flatten()
+        .flat_map(|g| &g.files)
+        .filter(|f| f.why != "kept")
+        .count()
+}
+
 fn matches_search(e: &EntryReport, words: &[String]) -> bool {
     if words.is_empty() {
         return true;
@@ -1160,8 +1248,8 @@ impl Report {
                     }
                 })
                 .collect(),
-            unknown: self.unknown.len(),
-            repeated: self.repeated.len(),
+            unknown: self.groups.unknown.iter().map(|g| g.files.len()).sum(),
+            repeated: copies_in(&self.groups.repeated),
             ambiguous: self.ambiguous.len(),
             changed: self.changed.len(),
             unreadable: self.unreadable.len(),
@@ -1212,18 +1300,27 @@ impl Report {
     pub fn list_page(&self, kind: ListKind, offset: usize, limit: usize) -> ListPage {
         let limit = limit.min(PAGE_MAX);
         if kind == ListKind::Repeated {
+            // Counted in copies (as the totals count them), a set whole on
+            // one page: `offset` is where a set starts.
+            let (mut seen, mut taken, mut full) = (0usize, 0usize, false);
+            let mut sets = Vec::new();
+            for set in &self.groups.repeated {
+                let n = copies_in(std::slice::from_ref(set));
+                if seen >= offset && !full {
+                    if sets.is_empty() || taken + n <= limit {
+                        sets.push(set.clone());
+                        taken += n;
+                    } else {
+                        full = true;
+                    }
+                }
+                seen += n;
+            }
             return ListPage {
-                total: self.groups.repeated.len(),
+                total: seen,
                 offset,
                 groups: Vec::new(),
-                sets: self
-                    .groups
-                    .repeated
-                    .iter()
-                    .skip(offset)
-                    .take(limit)
-                    .cloned()
-                    .collect(),
+                sets,
             };
         }
         let source = match kind {

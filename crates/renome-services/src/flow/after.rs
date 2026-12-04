@@ -199,8 +199,8 @@ fn pairs<'a>(
 /// they change format), and the loose ROMs written as the DAT's file
 /// (trimmed, swapped, with a header; see `FileResult::fix`): the renames
 /// leave them where they are, and the new file is written straight where
-/// the file goes, the original staying at the source (or going, without
-/// the backup). A RAR is only rewritten to change its format.
+/// the file goes, the original going to the quarantine folder (or the
+/// trash; copying, it stays). A RAR is only rewritten to change its format.
 pub fn rom_direct(rules: &[Value], preview: &Preview) -> HashSet<PathBuf> {
     let rom = Opts::of(rules, "rom");
     if !rom.on() {
@@ -273,10 +273,6 @@ pub struct Jobs {
     /// (where each is now) to bring to it (ROM rule).
     pub rom_format: Option<renome_core::rom::rebuild::Output>,
     pub rom_convert: Vec<PathBuf>,
-    /// Where the archives the two above replace in place go: `_replaced`
-    /// in the folder the games came from (none: beside them, where they
-    /// are).
-    pub rom_originals: Option<PathBuf>,
     /// The archives the renames left where they are, and where each goes:
     /// written there (see [`rom_direct`]); one not rewritten after all is
     /// moved there.
@@ -292,14 +288,13 @@ pub struct Jobs {
     /// The files of the rule, where they were: their folders are cleared of
     /// the empty ones at the end.
     pub rom_prune: Vec<PathBuf>,
-    /// The quarantine folder for them (none: the trash).
+    /// The Game rule's quarantine folder (none: the trash): what it
+    /// discards, the originals of what it writes again, old track sheets.
     pub rom_quarantine: Option<PathBuf>,
     /// Track sheets the person's library has for games that lack them:
     /// where each goes, and the library's file.
     pub rom_sheets: Vec<(PathBuf, PathBuf)>,
-    /// Originals kept (the rule's `backup`).
-    pub rom_backup: bool,
-    /// The list is copied, not moved: originals stay whatever `backup`.
+    /// The list is copied, not moved: the originals stay where they are.
     pub rom_copy: bool,
 }
 
@@ -393,27 +388,19 @@ fn rom_sheet_jobs(pairs: &[Pair]) -> Vec<(PathBuf, PathBuf)> {
     out
 }
 
-/// The folder the unknown files are moved to, when the quarantine is on
-/// and has a folder.
+/// The Game rule's quarantine folder, when it is on and has a folder:
+/// what the rule discards, the originals of what it writes again and the
+/// old track sheets go there (none: to the trash).
 fn rom_quarantine(rom: &Opts) -> Option<PathBuf> {
-    let dir = rom.text("unknownDir");
-    (rom.bool("unknownQuarantine") && !dir.trim().is_empty()).then(|| PathBuf::from(dir.trim()))
+    let dir = rom.text("quarantineDir");
+    (rom.bool("quarantine") && !dir.trim().is_empty()).then(|| PathBuf::from(dir.trim()))
 }
 
 /// What the Game rule does not keep: the files no DAT knows, the copies of
 /// a game another file already has, and the versions the selection leaves
-/// out. (A file the person said to send anyway is kept.) Only what the scan
-/// found so: a file not looked at yet, left out, unreadable or only partly
-/// known stays.
+/// out (see [`PreviewItem::rom_discarded`]).
 pub(crate) fn discarded(i: &PreviewItem) -> bool {
-    use renome_core::rom::{Fate, select::Pick};
-    !i.is_dir
-        && !i.unidentified_ok
-        && i.rom.as_ref().is_some_and(|r| match r.fate {
-            Fate::Unknown | Fate::Repeated => true,
-            Fate::Identified => r.pick == Some(Pick::Outside),
-            _ => false,
-        })
+    i.rom_discarded()
 }
 
 /// The files the rule discards (where they are after the renames).
@@ -491,23 +478,6 @@ fn rom_fill_map(
         .collect()
 }
 
-/// `_replaced` in the folder the renamed games came from (the one all of
-/// them were under), so that a rename to another folder leaves the old
-/// archives at the source, not among the new ones; none when nothing was
-/// moved or the games came from places with nothing in common.
-fn rom_originals<'a>(moved_from: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
-    let mut base: Option<PathBuf> = None;
-    for from in moved_from {
-        let dir = from.parent()?;
-        base = Some(match base {
-            None => dir.to_path_buf(),
-            Some(b) => b.ancestors().find(|a| dir.starts_with(a))?.to_path_buf(),
-        });
-    }
-    base.filter(|b| b.parent().is_some())
-        .map(|b| b.join("_replaced"))
-}
-
 /// A game whole, made into a zip: where the zip goes and the files that
 /// go into it with their names there.
 pub struct RomPack {
@@ -517,16 +487,14 @@ pub struct RomPack {
 
 /// How the archives of the list are made again (their names inside, their
 /// format): each straight where it goes (`to`; not there: where it is),
-/// from where it is. Its original: renamed where the list is, to
-/// `originals` (or `_replaced` beside it) with the backup, deleted
-/// without; sent to another folder, it stays where it is with the backup
-/// or when the list is copied, deleted otherwise.
+/// from where it is. Its original goes to the quarantine folder, or to
+/// the trash; copying the list, it stays where it is.
 pub struct Rewrite {
     pub to: HashMap<PathBuf, PathBuf>,
     /// The archives sent to another folder (moved or copied).
     pub sent: HashSet<PathBuf>,
-    pub originals: Option<PathBuf>,
-    pub backup: bool,
+    /// The Game rule's quarantine folder (none: the trash).
+    pub quarantine: Option<PathBuf>,
     pub copy: bool,
     pub format: Option<renome_core::rom::rebuild::Output>,
 }
@@ -659,14 +627,20 @@ pub struct Counts {
     pub rom_convert: usize,
     /// Loose ROMs written as the DAT's file.
     pub rom_fix: usize,
-    /// Files no DAT knows, sent to the trash.
+    /// Files the Game rule discards (see [`PreviewItem::rom_discarded`]):
+    /// to the quarantine folder, or the trash.
     pub rom_drop: usize,
+    /// The Game rule's quarantine folder (none: the trash), where what it
+    /// discards and the archives it writes again go.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<PathBuf>,
     /// Games kept where they are: identified, named right already, nothing to do to them.
     pub rom_kept: usize,
     /// Track sheets put beside the games that lack them.
     pub rom_sheets: usize,
-    /// Files with work besides the renames (named right already): what
-    /// the Rename button counts beside the renames.
+    /// Work on the files that keep their names (named right already),
+    /// beside the renames and what is discarded: the three make the number
+    /// on the Rename button (see [`super::said::work`]).
     pub besides: usize,
     /// What the question before renaming says of this work (see
     /// [`Counts::lines`]).
@@ -689,6 +663,14 @@ pub struct Line {
     /// the language, joined by commas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<(&'static str, Vec<String>)>,
+}
+
+fn line_of(key: &'static str, n: usize) -> Line {
+    Line {
+        key,
+        n,
+        ..Line::default()
+    }
 }
 
 /// The lines with a count, in order.
@@ -752,44 +734,35 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
             ..Line::default()
         },
     });
-    // Archives of the ROM rule held back for falling short are told by how
-    // they do, apart from the files no lookup identified.
-    use renome_core::rom::Fate;
+    // The Game rule's files left as they are, told by why (they add up to
+    // the list's count of them, `RomCounts::held`): what falls short of a
+    // game, the rest of what the exam could not take (or did not get to),
+    // and, copying, the copies, unknown files and versions outside the
+    // selection, which are not copied.
+    use renome_core::rom::{Fate, Lot};
+    let rom_held = preview.rom.map_or(0, |r| r.held);
     let held = |fate: Fate| {
         preview
             .items
             .iter()
-            .filter(|i| i.unidentified && i.rom.as_ref().is_some_and(|r| r.fate == fate))
+            .filter(|i| {
+                !i.unidentified_ok
+                    && i.rom_lot() == Some(Lot::Held)
+                    && i.rom.as_ref().is_some_and(|r| r.fate == fate)
+            })
             .count()
     };
     let (held_partial, held_extras) = (held(Fate::Partial), held(Fate::Extras));
-    // What the rule discards (unknown files, copies, versions outside the
-    // selection) is told apart: it does not stay, it goes. Copying discards
-    // nothing: those stay where they are, the outside ones told as before.
-    let discarded_held = if preview.copy {
-        0
-    } else {
-        preview
-            .items
-            .iter()
-            .filter(|i| i.unidentified && discarded(i))
-            .count()
-    };
     let held_outside = if preview.copy {
         preview
             .items
             .iter()
-            .filter(|i| {
-                i.unidentified
-                    && i.rom.as_ref().is_some_and(|r| {
-                        r.fate == Fate::Identified
-                            && r.pick == Some(renome_core::rom::select::Pick::Outside)
-                    })
-            })
+            .filter(|i| !i.unidentified_ok && i.rom_lot().is_some_and(Lot::discarded))
             .count()
     } else {
         0
     };
+    let held_other = rom_held.saturating_sub(held_partial + held_extras + held_outside);
     // The games of loose files the list holds only part of.
     let incomplete: HashSet<(&str, &str)> = preview
         .items
@@ -798,15 +771,26 @@ pub fn ask(preview: &Preview, counts: &Counts, send_to: Option<(&Path, bool)>) -
         .filter(|r| r.fate == Fate::Identified && r.missing > 0)
         .map(|r| (r.dat.as_str(), r.game.as_str()))
         .collect();
-    let unidentified =
-        preview.unidentified - held_partial - held_extras - discarded_held - held_outside;
     let held_lines = lines(&[
-        ("confirmUnidentified", unidentified),
+        ("confirmUnidentified", preview.unidentified),
         ("confirmRomHeldPartial", held_partial),
         ("confirmRomHeldExtras", held_extras),
-        ("confirmRomHeldOutside", held_outside),
+        ("confirmRomNotCopied", held_outside),
+        ("confirmRomHeldOther", held_other),
     ]);
     let mut said = counts.lines.clone();
+    // What the Game rule discards: where it goes.
+    if counts.rom_drop > 0 {
+        said.push(match &counts.quarantine {
+            Some(dir) => Line {
+                key: "confirmRomDropTo",
+                n: counts.rom_drop,
+                more: vec![("dir", dir.display().to_string())],
+                ..Line::default()
+            },
+            None => line_of("confirmRomDrop", counts.rom_drop),
+        });
+    }
     said.extend(lines(&[
         ("confirmConflicts", preview.real_conflicts()),
         ("confirmSameThere", preview.same_there),
@@ -886,7 +870,6 @@ impl Counts {
             ("confirmRomPacks", self.rom_packs),
             ("confirmRomInside", self.rom_inside),
             ("confirmRomConvert", self.rom_convert),
-            ("confirmRomDrop", self.rom_drop),
             ("confirmRomKept", self.rom_kept),
             ("confirmRomSheets", self.rom_sheets),
         ])
@@ -909,6 +892,7 @@ impl Jobs {
             rom_inside: self.rom_inside.len(),
             rom_fix: self.rom_fix.len(),
             rom_drop: self.rom_drop.len(),
+            quarantine: self.rom_quarantine.clone(),
             rom_kept: 0,
             rom_sheets: self.rom_sheets.len(),
             rom_convert: self
@@ -928,7 +912,6 @@ impl Jobs {
                 + self.rom_packs.len()
                 + self.rom_inside.len()
                 + self.rom_fix.len()
-                + self.rom_drop.len()
                 + self.rom_sheets.len()
                 + self
                     .rom_format
@@ -1067,18 +1050,11 @@ pub fn plan_with(
         if jobs.rom_format.is_some() {
             jobs.rom_convert = rom_convert_jobs(&pairs);
         }
-        jobs.rom_originals = rom_originals(
-            pairs
-                .iter()
-                .filter(|p| p.renamed && p.item.rom.is_some())
-                .map(|p| p.from.as_path()),
-        );
         jobs.rom_to = pairs
             .iter()
             .filter(|p| p.direct)
             .map(|p| (p.from.clone(), p.to.clone(), p.item.within.clone()))
             .collect();
-        jobs.rom_backup = k.rom.bool("backup");
         jobs.rom_copy = preview.copy;
     }
     jobs
@@ -1331,6 +1307,7 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
         c.rom_inside = rom_inside_jobs(&all).len();
         c.rom_fix = rom_fix_jobs(&all).len();
         c.rom_sheets = rom_sheet_jobs(&all).len();
+        // The files discarded (as the list counts them: `RomCounts`).
         c.rom_drop = rom_drop_jobs(preview, &going).len();
         // The games the rule keeps as they are: told beside what it discards.
         let packed: HashSet<PathBuf> = if rom.bool("pack") {
@@ -1752,8 +1729,7 @@ pub async fn run(
             .filter(|(_, _, within)| within.is_some())
             .map(|(a, _, _)| a.clone())
             .collect(),
-        originals: jobs.rom_originals,
-        backup: jobs.rom_backup,
+        quarantine: jobs.rom_quarantine.clone(),
         copy: jobs.rom_copy,
         format: jobs.rom_format,
     };
@@ -1766,7 +1742,7 @@ pub async fn run(
         .cloned()
         .collect();
     w.rom_left(&fix_left, &fixed, jobs.rom_copy);
-    w.rom_sheets(&jobs.rom_sheets, jobs.rom_backup);
+    w.rom_sheets(&jobs.rom_sheets, jobs.rom_quarantine.as_deref());
     let packed = w.rom_packs(jobs.rom_packs);
     let mut rewritten = w.rom_inside(jobs.rom_inside, &jobs.rom_fills, &rw);
     if let Some(format) = jobs.rom_format {
@@ -1819,9 +1795,9 @@ impl Work<'_> {
 
     /// The sheets the library has for games that lack them are put beside
     /// them. A sheet of the same name already there (an old version) goes
-    /// to `_replaced` (or to the trash, without the backup) first; each one
-    /// is read again once in place, to be sure it is the library's.
-    fn rom_sheets(&mut self, jobs: &[(PathBuf, PathBuf)], backup: bool) {
+    /// to the quarantine folder (or to the trash) first; each one is read
+    /// again once in place, to be sure it is the library's.
+    fn rom_sheets(&mut self, jobs: &[(PathBuf, PathBuf)], quarantine: Option<&Path>) {
         let jobs: Vec<&(PathBuf, PathBuf)> =
             jobs.iter().filter(|(_, from)| from.is_file()).collect();
         if jobs.is_empty() {
@@ -1839,15 +1815,12 @@ impl Work<'_> {
             if dest.symlink_metadata().is_err() {
                 continue;
             }
-            if backup {
-                let name = dest.file_name().unwrap_or_default().to_string_lossy();
-                let dir = dest.parent().unwrap_or(Path::new("")).join("_replaced");
-                let mut to = dir.join(name.as_ref());
-                let mut n = 1;
-                while to.exists() {
-                    to = dir.join(format!("{n}-{name}"));
-                    n += 1;
-                }
+            if let Some(q) = quarantine {
+                let taken: HashSet<PathBuf> = aside
+                    .iter()
+                    .map(|o: &renome_core::apply::Operation| o.to.clone())
+                    .collect();
+                let to = renome_core::rom::rebuild::free_name(q, dest, &taken);
                 aside.push(renome_core::apply::Operation {
                     from: dest.clone(),
                     to,
@@ -1907,16 +1880,14 @@ impl Work<'_> {
 
     fn rom_discard(&mut self, files: &[PathBuf], quarantine: Option<&Path>) {
         if let Some(dir) = quarantine {
+            // With their names (`name (2)`… when one is there).
+            let mut taken: HashSet<PathBuf> = HashSet::new();
             let ops: Vec<renome_core::apply::Operation> = files
                 .iter()
-                .enumerate()
-                .filter(|(_, f)| f.is_file())
-                .map(|(k, f)| {
-                    let name = f.file_name().unwrap_or_default().to_string_lossy();
-                    let mut to = dir.join(name.as_ref());
-                    if to.exists() {
-                        to = dir.join(format!("{k:05}-{name}"));
-                    }
+                .filter(|f| f.is_file())
+                .map(|f| {
+                    let to = renome_core::rom::rebuild::free_name(dir, f, &taken);
+                    taken.insert(to.clone());
                     renome_core::apply::Operation {
                         from: f.clone(),
                         to,
@@ -2407,20 +2378,15 @@ impl Work<'_> {
             }
             let sources: HashSet<PathBuf> = games.iter().map(&source).collect();
             let targets: Vec<PathBuf> = games.iter().map(|g| g.target.clone()).collect();
-            let mut o = renome_core::rom::convert::files_options(
-                &targets,
-                output,
-                rw.originals.clone().filter(|_| in_place),
-            );
-            if in_place {
-                // In its own folder: the original goes to `_replaced`, or
-                // is deleted.
-                o.discard = !rw.backup;
-            } else {
-                // Elsewhere: the original stays where it is (copied, or
-                // kept), or is deleted.
+            let mut o =
+                renome_core::rom::convert::files_options(&targets, output, rw.quarantine.clone());
+            if !in_place && rw.copy {
+                // Copied elsewhere: the original stays where it is.
                 o.quarantine = None;
-                o.discard = !rw.backup && !rw.copy;
+            } else {
+                // The original goes to the quarantine folder, or to the
+                // trash.
+                o.discard = rw.quarantine.is_none();
             }
             let part = Plan {
                 movable: plan
@@ -2653,11 +2619,32 @@ mod tests {
             .collect()
     }
 
-    fn any_replaced(dir: &Path) -> bool {
-        walkdir::WalkDir::new(dir)
+    /// What the quarantine folder of the case at `dir` holds (its files'
+    /// bytes); a folder `_replaced` is never made.
+    fn quarantined(dir: &Path) -> Vec<Vec<u8>> {
+        assert!(
+            !walkdir::WalkDir::new(dir)
+                .into_iter()
+                .flatten()
+                .any(|e| e.file_name() == "_replaced")
+        );
+        walkdir::WalkDir::new(dir.join("quarentena"))
             .into_iter()
             .flatten()
-            .any(|e| e.file_name() == "_replaced")
+            .filter(|e| e.file_type().is_file())
+            .map(|e| std::fs::read(e.path()).unwrap())
+            .collect()
+    }
+
+    /// The Game rule, with the quarantine folder of the case at `dir` on
+    /// when `quarantine`.
+    fn rom_rule(dir: &Path, folders: &str, quarantine: bool) -> Value {
+        json!({
+            "type": "rom",
+            "folders": folders,
+            "quarantine": quarantine,
+            "quarantineDir": dir.join("quarentena"),
+        })
     }
 
     /// A game's archive whose file inside takes the DAT's name, renamed by
@@ -2667,10 +2654,10 @@ mod tests {
     fn rewrite_case(
         send: bool,
         copy: bool,
-        backup: bool,
+        quarantine: bool,
         inner_to: &str,
     ) -> (tempfile::TempDir, renome_core::History, PathBuf, PathBuf) {
-        rewrite_as(send, copy, backup, inner_to, None)
+        rewrite_as(send, copy, quarantine, inner_to, None)
     }
 
     /// [`rewrite_case`], in a format (`packAs`) when given; an empty
@@ -2678,7 +2665,7 @@ mod tests {
     fn rewrite_as(
         send: bool,
         copy: bool,
-        backup: bool,
+        quarantine: bool,
         inner_to: &str,
         format: Option<&str>,
     ) -> (tempfile::TempDir, renome_core::History, PathBuf, PathBuf) {
@@ -2692,7 +2679,7 @@ mod tests {
             &old,
             &[("velho.bin", b"conteudo do jogo"), ("leiame.txt", b"x")],
         );
-        let mut rule = json!({ "type": "rom", "folders": "{region}", "backup": backup });
+        let mut rule = rom_rule(d.path(), "{region}", quarantine);
         if let Some(f) = format {
             rule["pack"] = json!(true);
             rule["packAs"] = json!(f);
@@ -2780,7 +2767,7 @@ mod tests {
     /// was, where it goes, and the whole ROM.
     fn fix_case(
         send: bool,
-        backup: bool,
+        quarantine: bool,
         name: Option<&str>,
     ) -> (
         tempfile::TempDir,
@@ -2798,7 +2785,7 @@ mod tests {
         std::fs::write(&old, b"abcde").unwrap();
         let whole = b"abcde\0\0\0".to_vec();
         let folders = if send { "{region}" } else { "" };
-        let rule = json!({ "type": "rom", "folders": folders, "backup": backup });
+        let rule = rom_rule(d.path(), folders, quarantine);
         let steps: Vec<renome_core::Step> = serde_json::from_value(json!([
             { "enabled": true, "only": "", "rule": rule }
         ]))
@@ -2881,27 +2868,23 @@ mod tests {
         assert!(target.ends_with("baixando/Jogo (USA).gba"), "{target:?}");
         assert_eq!(std::fs::read(&target).unwrap(), whole);
         assert!(!old.exists());
-        // The original kept in `_replaced` at the source.
-        let kept: Vec<Vec<u8>> = std::fs::read_dir(d.path().join("baixando/_replaced"))
-            .unwrap()
-            .flatten()
-            .map(|e| std::fs::read(e.path()).unwrap())
-            .collect();
-        assert_eq!(kept, [b"abcde".to_vec()]);
+        // The original kept in the quarantine folder.
+        assert_eq!(quarantined(d.path()), [b"abcde".to_vec()]);
         undo_all(&h);
         assert!(!target.exists());
         assert_eq!(std::fs::read(&old).unwrap(), b"abcde");
     }
 
     #[test]
-    fn a_trimmed_rom_sent_elsewhere_leaves_the_original() {
+    fn a_trimmed_rom_sent_elsewhere_puts_the_original_in_quarantine() {
         let (d, h, old, target, whole) = fix_case(true, true, Some("Jogo (USA).gba"));
         assert!(target.ends_with("Jogos/USA/Jogo (USA).gba"), "{target:?}");
         assert_eq!(std::fs::read(&target).unwrap(), whole);
-        assert_eq!(std::fs::read(&old).unwrap(), b"abcde", "untouched");
-        assert!(!any_replaced(d.path()));
+        assert!(!old.exists());
+        assert_eq!(quarantined(d.path()), [b"abcde".to_vec()]);
         undo_all(&h);
         assert!(!target.exists());
+        assert_eq!(std::fs::read(&old).unwrap(), b"abcde");
     }
 
     #[test]
@@ -2909,7 +2892,7 @@ mod tests {
         let (d, h, old, target, whole) = fix_case(false, false, None);
         assert_eq!(target, old);
         assert_eq!(std::fs::read(&old).unwrap(), whole);
-        assert!(!any_replaced(d.path()), "no backup asked");
+        assert!(quarantined(d.path()).is_empty(), "no quarantine: the trash");
         let _ = h;
     }
 
@@ -2920,23 +2903,23 @@ mod tests {
     }
 
     #[test]
-    fn sent_with_the_backup_the_original_stays_at_the_source() {
+    fn sent_with_the_quarantine_the_original_goes_there() {
         let (d, h, old, target) = rewrite_case(true, false, true, "Jogo (USA).bin");
         assert!(target.ends_with("Jogos/USA/Jogo (USA).zip"), "{target:?}");
         assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
-        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"], "untouched");
-        assert!(!any_replaced(d.path()));
+        assert!(!old.exists());
+        assert_eq!(quarantined(d.path()).len(), 1);
         undo_all(&h);
         assert!(!target.exists());
         assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
     }
 
     #[test]
-    fn sent_without_the_backup_the_original_goes() {
+    fn sent_without_the_quarantine_the_original_goes_to_the_trash() {
         let (d, h, old, target) = rewrite_case(true, false, false, "Jogo (USA).bin");
         assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
         assert!(!old.exists());
-        assert!(!any_replaced(d.path()));
+        assert!(quarantined(d.path()).is_empty());
         // Undo brings the new archive back where the old one was.
         undo_all(&h);
         assert!(!target.exists());
@@ -2944,15 +2927,17 @@ mod tests {
     }
 
     #[test]
-    fn copied_the_original_stays_even_without_the_backup() {
-        let (d, _h, old, target) = rewrite_case(true, true, false, "Jogo (USA).bin");
-        assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
-        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
-        assert!(!any_replaced(d.path()));
+    fn copied_the_original_stays_even_with_the_quarantine() {
+        for quarantine in [false, true] {
+            let (d, _h, old, target) = rewrite_case(true, true, quarantine, "Jogo (USA).bin");
+            assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
+            assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
+            assert!(quarantined(d.path()).is_empty());
+        }
     }
 
     #[test]
-    fn renamed_in_place_the_backup_is_in_replaced() {
+    fn renamed_in_place_the_original_is_in_quarantine() {
         let (d, h, old, target) = rewrite_case(false, false, true, "Jogo (USA).bin");
         assert!(
             target.ends_with("baixando/USA/Jogo (USA).zip"),
@@ -2960,18 +2945,25 @@ mod tests {
         );
         assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
         assert!(!old.exists());
-        assert!(any_replaced(d.path()));
+        assert_eq!(quarantined(d.path()).len(), 1);
         undo_all(&h);
         assert!(!target.exists());
         assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
     }
 
     #[test]
-    fn renamed_in_place_without_the_backup_nothing_is_kept() {
+    fn renamed_in_place_without_the_quarantine_the_original_goes_to_the_trash() {
         let (d, _h, old, target) = rewrite_case(false, false, false, "Jogo (USA).bin");
         assert_eq!(names_in(&target), ["Jogo (USA).bin"]);
         assert!(!old.exists());
-        assert!(!any_replaced(d.path()));
+        assert!(quarantined(d.path()).is_empty());
+        // Nothing is left beside it where it stepped aside.
+        let left: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, [std::ffi::OsString::from("Jogo (USA).zip")]);
     }
 
     #[test]
@@ -2980,10 +2972,11 @@ mod tests {
         let (d, h, old, target) = rewrite_as(true, false, true, "", Some("sevenZ"));
         let made = target.with_extension("7z");
         assert!(made.is_file() && !target.exists(), "{made:?}");
-        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
-        assert!(!any_replaced(d.path()));
+        assert!(!old.exists());
+        assert_eq!(quarantined(d.path()).len(), 1);
         undo_all(&h);
         assert!(!made.exists());
+        assert_eq!(names_in(&old), ["velho.bin", "leiame.txt"]);
         // The names inside and the format at once: one archive written.
         let (_d, _h, old, target) =
             rewrite_as(true, false, false, "Jogo (USA).bin", Some("zipZstd"));
@@ -3003,22 +2996,6 @@ mod tests {
         let (_d, _h, old, target) = rewrite_case(true, false, false, "..");
         assert!(!old.exists());
         assert_eq!(names_in(&target), ["velho.bin", "leiame.txt"]);
-    }
-
-    #[test]
-    fn replaced_archives_stay_where_the_games_came_from() {
-        let o = |v: &[&str]| rom_originals(v.iter().map(Path::new));
-        assert_eq!(
-            o(&["/disk/ROMs/a.zip", "/disk/ROMs/b.zip"]),
-            Some(PathBuf::from("/disk/ROMs/_replaced"))
-        );
-        assert_eq!(
-            o(&["/disk/ROMs/USA/a.zip", "/disk/ROMs/Japan/b.zip"]),
-            Some(PathBuf::from("/disk/ROMs/_replaced"))
-        );
-        // Nothing in common but the root, or nothing moved: beside them.
-        assert_eq!(o(&["/a/x.zip", "/b/y.zip"]), None);
-        assert_eq!(o(&[]), None);
     }
 
     #[test]
@@ -3160,7 +3137,7 @@ mod tests {
         // The discarded files were in `a/b` and in `keeps`.
         prune_empty_folders(
             &[gone.join("junk.txt"), root.join("keeps").join("y.txt")],
-            &[root.clone()],
+            std::slice::from_ref(&root),
         );
         assert!(!root.join("a").exists(), "a and all its empty folders go");
         assert!(root.join("keeps").join("x.txt").exists());
@@ -3170,7 +3147,10 @@ mod tests {
         );
         // The folder added goes when nothing is left in it; what is above stays.
         std::fs::remove_file(root.join("keeps").join("x.txt")).unwrap();
-        prune_empty_folders(&[root.join("keeps").join("x.txt")], &[root.clone()]);
+        prune_empty_folders(
+            &[root.join("keeps").join("x.txt")],
+            std::slice::from_ref(&root),
+        );
         assert!(!root.exists() && d.path().exists());
         std::fs::create_dir_all(root.join("z")).unwrap();
         // Without a root nothing is cleared.
@@ -3358,7 +3338,7 @@ mod tests {
         let history = renome_core::History::new(d.path().join("historico"));
         let jobs = Jobs {
             rom_sheets: vec![(old.clone(), right.clone()), (none.clone(), other.clone())],
-            rom_backup: true,
+            rom_quarantine: Some(d.path().join("quarentena")),
             ..Jobs::default()
         };
         let r = tokio::runtime::Runtime::new().unwrap().block_on(run(
@@ -3374,7 +3354,7 @@ mod tests {
         assert_eq!(std::fs::read(&old).unwrap(), b"certa");
         assert_eq!(std::fs::read(&none).unwrap(), b"outra");
         assert_eq!(
-            std::fs::read(jogo.join("_replaced/Jogo.cue")).unwrap(),
+            std::fs::read(d.path().join("quarentena/Jogo.cue")).unwrap(),
             b"velha"
         );
         // The library is not touched.

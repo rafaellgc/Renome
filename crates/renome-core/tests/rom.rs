@@ -276,7 +276,12 @@ fn with_a_destination_the_unknown_stay_until_the_person_says() {
     // The copy of a file already sent stays too: the folder holds one.
     let b = row(&p, "b-copy.bin");
     assert!(b.unidentified && b.dest.is_none());
-    assert_eq!(p.unidentified, 2);
+    // Both are discarded once the rest is renamed (counted as such, not as
+    // files no lookup identified).
+    assert_eq!(p.unidentified, 0);
+    let c = p.rom.unwrap();
+    assert_eq!((c.lots.kept, c.lots.repeated, c.lots.unknown), (1, 1, 1));
+    assert_eq!((c.discarded, c.held), (2, 0));
     // The person says to send it anyway.
     let found = scan(
         std::slice::from_ref(&root),
@@ -303,6 +308,7 @@ fn with_a_destination_the_unknown_stay_until_the_person_says() {
     let c = row(&p, "c-unknown.bin");
     assert!(c.unidentified_ok);
     assert_eq!(c.dest, Some(to.dir));
+    assert_eq!(p.rom.unwrap().discarded, 1, "the one sent is not discarded");
 }
 
 #[test]
@@ -886,8 +892,9 @@ fn nintendo_64_images_in_other_orders_of_bytes_are_found_and_set_right() {
     };
     // The same game twice: one is the copy of the other.
     let r = scan(&src);
-    assert_eq!(r.totals.identified, 2, "{:?}", r.totals);
+    assert_eq!(r.totals.identified, 1, "{:?}", r.totals);
     assert_eq!(r.totals.repeated, 1, "{:?}", r.totals);
+    assert_eq!(r.totals.lots.files, 2, "{:?}", r.totals);
     // Alone, each keeps its own extension (the DAT's `.z64` would be a lie).
     for (file, want) in [("a.v64", "Game One.v64"), ("b.n64", "Game One.n64")] {
         let one = d.path().join(format!("one-{file}"));
@@ -2141,4 +2148,109 @@ fn renaming_in_place_gathers_the_games_kept_in_the_folder_added() {
     let i = p.items.iter().find(|i| i.original == "a.md").unwrap();
     // Renamed and brought up to the folder added.
     assert_eq!(i.target(), root.join("Game A.md"));
+}
+
+/// A collection with backups of itself in subfolders, renamed in place into
+/// folders by letter: the files already right at the top stay the games,
+/// a copy named right wins over one named wrong, and the copies and the
+/// files no DAT knows are neither renamed nor moved (they are discarded
+/// after): nothing is in conflict, and the same files always give the same
+/// choice.
+#[test]
+fn copies_in_subfolders_are_not_moved_and_the_file_already_right_stays() {
+    use renome_core::plan::Status;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("Mega");
+    let (a, b) = (bytes(1, 300), bytes(2, 200));
+    for dir in ["", "NOVO BKP", "bkp", "A", "Z"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    // Game A: right at the top; a copy named right in a backup folder
+    // (which sorts first by path), another one loose.
+    std::fs::write(root.join("Zeta Alpha.bin"), &a).unwrap();
+    std::fs::write(root.join("NOVO BKP").join("Zeta Alpha.bin"), &a).unwrap();
+    std::fs::write(root.join("bkp").join("zeta-alpha-old.bin"), &a).unwrap();
+    // Game B: named wrong in `A`, named right in `Z`.
+    std::fs::write(root.join("A").join("wrong.bin"), &b).unwrap();
+    std::fs::write(root.join("Z").join("Beta Two.bin"), &b).unwrap();
+    std::fs::write(root.join("bkp").join("nobody.bin"), bytes(9, 50)).unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header><game name="Zeta Alpha"><rom name="Zeta Alpha.bin" size="300" crc="{:08x}"/></game><game name="Beta Two"><rom name="Beta Two.bin" size="200" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&b)
+    );
+    let dat_path = d.path().join("made-up.dat");
+    std::fs::write(&dat_path, xml).unwrap();
+    let mut step = rule(&dat_path, false);
+    if let Rule::Rom { folders, .. } = &mut step.rule {
+        *folders = "{letter}".into();
+    }
+    let p = rule_preview(&root, &step, None);
+    let at = |rel: &str| {
+        p.items
+            .iter()
+            .find(|i| i.path == root.join(rel))
+            .unwrap_or_else(|| panic!("{rel}"))
+    };
+    assert_eq!(
+        p.conflicts,
+        0,
+        "{:?}",
+        p.items
+            .iter()
+            .filter(|i| i.status == Status::Conflict)
+            .map(|i| (&i.path, i.problem))
+            .collect::<Vec<_>>()
+    );
+    // The games kept go to their letter's folder.
+    let top = at("Zeta Alpha.bin");
+    assert_eq!(top.rom.as_ref().unwrap().fate, Fate::Identified);
+    assert_eq!(top.target(), root.join("Z").join("Zeta Alpha.bin"));
+    let right = at("Z/Beta Two.bin");
+    assert_eq!(right.rom.as_ref().unwrap().fate, Fate::Identified);
+    assert_eq!(right.target(), root.join("B").join("Beta Two.bin"));
+    // The copies stay as they are, and say which file stays.
+    for (copy, of) in [
+        ("NOVO BKP/Zeta Alpha.bin", "Zeta Alpha.bin"),
+        ("bkp/zeta-alpha-old.bin", "Zeta Alpha.bin"),
+        ("A/wrong.bin", "Z/Beta Two.bin"),
+    ] {
+        let c = at(copy);
+        let r = c.rom.as_ref().unwrap();
+        assert_eq!(r.fate, Fate::Repeated, "{copy}");
+        assert_eq!(
+            r.copy_of.as_deref(),
+            Some(root.join(of).as_path()),
+            "{copy}"
+        );
+        assert_eq!(
+            (c.status, c.target()),
+            (Status::Unchanged, c.path.clone()),
+            "{copy}"
+        );
+        assert!(c.rom_discarded());
+    }
+    let nobody = at("bkp/nobody.bin");
+    assert_eq!(nobody.status, Status::Unchanged);
+    // No old folder is renamed for what stays in it.
+    assert!(p.left_folders.is_empty(), "{:?}", p.left_folders);
+    // Each file counted once.
+    let c = p.rom.unwrap();
+    assert_eq!(
+        (c.lots.files, c.lots.kept, c.lots.repeated, c.lots.unknown),
+        (6, 2, 3, 1)
+    );
+    assert_eq!((p.changed, c.discarded, c.held), (2, 4, 0));
+    // The same files, given one by one in another order: the same choice.
+    let again = rule_preview(&root, &step, None);
+    let choice = |p: &renome_core::Preview| {
+        let mut v: Vec<(PathBuf, Fate)> = p
+            .items
+            .iter()
+            .map(|i| (i.path.clone(), i.rom.as_ref().unwrap().fate))
+            .collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    };
+    assert_eq!(choice(&p), choice(&again));
 }

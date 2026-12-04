@@ -538,19 +538,6 @@ export class Roms {
 
   rule = $derived.by(() => ruleOf(this.#ctx.steps, "rom"));
 
-  /** How many rows were identified, and how many not (the rest have not been looked at). */
-  counts = $derived.by(() => {
-    let identified = 0, unknown = 0, pending = 0;
-    for (const i of this.#ctx.items) {
-      if (i.isDir) continue;
-      const fate = this.files[i.path]?.fate;
-      if (fate === "identified" || fate === "repeated") identified++;
-      else if (!fate || fate === "pending") pending++;
-      else unknown++;
-    }
-    return { identified, unknown, pending };
-  });
-
   async #readDats(dats: string) {
     const paths = dats.split("\n").map((l) => l.trim()).filter(Boolean);
     if (!paths.length) {
