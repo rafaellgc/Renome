@@ -3,6 +3,7 @@
   // button that picks it: a folder, a file to read, or a file to write.
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { t } from "./i18n";
+  import { anyCase } from "./page/common";
 
   let {
     label,
@@ -22,7 +23,7 @@
     const p =
       pick === "save"
         ? await save({ title: label, defaultPath: value || defaultPath, filters })
-        : await open({ title: label, directory: pick === "folder", filters, defaultPath: value || undefined });
+        : await open({ title: label, directory: pick === "folder", filters: anyCase(filters), defaultPath: value || undefined });
     if (p && !Array.isArray(p)) value = p;
   }
 </script>

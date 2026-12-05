@@ -1077,7 +1077,7 @@ fn batch(m: &ArgMatches) -> Result<Exit, String> {
     Ok(worst)
 }
 
-/// `rom patch --patch FILES ROMS`: patched copies of ROMs (IPS, UPS, BPS)
+/// `rom patch --patch FILES ROMS`: patched copies of ROMs (IPS, UPS, BPS, PPF, xdelta)
 /// beside the originals, which are never touched (the work is
 /// `renome_services::patch`).
 fn patch(m: &ArgMatches) -> Result<Exit, String> {

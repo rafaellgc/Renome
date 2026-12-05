@@ -120,8 +120,8 @@ fn code_table() -> [[Half; 2]; 256] {
     };
     let mut i = 163;
     for mode in 0..=5u8 {
-        for size in 4..=6 {
-            for a in 1..=4 {
+        for a in 1..=4 {
+            for size in 4..=6 {
                 t[i] = [add(a), copy(size, mode)];
                 i += 1;
             }
@@ -361,10 +361,13 @@ pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
             return Err(broken());
         }
         // What copies may read: the source segment, then the window made.
+        // xdelta3 may say a segment longer than the source (its window is
+        // of a fixed size): only the bytes the copies read must be there.
         let segment: Vec<u8> = if w.from_source {
+            let end = w.seg_pos.checked_add(w.seg_len).ok_or_else(broken)?;
             source
-                .get(w.seg_pos..w.seg_pos.checked_add(w.seg_len).ok_or_else(broken)?)
-                .ok_or_else(|| "patchSource".to_string())?
+                .get(w.seg_pos.min(source.len())..end.min(source.len()))
+                .unwrap_or_default()
                 .to_vec()
         } else if w.from_target {
             out.get(w.seg_pos..w.seg_pos.checked_add(w.seg_len).ok_or_else(broken)?)
@@ -397,14 +400,19 @@ pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
                         win_out.resize(win_out.len() + size, b);
                     }
                     Op::Copy => {
-                        let here = segment.len() + win_out.len();
+                        let seg_len = if w.from_source || w.from_target {
+                            w.seg_len
+                        } else {
+                            0
+                        };
+                        let here = seg_len + win_out.len();
                         let a = cache.decode(h.mode, here, &mut addr_c)?;
                         for k in 0..size {
                             let p = a + k;
-                            let b = if p < segment.len() {
-                                segment[p]
+                            let b = if p < seg_len {
+                                *segment.get(p).ok_or_else(|| "patchSource".to_string())?
                             } else {
-                                *win_out.get(p - segment.len()).ok_or_else(broken)?
+                                *win_out.get(p - seg_len).ok_or_else(broken)?
                             };
                             win_out.push(b);
                         }
@@ -485,6 +493,12 @@ mod tests {
         assert!(t[19][0].op == Op::Copy && t[19][0].size == 0 && t[20][0].size == 4);
         assert!(t[162][0].op == Op::Copy && t[162][0].size == 18 && t[162][0].mode == 8);
         assert!(t[163][0].op == Op::Add && t[163][1].op == Op::Copy && t[163][1].size == 4);
+        // In the ADD+COPY codes the add size goes slower than the copy size
+        // (what xdelta3 writes): 164 is ADD 1 + COPY 5, 166 ADD 2 + COPY 4.
+        assert!(t[164][0].size == 1 && t[164][1].size == 5 && t[165][1].size == 6);
+        assert!(t[166][0].size == 2 && t[166][1].size == 4 && t[174][0].size == 4);
+        assert!(t[175][0].size == 1 && t[175][1].size == 4 && t[175][1].mode == 1);
+        assert!(t[235][0].size == 1 && t[235][1].size == 4 && t[235][1].mode == 6);
         assert!(t[246][1].mode == 8 && t[246][0].size == 4);
         assert!(t[247][0].op == Op::Copy && t[247][1].op == Op::Add && t[255][0].mode == 8);
     }
@@ -533,6 +547,36 @@ mod tests {
         let mut other = src.clone();
         other[5] ^= 1;
         assert_eq!(apply(&other, &p).unwrap_err(), "patchResult");
+    }
+
+    #[test]
+    fn a_source_segment_longer_than_the_source_is_read_as_far_as_it_goes() {
+        // xdelta3 may say a segment longer than the file (its window is of
+        // a fixed size); the copies read only what is there, and the
+        // addresses of what the window made start after the whole segment.
+        let src = b"0123456789".to_vec();
+        // COPY 4 mode 0 from 2 (code 19+1=20), then COPY 4 mode 0 from 100,
+        // the start of what this window made.
+        let inst = vec![20u8, 20];
+        let mut addr = Vec::new();
+        int(&mut addr, 2);
+        int(&mut addr, 100);
+        let expect = b"23452345".to_vec();
+        let p = window(
+            1,
+            Some((100, 0)),
+            8,
+            Some(adler32(&expect)),
+            &[],
+            &inst,
+            &addr,
+        );
+        assert_eq!(apply(&src, &p).unwrap(), expect);
+        // A copy from a part of the segment that is not in the file.
+        let mut far = Vec::new();
+        int(&mut far, 50);
+        let p = window(1, Some((100, 0)), 4, None, &[], &[20], &far);
+        assert_eq!(apply(&src, &p).unwrap_err(), "patchSource");
     }
 
     #[test]

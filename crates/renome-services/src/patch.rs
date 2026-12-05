@@ -90,6 +90,11 @@ pub fn run(
         out.items.push(failed(rom, "patchOneRom"));
         return out;
     }
+    // A patch goes on the ROM itself, never on the bytes of its archive.
+    if renome_core::rom::hash::is_archive(rom) {
+        out.items.push(failed(rom, "patchArchive"));
+        return out;
+    }
     let original = match read(rom) {
         Ok(b) => b,
         Err(e) => {
@@ -214,10 +219,17 @@ mod tests {
         let first = ips("tr.ips", 1, 5);
         let second = ips("fix.ips", 3, 9);
         let h = History::new(d.path().join("hist"));
-        let r = run(&rom, &[first, second], None, false, &h);
+        let r = run(&rom, &[first.clone(), second], None, false, &h);
         assert_eq!(r.made, 1, "{:?}", r.items);
         let made = d.path().join("game (tr) (fix).bin");
         assert_eq!(&std::fs::read(&made).unwrap()[..4], &[0, 5, 0, 9]);
+        // The bytes of an archive are not the ROM's.
+        let zip = d.path().join("game.zip");
+        let mut z = b"PK\x03\x04".to_vec();
+        z.extend_from_slice(&[0u8; 60]);
+        std::fs::write(&zip, z).unwrap();
+        let r = run(&zip, &[first], None, false, &h);
+        assert_eq!((r.made, r.items[0].text.as_str()), (0, "patchArchive"));
         // A folder is not one ROM.
         assert_eq!(
             run(d.path(), &[], None, false, &h).items[0].text,

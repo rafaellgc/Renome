@@ -9,7 +9,7 @@
   import RomPath from "./RomPath.svelte";
   import { api } from "./api";
   import { t, tError } from "./i18n";
-  import { baseName } from "./page/common";
+  import { anyCase, baseName } from "./page/common";
   import type { Roms } from "./page/roms.svelte";
 
   let { roms, onclose }: { roms: Roms; onclose: () => void } = $props();
@@ -28,7 +28,7 @@
   };
 
   async function addPatches() {
-    const p = await open({ title: t("romPatchPatches"), multiple: true, filters: [{ name: t("romPatchFiles"), extensions: patchTypes }] });
+    const p = await open({ title: t("romPatchPatches"), multiple: true, filters: anyCase([{ name: t("romPatchFiles"), extensions: patchTypes }]) });
     if (!p) return;
     patches = [...patches, ...(Array.isArray(p) ? p : [p]).filter((x) => !patches.includes(x))];
   }

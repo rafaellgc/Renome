@@ -1,4 +1,4 @@
-//! Patches for ROMs and disc images (IPS, IPS32, UPS and BPS): the patched
+//! Patches for ROMs and disc images (IPS, IPS32, UPS, BPS, PPF and xdelta): the patched
 //! file is made new, beside the original, which is never touched. UPS and
 //! BPS carry checksums of the file they are for, of the result and of
 //! themselves: all are checked, so a patch for another file is refused
@@ -41,7 +41,9 @@ impl Format {
 }
 
 /// The extensions of the patches: for choosing files.
-pub const EXTENSIONS: [&str; 7] = ["ips", "ups", "bps", "ips32", "ppf", "xdelta", "vcdiff"];
+pub const EXTENSIONS: [&str; 8] = [
+    "ips", "ups", "bps", "ips32", "ppf", "xdelta", "xdelta3", "vcdiff",
+];
 
 /// Text keys: `patchUnknown`, `patchBroken` (cut or inconsistent),
 /// `patchSource` (it is for another file), `patchChecksum` (the patch is
@@ -186,14 +188,13 @@ fn ips(rom: &[u8], patch: &[u8], wide: bool) -> Result<Vec<u8>, String> {
     loop {
         let rest = patch.get(at..).ok_or_else(broken)?;
         if rest.starts_with(eof) {
-            // An optional length to cut the file to.
+            // An optional length to cut the file to; other bytes after the
+            // end mark are left over by old tools, and ignored.
             let after = &rest[eof.len()..];
             if after.len() == 3 {
                 let n =
                     ((after[0] as usize) << 16) | ((after[1] as usize) << 8) | after[2] as usize;
                 out.truncate(n);
-            } else if !after.is_empty() {
-                return Err(broken());
             }
             return Ok(out);
         }
@@ -418,6 +419,18 @@ mod tests {
         p.extend_from_slice(&[0, 0, 50]); // cut to 50
         assert_eq!(apply(&rom, &p).unwrap().len(), 50);
         assert_eq!(apply(&rom, b"PATCH\x00\x00").unwrap_err(), "patchBroken");
+    }
+
+    #[test]
+    fn ips_bytes_left_after_the_end_mark_are_ignored() {
+        let rom = bytes(1, 16);
+        let mut p = b"PATCH".to_vec();
+        p.extend_from_slice(&[0, 0, 2, 0, 1, 9]);
+        p.extend_from_slice(b"EOF");
+        p.push(1); // one stray byte, as some old tools leave
+        let out = apply(&rom, &p).unwrap();
+        assert_eq!(out.len(), 16);
+        assert_eq!(out[2], 9);
     }
 
     #[test]

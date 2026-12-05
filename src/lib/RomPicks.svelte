@@ -4,7 +4,7 @@
   // tip, and cleared with one click.
   import { open } from "@tauri-apps/plugin-dialog";
   import { t } from "./i18n";
-  import { baseName } from "./page/common";
+  import { anyCase, baseName } from "./page/common";
 
   let {
     label,
@@ -24,7 +24,7 @@
   const SHOWN = 50;
 
   async function add(directory: boolean) {
-    const p = await open({ title: label, multiple: true, directory, ...(directory ? {} : { filters }) });
+    const p = await open({ title: label, multiple: true, directory, ...(directory ? {} : { filters: anyCase(filters) }) });
     if (!p) return;
     items = [...new Set([...items, ...(Array.isArray(p) ? p : [p])])];
   }

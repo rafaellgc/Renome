@@ -35,6 +35,11 @@ export function counts(state: Record<string, { status: MovieStatus }>, items: Pr
 /** A path's last part: the file's or folder's name. */
 export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
+/** File dialog filters that take the extensions in capitals too: the
+ *  Linux dialog tells case apart, and old files are often `.IPS`, `.CUE`. */
+export const anyCase = (filters?: { name: string; extensions: string[] }[]) =>
+  filters?.map((f) => ({ ...f, extensions: [...new Set(f.extensions.flatMap((e) => [e.toLowerCase(), e.toUpperCase()]))] }));
+
 /** The review's queue: those to choose first, then those without a
  *  result, in the list's order; `start` (a row clicked) at its head. */
 export function reviewQueue<K>(keys: K[], status: (k: K) => MovieStatus | undefined, start?: K): K[] | null {

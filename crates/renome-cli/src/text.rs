@@ -2230,11 +2230,19 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "patchArchive",
+        [
+            "a ROM está dentro de um arquivo compactado (zip, 7z, rar): extraia a ROM antes",
+            "the ROM is inside an archive (zip, 7z, rar): extract the ROM first",
+            "la ROM está dentro de un archivo comprimido (zip, 7z, rar): extraiga la ROM antes",
+        ],
+    ),
+    (
         "patchUnknown",
         [
-            "formato de patch desconhecido (leio IPS, IPS32, UPS e BPS)",
-            "unknown patch format (I read IPS, IPS32, UPS and BPS)",
-            "formato de parche desconocido (leo IPS, IPS32, UPS y BPS)",
+            "formato de patch desconhecido (leio IPS, IPS32, UPS, BPS, PPF e xdelta)",
+            "unknown patch format (I read IPS, IPS32, UPS, BPS, PPF and xdelta)",
+            "formato de parche desconocido (leo IPS, IPS32, UPS, BPS, PPF y xdelta)",
         ],
     ),
     (
@@ -2264,17 +2272,17 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "patchResult",
         [
-            "o resultado não é o que o patch diz: nada foi gravado",
-            "the result is not what the patch says: nothing was written",
-            "el resultado no es lo que dice el parche: no se grabó nada",
+            "o resultado não é o que o patch diz (em geral, o patch é para outra versão da ROM): nada foi gravado",
+            "the result is not what the patch says (usually, the patch is for another version of the ROM): nothing was written",
+            "el resultado no es lo que dice el parche (en general, el parche es para otra versión de la ROM): no se grabó nada",
         ],
     ),
     (
         "patchNotFor",
         [
-            "este patch é para outro arquivo (a soma não bate com o que os patches anteriores fizeram): nada foi gravado",
-            "this patch is for another file (the checksum does not match what the patches before it made): nothing was written",
-            "este parche es para otro archivo (la suma no coincide con lo que hicieron los parches anteriores): no se grabó nada",
+            "este patch é para outro arquivo (a soma não bate com a que ele espera; com vários patches, um anterior pode ter mudado o arquivo): nada foi gravado",
+            "this patch is for another file (the checksum is not the one it expects; with several patches, one before it may have changed the file): nothing was written",
+            "este parche es para otro archivo (la suma no es la que espera; con varios parches, uno anterior puede haber cambiado el archivo): no se grabó nada",
         ],
     ),
     (

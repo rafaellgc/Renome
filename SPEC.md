@@ -2964,7 +2964,8 @@ are preferred to archived ones.
   "System folders" table (a part of its systems); no others are included.
 - **Patches** (`rom::patch`, `renome_services::patch`, window "Apply patches…",
   `rom patch ROMS --patch FILES [--out-dir DIR]`): IPS, IPS32, UPS and
-  BPS, told by their first bytes. A new file `Name (patch).ext` is written
+  BPS, told by their first bytes (IPS: bytes after `EOF` other than the
+  3-byte cut size are ignored, as old tools leave some). A new file `Name (patch).ext` is written
   (temp file, then rename; never over an existing one, `patchExists`);
   the original is not touched; one History entry. UPS/BPS: the patch's
   own CRC, the source's CRC (`patchSource`) and the result's CRC
@@ -2973,9 +2974,13 @@ are preferred to archived ones.
   ROM given. Whole file in memory, up to 1 GiB (`patchTooBig`). Also
   **PPF** 1/2/3 (records; the 1024-byte image block of 2/3 is compared,
   `patchSource`; a FILE_ID.DIZ trailer is not a record) and **xdelta**
-  (`rom::vcdiff`, RFC 3284 with the default code table; checked against
+  (`rom::vcdiff`, RFC 3284 with the default code table, whose ADD+COPY
+  codes 163–234 run the add size slower than the copy size; checked against
   patches the real xdelta3 3.1.0 makes (default, `-S none`, `-n`, `-9`, several
-  windows; three small ones are test fixtures). LZMA-compressed sections:
+  windows; three small ones are test fixtures) and, byte for byte against
+  xdelta3, on real patches of GBA, N64, Mega Drive and DS games; a source
+  segment past the end of the file is read as far as the file goes, and only
+  a copy from beyond it is `patchSource`). LZMA-compressed sections:
   xdelta3 keeps one LZMA2 stream per kind of section through all the
   windows (only the first has the XZ headers and no index or footer), read
   with the LZMA2 reader of `lzma-rust2`; each window's
@@ -2987,7 +2992,10 @@ are preferred to archived ones.
   Game Boy (header and global), GBA (complement), DS (header CRC-16) and
   N64 (z64, CIC 6101/6102/7101/7102/6103/6105/6106) sums are recomputed,
   each only when it was right in the unpatched ROM; what was fixed is
-  reported (`Item.fixed`). Not done: patches for files inside archives.
+  reported (`Item.fixed`). A ROM that is an archive (`hash::is_archive`:
+  zip, 7z, rar) is refused, `patchArchive`. Not done: patches for files
+  inside archives; DJW/FGK secondary compression; xdelta 1, RUP, APS, EBP;
+  telling whether an IPS is for a ROM with a copier header.
 - **Links** (`rebuild::Link`, `Options.link`, `rebuild --link hard|soft`,
   the window's "Files in the sets"): only with `Output::Folders` and no
   quarantine (`romLinkFolders`, `romLinkQuarantine`). Loose whole files and
