@@ -126,6 +126,19 @@ pub fn write(dat: &Dat, path: &Path) -> Result<(), String> {
 
 // ------------------------------------------------------------------- fixdat
 
+/// Writes each DAT of `fixes` into `dir`, named after it (the window's
+/// "fixDATs" and `rom fixdat` alike): the files written and how many games
+/// each lists. Stops at the first that cannot be written.
+pub fn write_fixdats(fixes: &[Dat], dir: &Path) -> Result<Vec<(PathBuf, usize)>, String> {
+    let mut done = Vec::new();
+    for f in fixes {
+        let path = dir.join(format!("{}.dat", super::folder_name(&f.name)));
+        write(f, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+        done.push((path, f.entries.len()));
+    }
+    Ok(done)
+}
+
 /// The DATs of what a scan did not find: one per DAT with something
 /// missing, holding the games that are not complete, each with only the
 /// files that were not found (files nobody dumped are not asked for).

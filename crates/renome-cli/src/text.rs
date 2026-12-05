@@ -51,6 +51,254 @@ pub fn pick_lang(asked: Option<&str>, settings: Option<&serde_json::Value>) -> &
 /// Spanish.
 const CLI: &[(&str, [&str; 3])] = &[
     (
+        "argRomCollection",
+        [
+            "Usa uma coleção salva na janela (\"Minhas coleções\"): o DAT, as escolhas e a pasta dela",
+            "Uses a collection saved in the window (\"My collections\"): its DAT, choices and folder",
+            "Usa una colección guardada en la ventana (\"Mis colecciones\"): su DAT, sus elecciones y su carpeta",
+        ],
+    ),
+    (
+        "argRomNoSavedChoice",
+        [
+            "Não usa a escolha de jogos guardada para o DAT (todas as versões, salvo o que for pedido aqui)",
+            "Does not use the choice of games kept for the DAT (every version, unless asked here)",
+            "No usa la elección de juegos guardada para el DAT (todas las versiones, salvo lo pedido aquí)",
+        ],
+    ),
+    (
+        "romNoCollection",
+        [
+            "Não há coleção salva chamada \"{name}\"",
+            "There is no saved collection called \"{name}\"",
+            "No hay una colección guardada llamada \"{name}\"",
+        ],
+    ),
+    (
+        "romLibraryPicked",
+        [
+            "DAT da biblioteca: {path}",
+            "Library DAT: {path}",
+            "DAT de la biblioteca: {path}",
+        ],
+    ),
+    (
+        "romLibraryChoose",
+        [
+            "Mais de um DAT da biblioteca reconhece estes arquivos; escolha um com --dat:{list}",
+            "More than one library DAT knows these files; pick one with --dat:{list}",
+            "Más de un DAT de la biblioteca reconoce estos archivos; elija uno con --dat:{list}",
+        ],
+    ),
+    (
+        "romLibraryMixed",
+        [
+            "Os arquivos são de sistemas diferentes; examine cada sistema com seu --dat:{list}",
+            "The files are of different systems; examine each system with its --dat:{list}",
+            "Los archivos son de sistemas distintos; examine cada sistema con su --dat:{list}",
+        ],
+    ),
+    (
+        "romLibraryNone",
+        [
+            "Nenhum DAT da biblioteca reconhece estes arquivos; informe um com --dat",
+            "No library DAT knows these files; give one with --dat",
+            "Ningún DAT de la biblioteca reconoce estos archivos; indique uno con --dat",
+        ],
+    ),
+    (
+        "cmdRomLibrary",
+        [
+            "A biblioteca de DATs do programa (a mesma da janela)",
+            "The program's DAT library (the window's own)",
+            "La biblioteca de DAT del programa (la misma de la ventana)",
+        ],
+    ),
+    (
+        "cmdRomLibraryList",
+        [
+            "Lista os DATs da biblioteca",
+            "Lists the library's DATs",
+            "Lista los DAT de la biblioteca",
+        ],
+    ),
+    (
+        "cmdRomLibraryAdd",
+        [
+            "Adiciona DATs (arquivos, pastas, zips): uma cópia fica na pasta do programa",
+            "Adds DATs (files, folders, zips): a copy is kept in the program's folder",
+            "Añade DAT (archivos, carpetas, zips): una copia queda en la carpeta del programa",
+        ],
+    ),
+    (
+        "cmdRomLibraryRemove",
+        [
+            "Tira DATs da biblioteca (a cópia do programa vai junto)",
+            "Takes DATs out of the library (the program's copy goes too)",
+            "Quita DAT de la biblioteca (la copia del programa también)",
+        ],
+    ),
+    (
+        "argRomKeepAll",
+        [
+            "Guarda também as versões mais antigas do mesmo DAT",
+            "Also keeps older versions of the same DAT",
+            "Guarda también las versiones más antiguas del mismo DAT",
+        ],
+    ),
+    (
+        "cmdRomCollections",
+        [
+            "Lista as coleções salvas e como foi o último exame",
+            "Lists the saved collections and how their last exam came out",
+            "Lista las colecciones guardadas y cómo salió su último examen",
+        ],
+    ),
+    (
+        "romLibraryAdded",
+        [
+            "{added} DAT(s) adicionados, {replaced} no lugar de versões antigas, {skipped} ignorados ({older} mais antigos que os da biblioteca)",
+            "{added} DAT(s) added, {replaced} in place of older versions, {skipped} skipped ({older} older than the library's)",
+            "{added} DAT añadidos, {replaced} en lugar de versiones antiguas, {skipped} ignorados ({older} más antiguos que los de la biblioteca)",
+        ],
+    ),
+    (
+        "romLibraryRemoved",
+        [
+            "Tirado da biblioteca: {path}",
+            "Taken out of the library: {path}",
+            "Quitado de la biblioteca: {path}",
+        ],
+    ),
+    (
+        "romLibraryNotIn",
+        [
+            "Este DAT não está na biblioteca: {path}",
+            "This DAT is not in the library: {path}",
+            "Este DAT no está en la biblioteca: {path}",
+        ],
+    ),
+    (
+        "romLibraryEmpty",
+        [
+            "A biblioteca de DATs está vazia",
+            "The DAT library is empty",
+            "La biblioteca de DAT está vacía",
+        ],
+    ),
+    (
+        "romCollectionsNone",
+        [
+            "Nenhuma coleção salva",
+            "No saved collections",
+            "Ninguna colección guardada",
+        ],
+    ),
+    (
+        "romCollectionLine",
+        [
+            "{name}: {dat}, {folder}",
+            "{name}: {dat}, {folder}",
+            "{name}: {dat}, {folder}",
+        ],
+    ),
+    (
+        "romCollectionExam",
+        [
+            "  último exame {date}: {complete} de {games} completos, {partial} parciais, {unknown} desconhecidos",
+            "  last exam {date}: {complete} of {games} complete, {partial} partial, {unknown} unknown",
+            "  último examen {date}: {complete} de {games} completos, {partial} parciales, {unknown} desconocidos",
+        ],
+    ),
+    (
+        "argRomNoUntrim",
+        [
+            "Não completa as ROMs cortadas (o cartão: \"Completar ROMs cortadas\" desligado)",
+            "Does not restore trimmed ROMs (the card's \"Restore trimmed ROMs\" off)",
+            "No completa las ROM recortadas (la tarjeta: \"Completar ROMs recortadas\" apagado)",
+        ],
+    ),
+    (
+        "argRomUnswap",
+        [
+            "Põe os bytes das ROMs de N64 na ordem do DAT",
+            "Puts the bytes of N64 ROMs in the DAT's order",
+            "Pone los bytes de las ROM de N64 en el orden del DAT",
+        ],
+    ),
+    (
+        "argRomNoUnheader",
+        [
+            "Não tira o cabeçalho quando o DAT é sem cabeçalho",
+            "Does not remove the header when the DAT is headerless",
+            "No quita la cabecera cuando el DAT es sin cabecera",
+        ],
+    ),
+    (
+        "argRomOneGame",
+        [
+            "Um jogo por título: só a melhor versão de cada família (1G1R)",
+            "One game per title: only the best version of each family (1G1R)",
+            "Un juego por título: solo la mejor versión de cada familia (1G1R)",
+        ],
+    ),
+    (
+        "argRomRegion",
+        [
+            "Região preferida, na ordem dada (repita para mais de uma)",
+            "A preferred region, in the order given (repeat for more)",
+            "Región preferida, en el orden dado (repita para más de una)",
+        ],
+    ),
+    (
+        "argRomOutsideRegions",
+        [
+            "Com --one-game: fica também a melhor versão das famílias só de outras regiões",
+            "With --one-game: also keeps the best version of families only from other regions",
+            "Con --one-game: también queda la mejor versión de las familias solo de otras regiones",
+        ],
+    ),
+    (
+        "argRomOnlyRegion",
+        [
+            "Só as versões desta região (repita para mais de uma)",
+            "Only the versions of this region (repeat for more)",
+            "Solo las versiones de esta región (repita para más de una)",
+        ],
+    ),
+    (
+        "argRomLanguage",
+        [
+            "Idioma preferido (código como en, pt), na ordem dada",
+            "A preferred language (a code like en, pt), in the order given",
+            "Idioma preferido (un código como en, es), en el orden dado",
+        ],
+    ),
+    (
+        "argRomLeaveOut",
+        [
+            "Deixa de fora um tipo de versão (beta, demo, hack…; repita)",
+            "Leaves out a kind of version (beta, demo, hack…; repeat)",
+            "Deja fuera un tipo de versión (beta, demo, hack…; repita)",
+        ],
+    ),
+    (
+        "argRomCriteria",
+        [
+            "Ordem dos critérios da escolha, separados por vírgula (goodDump, official, region, language, revision, primary, original, verified, parent)",
+            "The order of the choice's criteria, separated by commas (goodDump, official, region, language, revision, primary, original, verified, parent)",
+            "Orden de los criterios de la elección, separados por comas (goodDump, official, region, language, revision, primary, original, verified, parent)",
+        ],
+    ),
+    (
+        "argRomPack",
+        [
+            "Junta em um compactado os jogos com todos os arquivos (zip, zip-zstd, 7z ou folders; sem valor: zip)",
+            "Packs the games with all their files into one archive (zip, zip-zstd, 7z or folders; no value: zip)",
+            "Junta en un comprimido los juegos con todos sus archivos (zip, zip-zstd, 7z o folders; sin valor: zip)",
+        ],
+    ),
+    (
         "about",
         [
             "Renomeia arquivos em lote com as regras do Renome, pelo terminal.",
@@ -2578,17 +2826,17 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "romQuarantineWould",
         [
-            "{n} item(ns) iriam para a Lixeira ({mb} MB); {kept} ficariam (mais novos)",
-            "{n} item(s) would go to the Trash ({mb} MB); {kept} would stay (younger)",
-            "{n} elemento(s) irían a la Papelera ({mb} MB); {kept} se quedarían (más nuevos)",
+            "{n} item(ns) iriam para a Lixeira ({size}); {kept} ficariam (mais novos)",
+            "{n} item(s) would go to the Trash ({size}); {kept} would stay (younger)",
+            "{n} elemento(s) irían a la Papelera ({size}); {kept} se quedarían (más nuevos)",
         ],
     ),
     (
         "romQuarantineDone",
         [
-            "{n} item(ns) enviados para a Lixeira ({mb} MB); {kept} mantidos (mais novos)",
-            "{n} item(s) sent to the Trash ({mb} MB); {kept} kept (younger)",
-            "{n} elemento(s) enviados a la Papelera ({mb} MB); {kept} mantenidos (más nuevos)",
+            "{n} item(ns) enviados para a Lixeira ({size}); {kept} mantidos (mais novos)",
+            "{n} item(s) sent to the Trash ({size}); {kept} kept (younger)",
+            "{n} elemento(s) enviados a la Papelera ({size}); {kept} mantenidos (más nuevos)",
         ],
     ),
 ];

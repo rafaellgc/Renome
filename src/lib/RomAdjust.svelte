@@ -7,6 +7,7 @@
   import RomDialog from "./RomDialog.svelte";
   import RomPath from "./RomPath.svelte";
   import RomPicks from "./RomPicks.svelte";
+  import { api } from "./api";
   import { t, tError, type Key } from "./i18n";
   import { baseName } from "./page/common";
   import type { Roms } from "./page/roms.svelte";
@@ -16,12 +17,12 @@
 
   type Kind = "untrim" | "trim" | "n64" | "strip" | "insert";
   /** Each change: its name, what it does, the files it takes. */
-  const KINDS: [Kind, Key, Key, string[]][] = [
-    ["untrim", "romAdjustUntrim", "romAdjustUntrimHint", ["gba", "nds", "dsi", "srl", "3ds", "cci"]],
-    ["trim", "romAdjustTrim", "romAdjustTrimHint", ["gba", "nds", "dsi", "srl", "3ds", "cci"]],
-    ["n64", "romAdjustN64", "romAdjustN64Hint", ["z64", "v64", "n64"]],
-    ["strip", "romAdjustStrip", "romAdjustStripHint", ["nes", "fds", "a78", "lnx", "smc", "swc", "fig", "pce"]],
-    ["insert", "romAdjustInsert", "romAdjustInsertHint", ["sfc", "lyx", "nes", "fds", "a78"]],
+  const KINDS: [Kind, Key, Key][] = [
+    ["untrim", "romAdjustUntrim", "romAdjustUntrimHint"],
+    ["trim", "romAdjustTrim", "romAdjustTrimHint"],
+    ["n64", "romAdjustN64", "romAdjustN64Hint"],
+    ["strip", "romAdjustStrip", "romAdjustStripHint"],
+    ["insert", "romAdjustInsert", "romAdjustInsertHint"],
   ];
   /** Where the NES 2.0 database was last chosen (a convenience of this computer). */
   const DB_KEY = "renome.nesDb";
@@ -74,6 +75,13 @@
         return { kind };
     }
   }
+
+  /** The files this adjustment is done to (Rust's list, as the command
+   *  line's). */
+  let types = $state<string[]>([]);
+  $effect(() => {
+    api.romAdjustTypes(action()).then((x) => (types = x), () => {});
+  });
 
   /** Another change takes other files: the ones picked and the last result go. */
   function setKind(k: Kind) {
@@ -128,7 +136,7 @@
   {/if}
 
   {#key kind}
-    <RomPicks label={t("romAdjustInputs")} bind:items={inputs} filters={[{ name: t(spec[1]), extensions: spec[3] }]} />
+    <RomPicks label={t("romAdjustInputs")} bind:items={inputs} filters={[{ name: t(spec[1]), extensions: types }]} />
   {/key}
   <label class="check"><input type="checkbox" bind:checked={replace} /> <span>{t("romAdjustReplace")}<small>{t("romAdjustReplaceHint")}</small></span></label>
   {#if !replace}

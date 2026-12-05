@@ -360,6 +360,7 @@ renome-cli apply ~/Music/new -r music --yes            # tags, covers and playli
 renome-cli apply . -r 'replace:find=_,replace= ' -r case
 renome-cli apply ~/Books --set "My library" --choose auto --json
 renome-cli rom scan --dat ~/DATs ~/Games/GBA           # which games you have, by hash
+renome-cli rom scan ~/Games/GBA                        # the DAT picked from the library, as in the window
 renome-cli rom rebuild --dat ~/DATs ~/Games --to ~/Sets --format 7z
 renome-cli undo
 renome-cli rules number                                # a rule's options and defaults

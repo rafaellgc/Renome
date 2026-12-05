@@ -20,7 +20,6 @@
   let working = $state(false);
 
   const num = (n: number) => n.toLocaleString(LOCALES[settings.lang]);
-  const mb = (b: number) => (b / 1_000_000).toLocaleString(LOCALES[settings.lang], { maximumFractionDigits: 1 });
   const age = () => (older ? Math.max(0, Math.floor(days) || 0) : null);
 
   let asked = 0;
@@ -65,7 +64,7 @@
 {#if counted && (counted.files || counted.kept)}
   <div class="box">
     <p class="muted" role="status">
-      {counted.files ? t("romQuarantineWillGo", { n: num(counted.files), mb: mb(counted.bytes) }) : t("romQuarantineNothing")}
+      {counted.files ? t("romQuarantineWillGo", { n: num(counted.files), size: counted.size }) : t("romQuarantineNothing")}
       {#if counted.kept}{" "}{t("romQuarantineKept", { n: num(counted.kept) })}{/if}
     </p>
     <div class="row">
@@ -77,7 +76,7 @@
 {/if}
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 {#if done}
-  <p class="done" role="status">{t("romQuarantineSent", { n: num(done.files), mb: mb(done.bytes) })}</p>
+  <p class="done" role="status">{t("romQuarantineSent", { n: num(done.files), size: done.size })}</p>
   {#if done.errors.length}
     <ul class="list">
       {#each done.errors as [path, why], i (i)}<li class="bad"><span class="name" title={path}>{path}</span> <small class="muted">{tError(why)}</small></li>{/each}

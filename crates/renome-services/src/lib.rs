@@ -28,6 +28,7 @@ pub mod openlibrary;
 pub mod options;
 pub mod patch;
 pub mod playlist;
+pub mod romlib;
 pub mod secrets;
 pub mod subtitles;
 pub mod tmdb;

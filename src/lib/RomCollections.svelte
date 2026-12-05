@@ -14,8 +14,10 @@
 
   // svelte-ignore state_referenced_locally
   let name = $state(roms.active?.system || roms.active?.name || "");
+  let folder = $state("");
+  // The folder that holds every file of the list, unless one was typed.
   // svelte-ignore state_referenced_locally
-  let folder = $state(roms.commonFolder());
+  roms.commonFolder().then((f) => (folder ||= f), () => {});
 
   const num = (n: number) => n.toLocaleString(LOCALES[settings.lang]);
   const day = (iso: string) => new Date(iso).toLocaleDateString(LOCALES[settings.lang]);

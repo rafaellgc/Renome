@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Ghost } from "./missing";
 import type { Blocked, RuleTable } from "./rules";
 import type { SaidLine } from "./i18n";
+import type { RomChoice } from "./page/roms.svelte";
 import type { RomAdjustAction, RomAdjustOutcome, RomQuarantineCleaned, RomChdOutcome, RomPatchOutcome, RomPlaylistOutcome, RomPlanView, RomRebuilt, RuleType, AfterCounts, RenameAsk, AfterReport, Rule, AlbumLookup, BookTarget, ComicFormat, ComicDevice, AlbumQuery, ApplyReport, BookCandidate, BookGuess, BookLookup, BookMatch, Candidate, Details, ComicIssue, ComicMatch, ComicSource, ComicVolume, MbCandidate, SongMatch, HistoryEntry, ListedTrack, EpisodeMatch, EpKey, BookFound, BookPart, MovieFound, MovieMatch, PreviewItem, SeriesOutcome, AudioBook, ServerCall, ServerLibrary, UpdateFound, MovieSet, Preview, RomDatFile, RomFile, RomRecognition, RomGamesPage, RomListKind, RomListPage, RomOverview, RomShow, RomTotals, ScanOptions, Sum, Show, SortKey, Step, SubCandidate, SubsAuth, View } from "./types";
 
 type Overrides = Record<string, string>;
@@ -129,6 +130,27 @@ export const api = {
   romList: (kind: RomListKind, offset: number, limit: number) => invoke<RomListPage>("rom_list", { kind, offset, limit }),
   /** The words the report's exports use (their keys). */
   romLabels: () => invoke<string[]>("rom_labels"),
+  /** The Game rule's library, choices and collections, decided in Rust
+   *  (`renome_services::romlib`, the command line's too): each takes the
+   *  options as they are and gives them back changed. */
+  romChoiceRecall: (settings: unknown, dat: RomDatFile) => invoke<RomChoice>("rom_choice_recall", { settings, dat }),
+  romChoiceRemember: (settings: unknown, dat: RomDatFile, choice: RomChoice) => invoke<Record<string, unknown> | null>("rom_choice_remember", { settings, dat, choice }),
+  romChoiceSaveDefault: (settings: unknown, choice: RomChoice) => invoke<Record<string, unknown>>("rom_choice_save_default", { settings, choice }),
+  romChoiceDefault: (settings: unknown, regions: string[]) => invoke<RomChoice | null>("rom_choice_default", { settings, regions }),
+  romLibraryAdd: (settings: unknown, steps: Step[], paths: string[], keepAll: boolean) =>
+    invoke<{ settings: Record<string, unknown>; steps: Step[]; value: { added: number; skipped: number; replaced: number; older: number } }>("rom_library_add", { settings, steps, paths, keepAll }),
+  romLibraryMigrate: (settings: unknown, steps: Step[]) => invoke<{ settings: Record<string, unknown>; steps: Step[] } | null>("rom_library_migrate", { settings, steps }),
+  romLibraryRemove: (settings: unknown, dat: RomDatFile, library: RomDatFile[]) => invoke<Record<string, unknown>>("rom_library_remove", { settings, dat, library }),
+  romLibraryMissing: (settings: unknown, paths: string[], library: RomDatFile[]) => invoke<string[]>("rom_library_missing", { settings, paths, library }),
+  romCommonFolder: (paths: string[]) => invoke<string>("rom_common_folder", { paths }),
+  romCollectionSave: (settings: unknown, name: string, step: Step, dat: RomDatFile, folder: string, paths: string[]) =>
+    invoke<[Record<string, unknown>, string]>("rom_collection_save", { settings, name, step, dat, folder, paths }),
+  romCollectionNote: (settings: unknown, id: string, step: Step, dat: RomDatFile, paths: string[]) =>
+    invoke<Record<string, unknown> | null>("rom_collection_note", { settings, id, step, dat, paths }),
+  /** The files an adjustment is done to (Rust's list). */
+  romAdjustTypes: (action: RomAdjustAction) => invoke<string[]>("rom_adjust_types", { action }),
+  /** The files the CHD and patch windows offer to pick (Rust's lists). */
+  romPickerTypes: () => invoke<{ chd: string[]; patch: string[] }>("rom_picker_types"),
   /** Writes the last report as txt, csv or json (games of the verdicts in `show`, words in `labels`); returns the bytes. */
   romExportReport: (show: RomShow, format: "txt" | "csv" | "json", labels: Record<string, string>, path: string) =>
     invoke<number>("rom_export_report", { show, format, labels, path }),

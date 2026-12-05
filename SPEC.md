@@ -3808,7 +3808,22 @@ English in every language; messages, help and descriptions follow
   `--system`, `--ignore GLOB`, `--ext EXT`,
   `--name`, `--archive-name`, `--fresh`, `--threads N`, `--no-nodump`,
   `--arrangement split|merged|non-merged|standalone` (scan, rename),
-  `--filter TERM` (2.7, repeatable). `rom fixdat PATHS… --dat DAT… [-o
+  `--filter TERM` (2.7, repeatable). `scan`, `rename`, `fixdat` and
+  `rename-inside` build the window's Game rule from their options
+  (`renome_core::rom::scan_files`, the same exam the window runs), so
+  they take its choice of games (`--one-game`, `--region`,
+  `--outside-regions`, `--only-region`, `--language`, `--leave-out KIND`,
+  `--criteria LIST`), its repairs (`--no-untrim`, `--unswap`,
+  `--no-unheader`) and `rename --pack [zip|zip-zstd|7z|folders]`; with no
+  sheets named they read the program's sheet library, as the window
+  does. The library, the choices and the collections are
+  `renome_services::romlib`, shared with the window: without `--dat` the
+  DAT is the library's that alone knows the files (several, or mixed
+  systems: listed, exit 3); with no choice given, the one kept for that
+  DAT (or the default) is used, unless `--no-saved-choice`;
+  `--collection NAME` takes a saved collection's rule and folder, and
+  `scan` keeps its exam with it. `rom library list|add|remove` and `rom
+  collections` read and change the same options file. `rom fixdat PATHS… --dat DAT… [-o
   DIR]` writes the DATs of what is missing; `rom mkdat FOLDER -o FILE
   [--mode auto|folders|whole] [--name… --description… --version… --author…
   --url…] [--no-md5] [--no-sha1] [--lowercase] [--clones] [--inherit DAT]

@@ -950,6 +950,9 @@ export interface RomDatFile {
   multi: boolean;
   /** MAME and its kin: each version of the set is its own DAT. */
   versioned: boolean;
+  /** The key its choice and collections are kept under (Rust's): a newer
+   *  version of the DAT has the same one. */
+  choiceKey: string;
 }
 /** What the DAT library makes of the files of the list (Rust's
  *  `rom::library::Recognition`). */
@@ -1155,6 +1158,8 @@ export interface RomMakeDatOptions {
 export interface RomQuarantineCleaned {
   files: number;
   bytes: number;
+  /** The bytes as Rust writes a size. */
+  size: string;
   kept: number;
   errors: [string, string][];
 }

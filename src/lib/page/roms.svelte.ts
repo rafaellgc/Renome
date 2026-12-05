@@ -50,8 +50,6 @@ export interface RomChoice {
   kinds: string;
   criteria: string;
 }
-/** The key of the default choice among the kept ones. */
-const DEFAULT_CHOICE = "*";
 
 /** Games (or files) one page of the report holds, and the most one list shows at once. */
 export const PAGE = 100;
@@ -260,27 +258,6 @@ export class Roms {
     this.#schedule(files, dats);
   }
 
-  /** A rule from before the choice of one game per family wrote it as
-   *  filter lines (`single`, `prefer:region:…`, `prefer:lang:…`): they
-   *  become the choice (the other `prefer:` lines are its criteria now). */
-  #oldChoice() {
-    const step = this.rule;
-    if (!step || step.rule.type !== "rom") return;
-    const r = step.rule;
-    const lines = r.filter.split("\n");
-    const old = (l: string) => /^\s*(single|1g1r|prefer:)/i.test(l);
-    if (!lines.some(old)) return;
-    const list = (l: string, key: string) =>
-      l.trim().slice(`prefer:${key}:`.length).split(",").map((w) => w.trim().toLowerCase()).filter(Boolean);
-    for (const l of lines) {
-      const low = l.trim().toLowerCase();
-      if (low === "single" || low === "1g1r") r.oneGame = true;
-      else if (low.startsWith("prefer:region:") && !r.regions.trim()) r.regions = list(l, "region").join("\n");
-      else if (low.startsWith("prefer:lang:") && !r.languages.trim()) r.languages = list(l, "lang").join("\n");
-    }
-    r.filter = lines.filter((l) => !old(l)).join("\n");
-  }
-
   /** The rule takes the DAT the library found alone, when it has none yet:
    *  never a change of the person's choice. */
   #pickAlone() {
@@ -304,7 +281,7 @@ export class Roms {
   }
 
   /** The DAT in use was swapped for another version of the same system and
-   *  project: the choices stay (see [`choiceKey`]) and the window shows what
+   *  project: the choices stay (see `RomDatFile.choiceKey`) and the window shows what
    *  changed between the two, so the collection can be examined again. */
   async openUpdate(old: string, next: string) {
     await this.openTool("diff");
@@ -318,37 +295,39 @@ export class Roms {
   }
 
   /** The folder that holds every file of the list ("" when they share none). */
-  commonFolder(): string {
-    const dirs = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path.split(/[\\/]/).slice(0, -1));
-    if (!dirs.length) return "";
-    const sep = this.#ctx.items[0].path.includes("\\") && !this.#ctx.items[0].path.includes("/") ? "\\" : "/";
-    let common = dirs[0];
-    for (const d of dirs.slice(1)) {
-      let n = 0;
-      while (n < common.length && n < d.length && common[n] === d[n]) n++;
-      common = common.slice(0, n);
-    }
-    return common.join(sep);
+  commonFolder(): Promise<string> {
+    return api.romCommonFolder(this.#paths());
+  }
+
+  /** The options as Rust takes them (a plain copy). */
+  #snap(): Record<string, unknown> {
+    return $state.snapshot(settings) as unknown as Record<string, unknown>;
+  }
+
+  /** Takes back what Rust changed of the options: the library, the
+   *  choices, the collections and the rules that name DATs. */
+  #takeBack(next: Record<string, unknown>) {
+    const keys = ["romLibrary", "romChoices", "romCollections", "rules", "ruleSets"];
+    Object.assign(settings, Object.fromEntries(keys.filter((k) => k in next).map((k) => [k, next[k]])));
+  }
+
+  /** Takes back the DATs Rust's remapping gave the list's steps. */
+  #takeSteps(steps: Step[]) {
+    steps.forEach((s, i) => {
+      const now = this.#ctx.steps[i];
+      if (now?.rule.type === "rom" && s.rule.type === "rom" && now.rule.dats !== s.rule.dats) now.rule.dats = s.rule.dats;
+    });
   }
 
   /** Saves the rule as it is, with the folder, as a collection (one with
-   *  the same name is replaced). */
+   *  the same name is replaced; Rust's `romlib::save_collection`). */
   async saveCollection(name: string, folder: string) {
     const step = this.rule;
     const d = this.active;
     if (!step || step.rule.type !== "rom" || !d || !name.trim()) return;
-    const kept = this.collections.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
-    const c: RomCollection = {
-      id: kept?.id ?? crypto.randomUUID(),
-      name: name.trim(),
-      step: $state.snapshot(step) as Step,
-      datName: d.name,
-      datKey: Roms.choiceKey(d),
-      folder,
-      exam: kept?.exam ?? this.#examNow(folder),
-    };
-    settings.romCollections = kept ? this.collections.map((x) => (x.id === c.id ? c : x)) : [...this.collections, c];
-    this.collectionId = c.id;
+    const [next, id] = await api.romCollectionSave(this.#snap(), name, $state.snapshot(step) as Step, d, folder, this.#paths());
+    this.#takeBack(next);
+    this.collectionId = id;
     await saveSettings();
   }
 
@@ -371,37 +350,18 @@ export class Roms {
     await this.collectionOpener?.(c);
   }
 
-  /** How the exam came out, when it is of what lies in `folder` (the
-   *  collection's own): an exam of files elsewhere says nothing of it. */
-  #examNow(folder: string): RomExam | null {
-    const t = this.totals;
-    if (!t || !folder) return null;
-    const root = folder.replace(/[\\/]+$/, "");
-    const inside = (p: string) => p.startsWith(`${root}/`) || p.startsWith(`${root}\\`);
-    const paths = this.#ctx.items.filter((i) => !i.isDir).map((i) => i.path);
-    if (!paths.length || !paths.every(inside)) return null;
-    return { date: new Date().toISOString(), complete: t.complete, games: t.games, partial: t.partial, unknown: t.unknown };
-  }
-
   /** After an exam of the collection's own system: keeps the rule as it is
-   *  now (the DAT may be a newer version) and how the exam came out. */
-  #noteExam() {
+   *  now (the DAT may be a newer version) and how the exam came out
+   *  (Rust's `romlib::note_exam`). */
+  async #noteExam() {
     const id = this.collectionId;
     const step = this.rule;
     const d = this.active;
-    const c = this.collections.find((x) => x.id === id);
-    const exam = c ? this.#examNow(c.folder) : null;
-    if (!c || !step || !d || !exam || Roms.choiceKey(d) !== c.datKey) return;
-    settings.romCollections = this.collections.map((x) => (x.id === c.id ? { ...x, step: $state.snapshot(step) as Step, datName: d.name, exam } : x));
+    if (!id || !step || !d) return;
+    const next = await api.romCollectionNote(this.#snap(), id, $state.snapshot(step) as Step, d, this.#paths()).catch(() => null);
+    if (!next) return;
+    this.#takeBack(next);
     void saveSettings();
-  }
-
-  /** The DATs of one system and project, of one kind, share a choice: a
-   *  newer version of the DAT keeps it. */
-  static choiceKey(d: RomDatFile): string {
-    // MAME and its kin: each version is its own set (no "newer version of
-    // the same DAT": the choices and collections are per version).
-    return `${d.system}|${d.project}|${d.parentClone ? "pc" : ""}${d.versioned ? `|${d.date}` : ""}`.toLowerCase();
   }
 
   /** The rule's choice of one ROM per game as it is now. */
@@ -418,68 +378,54 @@ export class Roms {
   }
 
   /** Keeps the choice under the DAT in use (called as it is changed). */
-  rememberChoice() {
+  async rememberChoice() {
     const c = this.#choiceNow();
     const d = this.active;
     if (!c || !d) return;
-    const key = Roms.choiceKey(d);
-    const all = settings.romChoices ?? {};
-    if (JSON.stringify(all[key]) === JSON.stringify(c)) return;
-    settings.romChoices = { ...all, [key]: c };
+    const next = await api.romChoiceRemember(this.#snap(), d, c).catch(() => null);
+    if (!next) return;
+    this.#takeBack(next);
     void saveSettings();
   }
 
   /** The choice is kept as the one new DATs start with. */
-  saveDefaultChoice() {
+  async saveDefaultChoice() {
     const c = this.#choiceNow();
     if (!c) return;
-    settings.romChoices = { ...(settings.romChoices ?? {}), [DEFAULT_CHOICE]: c };
+    this.#takeBack(await api.romChoiceSaveDefault(this.#snap(), c));
     void saveSettings();
   }
 
   get hasDefaultChoice(): boolean {
-    return !!settings.romChoices?.[DEFAULT_CHOICE];
+    return !!settings.romChoices?.["*"];
   }
 
   /** The default choice is put in the rule. Regions this DAT does not
    *  have are dropped (the list is filled again with the DAT's own). */
-  loadDefaultChoice(regions: string[]) {
-    const c = settings.romChoices?.[DEFAULT_CHOICE];
-    if (!c) return;
-    const lines = c.regions.split("\n").filter((l) => regions.includes(l.trim()));
-    this.#putChoice({ ...c, regions: lines.join("\n") });
+  async loadDefaultChoice(regions: string[]) {
+    const c = await api.romChoiceDefault(this.#snap(), regions).catch(() => null);
+    if (c) this.#putChoice(c);
   }
 
-  #recallChoice(d: RomDatFile) {
-    const all = settings.romChoices ?? {};
-    const c = all[Roms.choiceKey(d)] ?? all[DEFAULT_CHOICE];
-    // Nothing kept: the regions are filled from the DAT when the choice is
-    // opened (see `RomSelect`).
-    this.#putChoice(c ?? { oneGame: false, regions: "", outsideRegions: false, onlyRegions: "", languages: "", kinds: "", criteria: "" });
+  /** The choice kept for the DAT (or the default one) comes back with it.
+   *  Nothing kept: the regions are filled from the DAT when the choice is
+   *  opened (see `RomSelect`). */
+  async #recallChoice(d: RomDatFile) {
+    const c = await api.romChoiceRecall(this.#snap(), d).catch(() => null);
+    if (c) this.#putChoice(c);
   }
 
   /** Adds DATs (files, folders of them, zips) to the library: each is
    *  copied into the program's own folder, by project and system, and the
    *  library reads the copy, so the original can be deleted. Says how many
-   *  were added and how many files were not DATs. */
+   *  were added and how many files were not DATs (Rust's
+   *  `romlib::add_to_library`: the rules that named them name the copies). */
   async addToLibrary(paths: string[], keepAll = false): Promise<{ added: number; skipped: number; replaced: number; older: number }> {
-    const r = await api.romDatImport(paths, keepAll);
-    const now = settings.romLibrary ?? [];
-    // A newer DAT took the place of an older one (deleted): whatever named
-    // the old one names the new one (the choices stay, see `choiceKey`).
-    const gone = new Map(r.replaced);
-    settings.romLibrary = [...new Set([...now.filter((l) => !gone.has(l)), ...r.stored.map((s) => s.path)])];
-    // The rule that named one of them by the original takes the copy.
-    const to = new Map([...r.stored.map((s) => [s.from, s.path] as [string, string]), ...r.replaced]);
-    const remap = (s: Step) => {
-      if (s.rule.type === "rom") s.rule.dats = s.rule.dats.split("\n").map((l) => to.get(l.trim()) ?? l).join("\n");
-    };
-    remap(this.rule ?? ({ rule: { type: "" } } as unknown as Step));
-    settings.rules?.forEach(remap);
-    settings.ruleSets?.forEach((rs) => rs.steps.forEach(remap));
-    settings.romCollections?.forEach((c) => remap(c.step));
+    const r = await api.romLibraryAdd(this.#snap(), $state.snapshot(this.#ctx.steps) as Step[], paths, keepAll);
+    this.#takeBack(r.settings);
+    this.#takeSteps(r.steps);
     await saveSettings();
-    return { added: r.stored.length, skipped: r.skipped.length, replaced: r.replaced.length, older: r.skipped.filter(([, k]) => k === "romStoreOlder").length };
+    return r.value;
   }
 
   /** The saved collections that name this DAT. */
@@ -487,51 +433,22 @@ export class Roms {
     return this.collections.filter((c) => c.step.rule.type === "rom" && c.step.rule.dats.split("\n").some((l) => l.trim() === path));
   }
 
-  /** The library is moved into the program's own folder: every line that is
-   *  still outside it is copied there, and the rules and collections that
-   *  named the old file name the copy. A copy of the options file is made
-   *  first. What no longer exists stays a line that says so. */
+  /** The library is moved into the program's own folder, once (Rust's
+   *  `romlib::migrate_library`). */
   async #migrate() {
-    const lines = settings.romLibrary ?? [];
-    if (!lines.length) return;
-    const dirs = await api.romStoreDir();
-    const norm = (p: string) => p.replace(/\\/g, "/");
-    const root = `${norm(dirs.dats).replace(/\/$/, "")}/`;
-    const outside = lines.filter((l) => !norm(l).startsWith(root));
-    if (!outside.length) return;
-    const r = await api.romDatImport(outside);
-    if (!r.stored.length) return;
-    await api.romSettingsBackup().catch(() => "");
-    const to = new Map(r.stored.map((s) => [s.from, s.path]));
-    const gone = new Set(r.skipped.filter(([, why]) => why === "datNotFound").map(([p]) => p));
-    settings.romLibrary = [...new Set([...lines.filter((l) => norm(l).startsWith(root)), ...r.stored.map((s) => s.path), ...outside.filter((l) => gone.has(l))])];
-    const remap = (s: Step) => {
-      if (s.rule.type === "rom") s.rule.dats = s.rule.dats.split("\n").map((l) => to.get(l.trim()) ?? l).join("\n");
-    };
-    this.#ctx.steps.forEach(remap);
-    settings.rules?.forEach(remap);
-    settings.ruleSets?.forEach((rs) => rs.steps.forEach(remap));
-    settings.romCollections?.forEach((c) => remap(c.step));
+    const r = await api.romLibraryMigrate(this.#snap(), $state.snapshot(this.#ctx.steps) as Step[]);
+    if (!r) return;
+    this.#takeBack(r.settings);
+    this.#takeSteps(r.steps);
     await saveSettings();
   }
 
   /** Takes a DAT out of the library: its own line goes; one found through a
-   *  folder line turns that line into the folder's other files. The rule
-   *  stops using it if it did. */
-  removeFromLibrary(f: RomDatFile) {
-    const lines = [...(settings.romLibrary ?? [])];
-    if (f.inFolder && lines[f.line] !== f.path) {
-      const others = this.library.filter((x) => x.line === f.line && x.path !== f.path && !x.error).map((x) => x.path);
-      lines.splice(f.line, 1, ...others);
-    } else {
-      const at = lines.indexOf(f.path);
-      if (at >= 0) lines.splice(at, 1);
-    }
-    settings.romLibrary = lines;
+   *  folder line turns that line into the folder's other files (Rust's
+   *  `romlib::remove_from_library`). The rule stops using it if it did. */
+  async removeFromLibrary(f: RomDatFile) {
+    this.#takeBack(await api.romLibraryRemove(this.#snap(), f, $state.snapshot(this.library) as RomDatFile[]));
     void saveSettings();
-    // The program's own copy goes; a file of the person's never does (the
-    // program refuses what is not in its folder).
-    void api.romStoreForget(f.path).catch(() => {});
     const step = this.rule;
     if (step?.rule.type === "rom" && step.rule.dats.trim() === f.path) step.rule.dats = "";
   }
@@ -550,14 +467,10 @@ export class Roms {
       this.datFiles = [];
       return;
     }
-    this.#oldChoice();
     // A rule from before the library: its DATs go to the library, and it
     // keeps one only when it named one (the library's choice otherwise).
     const named = this.datFiles.filter((d) => !d.error);
-    // Not one the library has already, by itself or in a folder of it.
-    const lines = settings.romLibrary ?? [];
-    const inFolder = (p: string) => lines.some((l) => p.startsWith(l.endsWith("/") || l.endsWith("\\") ? l : `${l}/`) || p.startsWith(`${l}\\`));
-    const missing = paths.filter((p) => !lines.includes(p) && !inFolder(p) && !this.library.some((d) => d.path === p));
+    const missing = await api.romLibraryMissing(this.#snap(), paths, $state.snapshot(this.library) as RomDatFile[]).catch(() => []);
     if (missing.length) await this.addToLibrary(missing);
     if (named.length > 1 || paths.length > 1) {
       const step = this.rule;
@@ -609,7 +522,7 @@ export class Roms {
       this.totals = r.totals;
       this.overview = null;
       this.missing = await api.romMissing().catch(() => []);
-      this.#noteExam();
+      void this.#noteExam();
     } catch (e) {
       await notify({ title: t("rule.rom"), text: tError(e) });
     } finally {

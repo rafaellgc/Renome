@@ -374,6 +374,7 @@ renome-cli apply ~/Musica/novas -r music --yes         # tags, capas e playlists
 renome-cli apply . -r 'replace:find=_,replace= ' -r case
 renome-cli apply ~/Livros --set "Minha biblioteca" --choose auto --json
 renome-cli rom scan --dat ~/DATs ~/Jogos/GBA           # quais jogos você tem, pelo hash
+renome-cli rom scan ~/Jogos/GBA                        # o DAT escolhido da biblioteca, como na janela
 renome-cli rom rebuild --dat ~/DATs ~/Jogos --to ~/Conjuntos --format 7z
 renome-cli undo
 renome-cli rules number                                # opções e padrões de uma regra

@@ -188,8 +188,10 @@ fn read_roms(steps: &[Step], files: &[FileEntry], view: &mut View) -> Result<(),
             }
         }
     };
+    // As the window does: with no sheets named, the program's own.
+    let rule = renome_services::romlib::with_library_sheets(step.rule.clone());
     let report = renome_core::rom::scan_files(
-        &step.rule,
+        &rule,
         &paths,
         &store,
         &mut progress,
@@ -645,15 +647,6 @@ fn rename(
 ) -> Result<(Exit, renome_core::ApplyReport), String> {
     let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
     let history = renome_core::History::new(renome_services::history_dir());
-    // The archives rewritten after the renames are written straight to
-    // their place: the renames leave them (`flow::after::rom_direct`).
-    let direct = renome_services::flow::after::rom_direct(rules, preview);
-    let ops = renome_services::flow::after::operations(preview, &direct);
-    let touch: HashMap<PathBuf, i64> = preview
-        .items
-        .iter()
-        .filter_map(|i| Some((i.path.clone(), i.touch?)))
-        .collect();
     let shown = std::cell::Cell::new(false);
     let progress = |done: u64, total: u64| {
         if out::live() && total > 0 {
@@ -665,20 +658,9 @@ fn rename(
         progress: &progress,
         stop: &crate::stop::requested,
     };
-    let report = history.apply_with(&ops, &hooks);
-    renome_services::rom_follow(preview, &report.done);
+    let report = renome_services::flow::after::rename(&history, preview, rules, &hooks);
     if shown.get() {
         eprintln!();
-    }
-    if let Some(id) = &report.history_id {
-        let times: Vec<(PathBuf, i64)> = report
-            .done
-            .iter()
-            .filter_map(|op| Some((op.to.clone(), *touch.get(&op.from)?)))
-            .collect();
-        if !times.is_empty() {
-            let _ = history.set_times(id, &times);
-        }
     }
     // With `--json` it is all said at the end (`finish`), with the entries
     // written after the renames too.

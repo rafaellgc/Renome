@@ -191,16 +191,6 @@ pub(crate) async fn apply(
         view.protected = protected_dirs();
         // Recompute the preview here to apply exactly what is visible and valid right now.
         let plan = renome_core::preview(&s.files, &steps, &overrides, &view);
-        // The archives rewritten after the renames are written straight to
-        // their place: the renames leave them (`flow::after::rom_direct`).
-        let direct = renome_services::flow::after::rom_direct(&rules, &plan);
-        let ops = renome_services::flow::after::operations(&plan, &direct);
-        // The photo rule's "set the file date": each photo's date, by path.
-        let touch: HashMap<PathBuf, i64> = plan
-            .items
-            .iter()
-            .filter_map(|i| Some((i.path.clone(), i.touch?)))
-            .collect();
         // Copies (and moves to other disks) tell how far they are.
         let last = std::cell::Cell::new(std::time::Instant::now());
         let progress = |done: u64, total: u64| {
@@ -216,18 +206,8 @@ pub(crate) async fn apply(
             progress: &progress,
             stop: &stop,
         };
-        let mut report = state.history.apply_with(&ops, &hooks);
-        renome_services::rom_follow(&plan, &report.done);
-        if let Some(id) = &report.history_id {
-            let times: Vec<(PathBuf, i64)> = report
-                .done
-                .iter()
-                .filter_map(|op| Some((op.to.clone(), *touch.get(&op.from)?)))
-                .collect();
-            if !times.is_empty() {
-                let _ = state.history.set_times(id, &times);
-            }
-        }
+        let mut report =
+            renome_services::flow::after::rename(&state.history, &plan, &rules, &hooks);
         refresh_renamed(&mut s.files, &mut report);
         // Earlier states point to the old names.
         s.undo.clear();

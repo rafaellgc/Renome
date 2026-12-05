@@ -3,6 +3,7 @@
   // images with the chdman the program carries. All the work is Rust's
   // (`renome_services::chd`, the command line's `rom chd` too).
   import RomDialog from "./RomDialog.svelte";
+  import { api } from "./api";
   import RomPath from "./RomPath.svelte";
   import RomPicks from "./RomPicks.svelte";
   import { t, tError, type Key } from "./i18n";
@@ -35,9 +36,12 @@
   const writes = $derived(action !== "verify" && action !== "info");
   const ready = $derived(inputs.length > 0 && (!needsOut || !!outDir.trim()));
   const pct = $derived(roms.progress ? (roms.progress.total ? Math.floor((roms.progress.done / roms.progress.total) * 100) : 0) : null);
+  /** What a CHD is made from (Rust's list, as `chdman` takes it). */
+  let inputTypes = $state<string[]>([]);
+  api.romPickerTypes().then((x) => (inputTypes = x.chd), () => {});
   const filters = $derived(
     action === "create"
-      ? [{ name: t("romChdInputs"), extensions: ["cue", "gdi", "toc", "ccd", "iso", "img", "hdd", "raw"] }]
+      ? [{ name: t("romChdInputs"), extensions: inputTypes }]
       : [{ name: "CHD", extensions: ["chd"] }],
   );
 

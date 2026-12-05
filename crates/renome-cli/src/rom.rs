@@ -5,8 +5,10 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use clap::ArgMatches;
-use renome_core::rom::{self, Dat, Dest, Format, Options, Report};
-use serde_json::json;
+use renome_core::rom::{self, Dat, Dest, Format, Report};
+use serde_json::{Value, json};
+
+use renome_services::romlib;
 
 use crate::Exit;
 use crate::out;
@@ -26,6 +28,8 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
         Some(("patch", m)) => patch(m),
         Some(("adjust", m)) => adjust(m),
         Some(("rename-inside", m)) => rename_inside(m),
+        Some(("library", m)) => library(m),
+        Some(("collections", _)) => collections(),
         Some(("mkdat", m)) => mkdat(m),
         Some(("diff", m)) => diff(m),
         _ => Ok(Exit::Usage),
@@ -63,37 +67,248 @@ fn sheet_folders(m: &ArgMatches) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn options(m: &ArgMatches) -> Result<Options, String> {
-    let mut o = Options {
-        ignore: many(m, "ignore").into_iter().cloned().collect(),
-        extensions: many(m, "ext").into_iter().cloned().collect(),
-        threads: m.get_one::<usize>("threads").copied().unwrap_or(0),
-        fresh: m.get_flag("fresh"),
-        show_nodump: !m.get_flag("no-nodump"),
-        gentle: m.get_flag("gentle"),
-        arrangement: arrangement(m).and_then(rom::arrangement_of),
-        sheets: sheet_folders(m).into_iter().map(PathBuf::from).collect(),
-        ..Options::default()
+/// The lines given for a repeated option, one per line (as the card keeps
+/// them).
+fn lines(m: &ArgMatches, name: &str) -> String {
+    m.try_get_many::<String>(name)
+        .ok()
+        .flatten()
+        .map(|v| v.cloned().collect::<Vec<_>>().join("\n"))
+        .unwrap_or_default()
+}
+
+/// The Game rule the options say, as the window's card keeps it: the same
+/// rule the window examines and renames with (`rom scan`, `rom fixdat`,
+/// `rom rename-inside` and `rom rename` all go through it).
+fn rule_json(m: &ArgMatches) -> Result<serde_json::Map<String, Value>, String> {
+    let settings = renome_services::read_settings_file().unwrap_or(Value::Null);
+    // A saved collection: its rule as the window keeps it, with where the
+    // files go asked here.
+    if let Some(c) = collection(m, &settings)? {
+        let mut rule = c
+            .step
+            .get("rule")
+            .and_then(Value::as_object)
+            .cloned()
+            .ok_or_else(|| t("romNoRule", &[]))?;
+        destination(m, &mut rule)?;
+        return Ok(rule);
+    }
+    let mut dats: Vec<String> = m
+        .get_many::<PathBuf>("dat")
+        .map(|v| v.map(|p| p.to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    if dats.is_empty() {
+        // As the window does: the DAT of the library that alone knows the
+        // files.
+        dats.push(from_library(&settings, &roots(m, &settings)?)?);
+    }
+    let flag = |k: &str| {
+        m.try_get_one::<bool>(k)
+            .ok()
+            .flatten()
+            .copied()
+            .unwrap_or(false)
     };
-    if let Some(n) = m.get_one::<String>("name") {
-        o.loose_name = n.clone();
+    let mut rule = serde_json::Map::new();
+    rule.insert("type".into(), json!("rom"));
+    rule.insert("dats".into(), json!(dats.join("\n")));
+    rule.insert("ignore".into(), json!(lines(m, "ignore")));
+    rule.insert("extensions".into(), json!(lines(m, "ext")));
+    rule.insert("filter".into(), json!(lines(m, "filter")));
+    rule.insert("fresh".into(), json!(flag("fresh")));
+    rule.insert("gentle".into(), json!(flag("gentle")));
+    rule.insert("showNodump".into(), json!(!flag("no-nodump")));
+    rule.insert("untrim".into(), json!(!flag("no-untrim")));
+    rule.insert("unswap".into(), json!(flag("unswap")));
+    rule.insert("unheader".into(), json!(!flag("no-unheader")));
+    if let Some(a) = arrangement(m) {
+        rule.insert("arrangement".into(), json!(a));
     }
-    if let Some(n) = m.get_one::<String>("archive-name") {
-        o.archive_name = n.clone();
+    rule.insert("sheets".into(), json!(sheet_folders(m).join("\n")));
+    if let Some(n) = m.try_get_one::<String>("name").ok().flatten() {
+        rule.insert("looseName".into(), json!(n));
     }
-    if let Some(dir) = m.try_get_one::<PathBuf>("to").ok().flatten() {
-        let folders = m.get_one::<String>("folders").cloned().unwrap_or_default();
+    if let Some(n) = m.try_get_one::<String>("archive-name").ok().flatten() {
+        rule.insert("archiveName".into(), json!(n));
+    }
+    // The choice of the games, as the window's selection window makes it.
+    rule.insert("oneGame".into(), json!(flag("one-game")));
+    rule.insert("regions".into(), json!(lines(m, "region")));
+    rule.insert("outsideRegions".into(), json!(flag("outside-regions")));
+    rule.insert("onlyRegions".into(), json!(lines(m, "only-region")));
+    rule.insert("languages".into(), json!(lines(m, "language")));
+    let kinds: Vec<String> = m
+        .try_get_many::<String>("leave-out")
+        .ok()
+        .flatten()
+        .map(|v| v.map(|k| format!("{k}=never")).collect())
+        .unwrap_or_default();
+    rule.insert("kinds".into(), json!(kinds.join("\n")));
+    if let Some(c) = m.try_get_one::<String>("criteria").ok().flatten() {
+        rule.insert("criteria".into(), json!(c));
+    }
+    destination(m, &mut rule)?;
+    // Nothing chosen here: the choice kept for this DAT (or the default
+    // one), as the window brings it back when the DAT is picked.
+    let chose = flag("one-game")
+        || flag("outside-regions")
+        || ["region", "only-region", "language", "leave-out", "criteria"]
+            .iter()
+            .any(|k| !lines(m, k).is_empty());
+    if !chose
+        && !flag("no-saved-choice")
+        && let [one] = dats.as_slice()
+        && let Some(d) = rom::inspect(&[PathBuf::from(one)])
+            .into_iter()
+            .find(|d| d.error.is_none())
+    {
+        romlib::put_choice(&mut rule, &romlib::recall_choice(&settings, &d));
+    }
+    Ok(rule)
+}
+
+/// Where the files go and what goes away, as asked here (on a rule of the
+/// options or a collection's).
+fn destination(m: &ArgMatches, rule: &mut serde_json::Map<String, Value>) -> Result<(), String> {
+    let flag = |k: &str| {
+        m.try_get_one::<bool>(k)
+            .ok()
+            .flatten()
+            .copied()
+            .unwrap_or(false)
+    };
+    if m.try_get_one::<PathBuf>("to").ok().flatten().is_some() {
+        let folders = m
+            .try_get_one::<String>("folders")
+            .ok()
+            .flatten()
+            .cloned()
+            .unwrap_or_default();
         if let Err(key) = rom::check_folders(&folders) {
             return Err(t(&key, &[("name", &folders)]));
         }
-        o.dest = Some(Dest {
-            dir: dir.clone(),
-            copy: m.get_flag("copy"),
-            by_dat: m.get_flag("by-dat"),
-            folders,
-        });
+        rule.insert("folders".into(), json!(folders));
+        rule.insert("byDat".into(), json!(flag("by-dat")));
     }
-    Ok(o)
+    if let Some(f) = m.try_get_one::<String>("pack").ok().flatten() {
+        rule.insert("pack".into(), json!(true));
+        let as_rule = match f.as_str() {
+            "zip-zstd" => "zipZstd",
+            "7z" => "sevenZ",
+            "folders" => "folders",
+            _ => "zip",
+        };
+        rule.insert("packAs".into(), json!(as_rule));
+    }
+    // What the rule takes away (copies, unknown files, versions outside the
+    // selection, originals written again, old sheets): to this folder, or
+    // to the trash.
+    if let Some(q) = m.try_get_one::<PathBuf>("quarantine").ok().flatten() {
+        rule.insert("quarantine".into(), json!(true));
+        rule.insert("quarantineDir".into(), json!(q));
+    }
+    Ok(())
+}
+
+/// The saved collection `--collection` names, if any.
+fn collection(m: &ArgMatches, settings: &Value) -> Result<Option<romlib::Collection>, String> {
+    let Some(name) = m.try_get_one::<String>("collection").ok().flatten() else {
+        return Ok(None);
+    };
+    romlib::collection_named(&romlib::collections(settings), name)
+        .cloned()
+        .map(Some)
+        .ok_or_else(|| t("romNoCollection", &[("name", name)]))
+}
+
+/// The files and folders to examine: the ones given, else the folder of
+/// the collection named.
+fn roots(m: &ArgMatches, settings: &Value) -> Result<Vec<PathBuf>, String> {
+    let given: Vec<PathBuf> = m
+        .get_many::<PathBuf>("paths")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+    if !given.is_empty() {
+        return Ok(given);
+    }
+    match collection(m, settings)? {
+        Some(c) if !c.folder.is_empty() => Ok(vec![PathBuf::from(c.folder)]),
+        _ => Err(t("romNeedDat", &[])),
+    }
+}
+
+/// The DAT of the library that alone knows the files (as the window picks
+/// it); otherwise why none was taken, with the ones to choose from.
+fn from_library(settings: &Value, roots: &[PathBuf]) -> Result<String, String> {
+    let dats: Vec<PathBuf> = romlib::library(settings)
+        .into_iter()
+        .filter(|d| d.error.is_none())
+        .map(|d| PathBuf::from(d.path))
+        .collect();
+    if dats.is_empty() {
+        return Err(t("romNeedDat", &[]));
+    }
+    let store = renome_services::rom_hashes();
+    let Some(r) = rom::library::recognize(
+        &dats,
+        roots,
+        &store,
+        &mut |_, _| {},
+        &crate::stop::requested,
+    ) else {
+        return Err(t("romStopped", &[]));
+    };
+    if let Some(one) = romlib::alone(&r) {
+        out::note(&t(
+            "romLibraryPicked",
+            &[("path", &out::path(std::path::Path::new(one)))],
+        ));
+        return Ok(one.to_string());
+    }
+    let list = r
+        .candidates
+        .iter()
+        .map(|c| format!("\n  {}", out::path(std::path::Path::new(c))))
+        .collect::<String>();
+    Err(match r.verdict {
+        rom::library::Verdict::Choose => t("romLibraryChoose", &[("list", &list)]),
+        rom::library::Verdict::Mixed => t("romLibraryMixed", &[("list", &list)]),
+        _ => t("romLibraryNone", &[]),
+    })
+}
+
+/// [`rule_json`] made whole (every option the card has, at its default
+/// when not given) and read as the core's rule, with the program's own
+/// sheet library when no sheets are named (as the window does).
+fn rule_of(m: &ArgMatches) -> Result<renome_core::rules::Rule, String> {
+    let full = renome_core::catalog::complete_rule(rule_json(m)?, crate::text::lang())
+        .ok_or_else(|| t("romNoRule", &[]))?;
+    let rule = serde_json::from_value(Value::Object(full)).map_err(|e| e.to_string())?;
+    Ok(renome_services::romlib::with_library_sheets(rule))
+}
+
+/// Where `rom scan` shows the files going (`--to`), when asked.
+fn dest_of(m: &ArgMatches) -> Option<Dest> {
+    let dir = m.try_get_one::<PathBuf>("to").ok().flatten()?;
+    let flag = |k: &str| {
+        m.try_get_one::<bool>(k)
+            .ok()
+            .flatten()
+            .copied()
+            .unwrap_or(false)
+    };
+    Some(Dest {
+        dir: dir.clone(),
+        copy: flag("copy"),
+        by_dat: flag("by-dat"),
+        folders: m
+            .try_get_one::<String>("folders")
+            .ok()
+            .flatten()
+            .cloned()
+            .unwrap_or_default(),
+    })
 }
 
 fn load(m: &ArgMatches) -> Result<Vec<Dat>, String> {
@@ -123,14 +338,16 @@ fn load(m: &ArgMatches) -> Result<Vec<Dat>, String> {
     Ok(loaded.dats)
 }
 
-/// Runs the scan, with progress on stderr when a person is watching.
-fn run(m: &ArgMatches) -> Result<Option<Report>, String> {
-    let opts = options(m)?;
-    let dats = load(m)?;
-    let roots: Vec<PathBuf> = m
-        .get_many::<PathBuf>("paths")
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
+/// Runs the scan of the rule the options make ([`rule_of`]), with progress
+/// on stderr when a person is watching: the rule and what it found.
+fn run(m: &ArgMatches) -> Result<Option<(renome_core::rules::Rule, Report)>, String> {
+    let rule = rule_of(m)?;
+    let roots = roots(
+        m,
+        &renome_services::read_settings_file().unwrap_or(Value::Null),
+    )?;
+    let threads = m.get_one::<usize>("threads").copied().unwrap_or(0);
+    let dest = dest_of(m);
     let store = renome_services::rom_hashes();
     let mut progress = |done: u64, total: u64| {
         if out::live() && total > 0 {
@@ -140,15 +357,54 @@ fn run(m: &ArgMatches) -> Result<Option<Report>, String> {
             }
         }
     };
-    rom::scan(
-        &dats,
+    let report = rom::scan_files_with(
+        &rule,
         &roots,
-        &opts,
+        &|o| {
+            o.threads = threads;
+            o.dest = dest.clone();
+        },
         &store,
         &mut progress,
         &crate::stop::requested,
     )
-    .map_err(|e| t(&e, &[]))
+    .map_err(|e| t(&e, &[]))?;
+    Ok(report.map(|r| (rule, r)))
+}
+
+/// An exam of a collection's own folder is kept with it, as the window
+/// keeps it (`romlib::note_exam`).
+fn note_collection(m: &ArgMatches, report: &Report) -> Result<(), String> {
+    let mut settings = renome_services::read_settings_file().unwrap_or(Value::Null);
+    let Some(c) = collection(m, &settings)? else {
+        return Ok(());
+    };
+    let dats = c
+        .step
+        .pointer("/rule/dats")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let Some(d) = rom::inspect(&[PathBuf::from(dats.trim())])
+        .into_iter()
+        .find(|d| d.error.is_none())
+    else {
+        return Ok(());
+    };
+    let files: Vec<PathBuf> = rom::scan::walk(&roots(m, &settings)?)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    if romlib::note_exam(
+        &mut settings,
+        &c.id,
+        c.step.clone(),
+        &d,
+        &files,
+        &report.totals,
+    ) {
+        renome_services::write_settings_file(&settings)?;
+    }
+    Ok(())
 }
 
 /// Which verdicts `--show` asks for: (complete, partial, absent).
@@ -172,10 +428,11 @@ fn shown(m: &ArgMatches) -> Result<(bool, bool, bool), String> {
 
 fn scan(m: &ArgMatches) -> Result<Exit, String> {
     let show = shown(m)?;
-    let Some(report) = run(m)? else {
+    let Some((_, report)) = run(m)? else {
         out::note(&t("romStopped", &[]));
         return Ok(Exit::Stopped);
     };
+    note_collection(m, &report)?;
     if let Some(which) = m.get_one::<String>("list") {
         let d = m.get_flag("description");
         let mut bytes = Vec::new();
@@ -240,66 +497,19 @@ const SCREEN_GAMES: usize = 500;
 /// headers, completes trimmed ROMs, rewrites the archives (names inside,
 /// files no DAT knows) and packs, as the rule says.
 fn rename(m: &ArgMatches) -> Result<Exit, String> {
-    let dats: Vec<String> = m
-        .get_many::<PathBuf>("dat")
-        .map(|v| v.map(|p| p.to_string_lossy().into_owned()).collect())
-        .unwrap_or_default();
-    if dats.is_empty() {
-        return Err(t("romNeedDat", &[]));
-    }
-    let lines = |k: &str| {
-        many(m, k)
-            .into_iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let mut rule = serde_json::Map::new();
-    rule.insert("type".into(), json!("rom"));
-    rule.insert("dats".into(), json!(dats.join("\n")));
-    rule.insert("ignore".into(), json!(lines("ignore")));
-    rule.insert("extensions".into(), json!(lines("ext")));
-    rule.insert("filter".into(), json!(lines("filter")));
-    rule.insert("fresh".into(), json!(m.get_flag("fresh")));
-    rule.insert("gentle".into(), json!(m.get_flag("gentle")));
-    rule.insert("showNodump".into(), json!(!m.get_flag("no-nodump")));
-    if let Some(a) = arrangement(m) {
-        rule.insert("arrangement".into(), json!(a));
-    }
-    rule.insert("sheets".into(), json!(sheet_folders(m).join("\n")));
-    if let Some(n) = m.get_one::<String>("name") {
-        rule.insert("looseName".into(), json!(n));
-    }
-    if let Some(n) = m.get_one::<String>("archive-name") {
-        rule.insert("archiveName".into(), json!(n));
-    }
+    let rule = rule_json(m)?;
     let to = m.get_one::<PathBuf>("to");
-    if to.is_some() {
-        let folders = m.get_one::<String>("folders").cloned().unwrap_or_default();
-        if let Err(key) = rom::check_folders(&folders) {
-            return Err(t(&key, &[("name", &folders)]));
-        }
-        rule.insert("folders".into(), json!(folders));
-        rule.insert("byDat".into(), json!(m.get_flag("by-dat")));
-    }
-    // What the rule takes away (copies, unknown files, versions outside the
-    // selection, originals written again, old sheets): to this folder, or
-    // to the trash.
-    if let Some(q) = m.get_one::<PathBuf>("quarantine") {
-        rule.insert("quarantine".into(), json!(true));
-        rule.insert("quarantineDir".into(), json!(q));
-    }
     let steps = json!([{ "enabled": true, "rule": rule }]);
     // Handed over as a rules file, as `apply --rules` reads it.
     let file =
         std::env::temp_dir().join(format!("renome-cli-rom-rename-{}.json", std::process::id()));
     std::fs::write(&file, steps.to_string()).map_err(|e| format!("{}: {e}", out::path(&file)))?;
     let mut argv: Vec<std::ffi::OsString> = vec!["renome-cli".into(), "apply".into()];
+    let settings = renome_services::read_settings_file().unwrap_or(Value::Null);
     argv.extend(
-        m.get_many::<PathBuf>("paths")
+        roots(m, &settings)?
             .into_iter()
-            .flatten()
-            .map(|p| p.clone().into_os_string()),
+            .map(PathBuf::into_os_string),
     );
     argv.push("--rules".into());
     argv.push(file.clone().into_os_string());
@@ -332,27 +542,11 @@ fn rename(m: &ArgMatches) -> Result<Exit, String> {
 /// `rom fixdat`: scans, then writes a DAT of what was not found for each
 /// DAT that has something missing.
 fn fixdat(m: &ArgMatches) -> Result<Exit, String> {
-    let opts = options(m)?;
-    let dats = load(m)?;
-    let roots: Vec<PathBuf> = m
-        .get_many::<PathBuf>("paths")
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
-    let store = renome_services::rom_hashes();
-    let Some(report) = rom::scan(
-        &dats,
-        &roots,
-        &opts,
-        &store,
-        &mut |_, _| {},
-        &crate::stop::requested,
-    )
-    .map_err(|e| t(&e, &[]))?
-    else {
+    let Some((rule, report)) = run(m)? else {
         out::note(&t("romStopped", &[]));
         return Ok(Exit::Stopped);
     };
-    let fixes = rom::fixdats(&dats, &report);
+    let fixes = rom::fixdats_for(&rule, &report).map_err(|e| t(&e, &[]))?;
     if fixes.is_empty() {
         if out::json() {
             println!("{}", json!({ "written": [] }));
@@ -367,19 +561,136 @@ fn fixdat(m: &ArgMatches) -> Result<Exit, String> {
         .unwrap_or_else(|| std::path::absolute(".").unwrap_or_else(|_| PathBuf::from(".")));
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", out::path(&dir)))?;
     let mut written = Vec::new();
-    for f in &fixes {
-        let path = dir.join(format!("{}.dat", rom::folder_name(&f.name)));
-        rom::datmake::write(f, &path).map_err(|e| format!("{}: {e}", out::path(&path)))?;
+    for (path, games) in rom::write_fixdats(&fixes, &dir)? {
         if !out::json() {
             out::note(&t(
                 "romFixdatWritten",
-                &[("path", &out::path(&path)), ("games", &f.entries.len())],
+                &[("path", &out::path(&path)), ("games", &games)],
             ));
         }
-        written.push(json!({ "path": path, "games": f.entries.len() }));
+        written.push(json!({ "path": path, "games": games }));
     }
     if out::json() {
         println!("{}", json!({ "written": written }));
+    }
+    Ok(Exit::Done)
+}
+
+/// `rom library`: the program's DAT library, as the window keeps it (the
+/// same options file and folder).
+fn library(m: &ArgMatches) -> Result<Exit, String> {
+    let mut settings = renome_services::read_settings_file().unwrap_or(Value::Null);
+    let given = |m: &ArgMatches| -> Vec<PathBuf> {
+        m.get_many::<PathBuf>("paths")
+            .map(|v| v.cloned().collect())
+            .unwrap_or_default()
+    };
+    match m.subcommand() {
+        Some(("add", a)) => {
+            let r =
+                romlib::add_to_library(&mut settings, &mut [], &given(a), a.get_flag("keep-all"));
+            renome_services::write_settings_file(&settings)?;
+            if out::json() {
+                println!("{}", json!(r));
+            } else {
+                out::note(&t(
+                    "romLibraryAdded",
+                    &[
+                        ("added", &r.added),
+                        ("replaced", &r.replaced),
+                        ("skipped", &r.skipped),
+                        ("older", &r.older),
+                    ],
+                ));
+            }
+            Ok(Exit::Done)
+        }
+        Some(("remove", a)) => {
+            let all = romlib::library(&settings);
+            let mut code = Exit::Done;
+            for p in given(a) {
+                let path = p.to_string_lossy();
+                match all.iter().find(|d| d.path == path) {
+                    Some(d) => {
+                        let now = romlib::library(&settings);
+                        romlib::remove_from_library(&mut settings, d, &now);
+                        out::note(&t("romLibraryRemoved", &[("path", &out::path(&p))]));
+                    }
+                    None => {
+                        out::error(&t("romLibraryNotIn", &[("path", &out::path(&p))]));
+                        code = Exit::Failed;
+                    }
+                }
+            }
+            renome_services::write_settings_file(&settings)?;
+            Ok(code)
+        }
+        _ => {
+            let all = romlib::library(&settings);
+            if out::json() {
+                println!("{}", json!(all));
+            } else if all.is_empty() {
+                out::note(&t("romLibraryEmpty", &[]));
+            } else {
+                for d in &all {
+                    match &d.error {
+                        Some(e) => println!(
+                            "{}  ({})",
+                            out::path(std::path::Path::new(&d.path)),
+                            t(e, &[])
+                        ),
+                        None => println!(
+                            "{} ({})  {}",
+                            d.name,
+                            d.games,
+                            out::path(std::path::Path::new(&d.path))
+                        ),
+                    }
+                }
+            }
+            Ok(Exit::Done)
+        }
+    }
+}
+
+/// `rom collections`: the collections saved in the window.
+fn collections() -> Result<Exit, String> {
+    let settings = renome_services::read_settings_file().unwrap_or(Value::Null);
+    let all = romlib::collections(&settings);
+    if out::json() {
+        println!("{}", json!(all));
+        return Ok(Exit::Done);
+    }
+    if all.is_empty() {
+        out::note(&t("romCollectionsNone", &[]));
+    }
+    for c in &all {
+        println!(
+            "{}",
+            t(
+                "romCollectionLine",
+                &[
+                    ("name", &c.name),
+                    ("dat", &c.dat_name),
+                    ("folder", &c.folder)
+                ]
+            )
+        );
+        if let Some(e) = &c.exam {
+            println!(
+                "{}",
+                t(
+                    "romCollectionExam",
+                    &[
+                        ("date", &e.date.get(..10).unwrap_or(&e.date)),
+                        ("complete", &e.complete),
+                        ("games", &e.games),
+                        ("partial", &e.partial),
+                        ("unknown", &e.unknown),
+                    ]
+                )
+            );
+        }
     }
     Ok(Exit::Done)
 }
@@ -962,17 +1273,11 @@ fn chd(m: &ArgMatches) -> Result<Exit, String> {
             .unwrap_or_default(),
         out_dir: a.try_get_one::<PathBuf>("out-dir").ok().flatten().cloned(),
         codecs: a.try_get_one::<String>("codecs").ok().flatten().cloned(),
-        kind: match a
+        kind: a
             .try_get_one::<String>("kind")
             .ok()
             .flatten()
-            .map(String::as_str)
-        {
-            Some("cd") => Some(rom::chdtool::Kind::Cd),
-            Some("hd") => Some(rom::chdtool::Kind::Hd),
-            Some("dvd") => Some(rom::chdtool::Kind::Dvd),
-            _ => None,
-        },
+            .and_then(|k| rom::chdtool::Kind::from_name(k)),
         put_away: a
             .try_get_one::<bool>("put-away")
             .ok()
@@ -1053,7 +1358,7 @@ fn is_archive(p: &std::path::Path) -> bool {
 /// `rom rename-inside`: the files inside archives get the names of the DAT.
 fn rename_inside(m: &ArgMatches) -> Result<Exit, String> {
     use rom::rebuild;
-    let Some(report) = run(m)? else {
+    let Some((_, report)) = run(m)? else {
         out::note(&t("romStopped", &[]));
         return Ok(Exit::Stopped);
     };
@@ -1279,11 +1584,7 @@ fn empty_quarantine(m: &ArgMatches) -> Result<Exit, String> {
             } else {
                 "romQuarantineDone"
             },
-            &[
-                ("n", &r.files),
-                ("mb", &(r.bytes / 1_000_000)),
-                ("kept", &r.kept),
-            ],
+            &[("n", &r.files), ("size", &r.size), ("kept", &r.kept)],
         ));
     }
     Ok(if r.errors.is_empty() {

@@ -1772,6 +1772,49 @@ pub fn one_lookup(steps: Vec<Value>) -> (Vec<Value>, Vec<String>) {
     (kept, dropped)
 }
 
+/// A Game rule from before the choice of one game per family wrote it as
+/// filter lines (`single`, `prefer:region:…`, `prefer:lang:…`): they become
+/// the choice (the other `prefer:` lines are its criteria now and go).
+fn old_choice(rule: &mut Map<String, Value>) {
+    let filter = rule
+        .get("filter")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let old = |l: &str| {
+        let low = l.trim().to_lowercase();
+        low.starts_with("single") || low.starts_with("1g1r") || low.starts_with("prefer:")
+    };
+    if !filter.lines().any(old) {
+        return;
+    }
+    let empty = |rule: &Map<String, Value>, k: &str| {
+        rule.get(k)
+            .and_then(Value::as_str)
+            .is_none_or(|v| v.trim().is_empty())
+    };
+    let list = |l: &str, key: &str| {
+        l.trim()[format!("prefer:{key}:").len()..]
+            .split(',')
+            .map(|w| w.trim().to_lowercase())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for l in filter.lines() {
+        let low = l.trim().to_lowercase();
+        if low == "single" || low == "1g1r" {
+            rule.insert("oneGame".into(), Value::Bool(true));
+        } else if low.starts_with("prefer:region:") && empty(rule, "regions") {
+            rule.insert("regions".into(), Value::from(list(l, "region")));
+        } else if low.starts_with("prefer:lang:") && empty(rule, "languages") {
+            rule.insert("languages".into(), Value::from(list(l, "lang")));
+        }
+    }
+    let kept: Vec<&str> = filter.split('\n').filter(|l| !old(l)).collect();
+    rule.insert("filter".into(), Value::from(kept.join("\n")));
+}
+
 /// Brings a saved rule (the `rule` of a step) up to date: options saved
 /// under their old names take the new ones (a new name already there
 /// wins), and the comic's old `split` becomes `spread`.
@@ -1795,6 +1838,7 @@ pub fn migrate_rule(rule: &mut Map<String, Value>) {
     // folder now, or to the trash.
     if spec.kind == "rom" {
         rule.remove("backup");
+        old_choice(rule);
     }
     if spec.kind == "comic"
         && let Some(split) = rule.remove("split")
@@ -2455,6 +2499,20 @@ mod tests {
         assert_eq!(dropped, ["series"]);
     }
     use super::*;
+
+    #[test]
+    fn old_filter_lines_become_the_choice() {
+        let mut r: Map<String, Value> = serde_json::from_value(serde_json::json!({
+            "type": "rom",
+            "filter": "single\nprefer:region:USA, Europe\nprefer:lang:En\nprefer:parent\n!beta",
+        }))
+        .unwrap();
+        migrate_rule(&mut r);
+        assert_eq!(r["oneGame"], true);
+        assert_eq!(r["regions"], "usa\neurope");
+        assert_eq!(r["languages"], "en");
+        assert_eq!(r["filter"], "!beta");
+    }
 
     #[test]
     fn options_found_by_new_old_and_kebab_names() {

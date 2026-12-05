@@ -84,7 +84,7 @@ pub(crate) async fn rom_scan(
     rule: renome_core::rules::Rule,
     paths: Vec<PathBuf>,
 ) -> Result<Option<Scanned>, String> {
-    let rule = with_library_sheets(rule);
+    let rule = renome_services::romlib::with_library_sheets(rule);
     preempt_recognition(&app);
     let stop = stop_signal(&app);
     let emitter = app.clone();
@@ -112,19 +112,6 @@ pub(crate) async fn rom_scan(
         Ok(Some(scanned))
     })
     .await?
-}
-
-/// The sheet library the rule did not name: the program's own copies.
-fn with_library_sheets(mut rule: renome_core::rules::Rule) -> renome_core::rules::Rule {
-    if let renome_core::rules::Rule::Rom { sheets, .. } = &mut rule
-        && sheets.trim().is_empty()
-    {
-        let own = renome_services::rom_library_dir().join("sheets");
-        if own.is_dir() {
-            *sheets = own.display().to_string();
-        }
-    }
-    rule
 }
 
 #[derive(Serialize)]
@@ -216,7 +203,7 @@ pub(crate) async fn rom_sheets_summary(
     app: AppHandle,
     rule: renome_core::rules::Rule,
 ) -> Result<rom::sheets::Summary, String> {
-    let rule = with_library_sheets(rule);
+    let rule = renome_services::romlib::with_library_sheets(rule);
     in_background(app, move |_| rom::sheets_summary(&rule)).await?
 }
 
@@ -288,6 +275,27 @@ pub(crate) async fn rom_list(
 }
 
 /// The words the exports use (their keys): the page says them.
+/// The files an adjustment is done to (its file picker offers these).
+#[tauri::command]
+pub(crate) fn rom_adjust_types(action: rom::adjust::Action) -> &'static [&'static str] {
+    action.extensions()
+}
+
+/// The files the CHD and patch windows offer to pick.
+#[derive(Serialize)]
+pub(crate) struct PickerTypes {
+    chd: &'static [&'static str],
+    patch: &'static [&'static str],
+}
+
+#[tauri::command]
+pub(crate) fn rom_picker_types() -> PickerTypes {
+    PickerTypes {
+        chd: &rom::chdtool::INPUTS,
+        patch: &rom::patch::EXTENSIONS,
+    }
+}
+
 #[tauri::command]
 pub(crate) fn rom_labels() -> &'static [&'static str] {
     rom::LABELS
@@ -369,13 +377,7 @@ pub(crate) async fn rom_fixdat(
         let guard = state.rom_report.locked();
         let report = guard.as_ref().ok_or("romNothing")?;
         let fixes = rom::fixdats_for(&rule, report)?;
-        let mut done = Vec::new();
-        for f in &fixes {
-            let path = dir.join(format!("{}.dat", rom::folder_name(&f.name)));
-            rom::datmake::write(f, &path).map_err(|e| format!("{}: {e}", path.display()))?;
-            done.push((path, f.entries.len()));
-        }
-        Ok(done)
+        rom::write_fixdats(&fixes, &dir)
     })
     .await?
 }
@@ -569,12 +571,7 @@ pub(crate) async fn rom_chd(
             inputs,
             out_dir,
             codecs,
-            kind: match kind.as_deref() {
-                Some("cd") => Some(rom::chdtool::Kind::Cd),
-                Some("hd") => Some(rom::chdtool::Kind::Hd),
-                Some("dvd") => Some(rom::chdtool::Kind::Dvd),
-                _ => None,
-            },
+            kind: kind.as_deref().and_then(rom::chdtool::Kind::from_name),
             put_away,
         };
         let last = std::cell::Cell::new(Instant::now());

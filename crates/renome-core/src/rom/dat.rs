@@ -238,6 +238,30 @@ pub struct DatFile {
     /// emulator version needs the set of its own version.
     #[serde(default)]
     pub versioned: bool,
+    /// The key the choice of one ROM per game (and a collection) is kept
+    /// under ([`DatFile::choice_key`]): a newer version of the DAT has the
+    /// same one.
+    #[serde(default)]
+    pub choice_key: String,
+}
+
+impl DatFile {
+    /// The DATs of one system and project, of one kind, share a choice: a
+    /// newer version of the DAT keeps it. MAME and its kin: each version is
+    /// its own set, so the choices (and collections) are per version.
+    pub fn choice_key(&self) -> String {
+        let mut key = format!(
+            "{}|{}|{}",
+            self.system,
+            self.project,
+            if self.parent_clone { "pc" } else { "" }
+        );
+        if self.versioned {
+            key.push('|');
+            key.push_str(&self.date);
+        }
+        key.to_lowercase()
+    }
 }
 
 /// Whether a DAT is of the arcade family whose sets are tied to the version
@@ -468,6 +492,7 @@ pub(super) fn describe(file: &Path) -> DatFile {
             out.description = d.description;
             out.version = d.version;
             out.games = d.entries.len();
+            out.choice_key = out.choice_key();
         }
         Err(e) => out.error = Some(e),
     }

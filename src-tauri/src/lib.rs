@@ -23,6 +23,7 @@ mod find;
 mod lookups;
 mod rename;
 mod rom;
+mod romlib;
 mod rules;
 mod settings;
 mod update;
@@ -31,6 +32,7 @@ use find::*;
 use lookups::*;
 use rename::*;
 use rom::*;
+use romlib::*;
 use rules::*;
 use settings::*;
 
@@ -395,6 +397,19 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         rom_export,
         rom_export_report,
         rom_labels,
+        rom_adjust_types,
+        rom_choice_recall,
+        rom_choice_remember,
+        rom_choice_save_default,
+        rom_choice_default,
+        rom_library_add,
+        rom_library_migrate,
+        rom_library_remove,
+        rom_library_missing,
+        rom_common_folder,
+        rom_collection_save,
+        rom_collection_note,
+        rom_picker_types,
         rom_fixdat,
         rom_make_dat,
         rom_empty_quarantine,

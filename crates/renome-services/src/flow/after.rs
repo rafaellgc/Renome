@@ -244,6 +244,39 @@ pub fn operations(
     ops
 }
 
+/// Runs the renames of a preview, as the window and the command line both
+/// do: the archives rewritten after the renames left out ([`rom_direct`]),
+/// the rest renamed (moved, copied) and recorded in the History, the ROM
+/// hashes kept following their files, and the photos' dates set (the photo
+/// rule's "set the file date") on the files where they are now.
+pub fn rename(
+    history: &renome_core::History,
+    preview: &Preview,
+    rules: &[Value],
+    hooks: &renome_core::apply::Hooks,
+) -> renome_core::ApplyReport {
+    let direct = rom_direct(rules, preview);
+    let ops = operations(preview, &direct);
+    let touch: HashMap<PathBuf, i64> = preview
+        .items
+        .iter()
+        .filter_map(|i| Some((i.path.clone(), i.touch?)))
+        .collect();
+    let report = history.apply_with(&ops, hooks);
+    crate::rom_follow(preview, &report.done);
+    if let Some(id) = &report.history_id {
+        let times: Vec<(PathBuf, i64)> = report
+            .done
+            .iter()
+            .filter_map(|op| Some((op.to.clone(), *touch.get(&op.from)?)))
+            .collect();
+        if !times.is_empty() {
+            let _ = history.set_times(id, &times);
+        }
+    }
+    report
+}
+
 /// What is written, file by file (each where it is after renaming).
 #[derive(Default)]
 pub struct Jobs {

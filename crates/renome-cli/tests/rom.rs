@@ -1173,3 +1173,191 @@ fn rename_can_file_games_in_folders_by_a_pattern() {
     ]);
     assert_ne!(code, 0);
 }
+
+/// The choice of one game per title is the window's: `rom rename` and
+/// `rom scan` go through the same Game rule, so `--one-game` with a
+/// preferred region keeps only that version (the other goes to the
+/// quarantine, as the window's rule does).
+#[test]
+fn one_game_per_title_keeps_the_preferred_region() {
+    let p = Place::new("onegame");
+    let (usa, eur) = (bytes(7, 400), bytes(8, 410));
+    std::fs::write(
+        p.root.join("family.dat"),
+        format!(
+            r#"<datafile><header><name>Family</name></header>
+<game name="Tale (USA)"><rom name="Tale (USA).bin" size="{}" crc="{:08x}"/></game>
+<game name="Tale (Europe)" cloneof="Tale (USA)"><rom name="Tale (Europe).bin" size="{}" crc="{:08x}"/></game></datafile>"#,
+            usa.len(),
+            crc32(&usa),
+            eur.len(),
+            crc32(&eur)
+        ),
+    )
+    .unwrap();
+    let dir = p.root.join("family");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("u.bin"), &usa).unwrap();
+    std::fs::write(dir.join("e.bin"), &eur).unwrap();
+    let dat = p.root.join("family.dat");
+    let out_dir = p.root.join("out");
+    let quarantine = p.root.join("q");
+    let (code, _, err) = p.run(&[
+        "rom",
+        "rename",
+        dir.to_str().unwrap(),
+        "--dat",
+        dat.to_str().unwrap(),
+        "--one-game",
+        "--region",
+        "europe",
+        "--to",
+        out_dir.to_str().unwrap(),
+        "--quarantine",
+        quarantine.to_str().unwrap(),
+        "--yes",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(p.names(&out_dir), vec!["Tale (Europe).bin"]);
+    assert_eq!(p.names(&quarantine), vec!["family/u.bin"]);
+    // A leaving-out flag that is not a kind is refused.
+    let (code, _, _) = p.run(&[
+        "rom",
+        "scan",
+        dir.to_str().unwrap(),
+        "--dat",
+        dat.to_str().unwrap(),
+        "--leave-out",
+        "nope",
+    ]);
+    assert_eq!(code, 3);
+}
+
+impl Place {
+    /// The options file of this place's profile.
+    fn settings(&self) -> PathBuf {
+        self.root
+            .join("profile")
+            .join("config")
+            .join("settings.json")
+    }
+
+    fn read_settings(&self) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(self.settings()).unwrap()).unwrap()
+    }
+
+    fn write_settings(&self, v: &Value) {
+        std::fs::create_dir_all(self.settings().parent().unwrap()).unwrap();
+        std::fs::write(self.settings(), v.to_string()).unwrap();
+    }
+}
+
+/// The library is the window's: `rom library add` keeps a copy, a scan
+/// with no `--dat` takes the DAT that alone knows the files, and
+/// `rom library remove` takes it out.
+#[test]
+fn the_library_picks_the_dat_alone() {
+    let p = Place::new("library");
+    let files = p.files();
+    let (code, _, err) = p.run(&["rom", "library", "add", &p.dat()]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, _) = p.run(&["--json", "rom", "library", "list"]);
+    assert_eq!(code, 0);
+    let list: Value = serde_json::from_str(&out).unwrap();
+    let stored = list[0]["path"].as_str().unwrap().to_string();
+    assert!(
+        stored.starts_with(p.root.join("profile").to_str().unwrap()),
+        "{stored}"
+    );
+    assert_eq!(list[0]["games"], 3);
+    let (code, out, err) = p.run(&["rom", "scan", files.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("Library DAT"), "{err}");
+    assert!(out.contains("Complete games: 2"), "{out}");
+    let (code, _, _) = p.run(&["rom", "library", "remove", &stored]);
+    assert_eq!(code, 0);
+    assert_eq!(p.read_settings()["romLibrary"], serde_json::json!([]));
+    assert!(!Path::new(&stored).exists(), "the program's copy goes");
+    // An empty library: a DAT has to be given.
+    let (code, _, err) = p.run(&["rom", "scan", files.to_str().unwrap()]);
+    assert_ne!(code, 0);
+    assert!(err.contains("--dat"), "{err}");
+}
+
+/// The choice kept in the window (here the default one) is used when none
+/// is given, unless `--no-saved-choice`; a collection brings its rule and
+/// folder and keeps how its exam came out.
+#[test]
+fn saved_choices_and_collections_are_the_windows() {
+    let p = Place::new("choices");
+    let (usa, eur) = (bytes(7, 400), bytes(8, 410));
+    let dat = p.root.join("family.dat");
+    std::fs::write(
+        &dat,
+        format!(
+            r#"<datafile><header><name>Family</name></header>
+<game name="Tale (USA)"><rom name="Tale (USA).bin" size="{}" crc="{:08x}"/></game>
+<game name="Tale (Europe)" cloneof="Tale (USA)"><rom name="Tale (Europe).bin" size="{}" crc="{:08x}"/></game></datafile>"#,
+            usa.len(),
+            crc32(&usa),
+            eur.len(),
+            crc32(&eur)
+        ),
+    )
+    .unwrap();
+    let dir = p.root.join("family");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("u.bin"), &usa).unwrap();
+    std::fs::write(dir.join("e.bin"), &eur).unwrap();
+    p.write_settings(&serde_json::json!({
+        "romChoices": { "*": { "oneGame": true, "regions": "europe" } }
+    }));
+    let listed = |extra: &[&str]| {
+        let mut args = vec![
+            "--json",
+            "rom",
+            "scan",
+            dir.to_str().unwrap(),
+            "--dat",
+            dat.to_str().unwrap(),
+        ];
+        args.extend_from_slice(extra);
+        let (code, out, err) = p.run(&args);
+        assert_eq!(code, 0, "{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        v["totals"]["games"].as_u64().unwrap()
+    };
+    assert_eq!(listed(&[]), 1, "the saved choice: one game per title");
+    assert_eq!(listed(&["--no-saved-choice"]), 2);
+
+    // A collection, as the window saves it.
+    let (_, out, _) = p.run(&["--json", "rom", "library", "add", dat.to_str().unwrap()]);
+    assert!(out.contains("\"added\":1"), "{out}");
+    let (_, out, _) = p.run(&["--json", "rom", "library", "list"]);
+    let d: Value = serde_json::from_str(&out).unwrap();
+    let mut s = p.read_settings();
+    s["romCollections"] = serde_json::json!([{
+        "id": "c1",
+        "name": "Family set",
+        "step": { "enabled": true, "rule": { "type": "rom", "dats": d[0]["path"] } },
+        "datName": "Family",
+        "datKey": d[0]["choiceKey"],
+        "folder": dir,
+        "exam": null
+    }]);
+    p.write_settings(&s);
+    let (code, _, err) = p.run(&["rom", "scan", "--collection", "family SET"]);
+    assert_eq!(code, 0, "{err}");
+    let exam = &p.read_settings()["romCollections"][0]["exam"];
+    assert_eq!(exam["games"], 2, "{exam}");
+    assert_eq!(exam["complete"], 2, "{exam}");
+    let (code, out, _) = p.run(&["rom", "collections"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("Family set") && out.contains("2 of 2 complete"),
+        "{out}"
+    );
+    let (code, _, err) = p.run(&["rom", "scan", "--collection", "nope"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("nope"), "{err}");
+}

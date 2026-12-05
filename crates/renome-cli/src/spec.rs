@@ -524,6 +524,22 @@ fn rom_input(c: Command) -> Command {
 /// The options `rom scan` and `rom rename` share.
 fn rom_options(c: Command) -> Command {
     rom_input(c)
+        .mut_arg("paths", |a| {
+            a.required(false).required_unless_present("collection")
+        })
+        .arg(
+            Arg::new("collection")
+                .long("collection")
+                .help(t("argRomCollection", &[]))
+                .value_name("NAME")
+                .conflicts_with("dat"),
+        )
+        .arg(
+            Arg::new("no-saved-choice")
+                .long("no-saved-choice")
+                .help(t("argRomNoSavedChoice", &[]))
+                .action(ArgAction::SetTrue),
+        )
         .arg(
             Arg::new("no-nodump")
                 .long("no-nodump")
@@ -556,6 +572,72 @@ fn rom_options(c: Command) -> Command {
                 .long("archive-name")
                 .help(t("argRomArchiveName", &[]))
                 .value_name("TEMPLATE"),
+        )
+        .arg(
+            Arg::new("no-untrim")
+                .long("no-untrim")
+                .help(t("argRomNoUntrim", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("unswap")
+                .long("unswap")
+                .help(t("argRomUnswap", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("no-unheader")
+                .long("no-unheader")
+                .help(t("argRomNoUnheader", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        // The choice of the games, as the window's selection makes it.
+        .arg(
+            Arg::new("one-game")
+                .long("one-game")
+                .help(t("argRomOneGame", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("region")
+                .long("region")
+                .help(t("argRomRegion", &[]))
+                .action(ArgAction::Append)
+                .value_name("REGION"),
+        )
+        .arg(
+            Arg::new("outside-regions")
+                .long("outside-regions")
+                .help(t("argRomOutsideRegions", &[]))
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("only-region")
+                .long("only-region")
+                .help(t("argRomOnlyRegion", &[]))
+                .action(ArgAction::Append)
+                .value_name("REGION"),
+        )
+        .arg(
+            Arg::new("language")
+                .long("language")
+                .help(t("argRomLanguage", &[]))
+                .action(ArgAction::Append)
+                .value_name("CODE"),
+        )
+        .arg(
+            Arg::new("leave-out")
+                .long("leave-out")
+                .help(t("argRomLeaveOut", &[]))
+                .action(ArgAction::Append)
+                .value_name("KIND")
+                .value_parser(renome_core::rom::select::Sort::ALL.map(|s| s.word())),
+        )
+        .arg(
+            Arg::new("criteria")
+                .long("criteria")
+                .help(t("argRomCriteria", &[]))
+                .value_name("LIST"),
         )
 }
 
@@ -897,6 +979,29 @@ fn rom() -> Command {
             ),
         )
         .subcommand(
+            Command::new("library")
+                .about(t("cmdRomLibrary", &[]))
+                .subcommand_required(true)
+                .subcommand(Command::new("list").about(t("cmdRomLibraryList", &[])))
+                .subcommand(
+                    Command::new("add")
+                        .about(t("cmdRomLibraryAdd", &[]))
+                        .arg(paths())
+                        .arg(
+                            Arg::new("keep-all")
+                                .long("keep-all")
+                                .help(t("argRomKeepAll", &[]))
+                                .action(ArgAction::SetTrue),
+                        ),
+                )
+                .subcommand(
+                    Command::new("remove")
+                        .about(t("cmdRomLibraryRemove", &[]))
+                        .arg(paths()),
+                ),
+        )
+        .subcommand(Command::new("collections").about(t("cmdRomCollections", &[])))
+        .subcommand(
             Command::new("mkdat")
                 .about(t("cmdRomMkdat", &[]))
                 .arg(
@@ -1020,6 +1125,15 @@ fn rom() -> Command {
         )
         .subcommand(
             rom_options(Command::new("rename").about(t("cmdRomRename", &[])))
+                .arg(
+                    Arg::new("pack")
+                        .long("pack")
+                        .help(t("argRomPack", &[]))
+                        .value_name("FORMAT")
+                        .num_args(0..=1)
+                        .default_missing_value("zip")
+                        .value_parser(["zip", "zip-zstd", "7z", "folders"]),
+                )
                 .arg(
                     Arg::new("to")
                         .long("to")

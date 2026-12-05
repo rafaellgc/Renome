@@ -29,6 +29,24 @@ pub enum Kind {
     Dvd,
 }
 
+impl Kind {
+    /// The kind a word names (`cd`, `hd`, `dvd`), as the window and the
+    /// command line give it.
+    pub fn from_name(name: &str) -> Option<Kind> {
+        match name {
+            "cd" => Some(Kind::Cd),
+            "hd" => Some(Kind::Hd),
+            "dvd" => Some(Kind::Dvd),
+            _ => None,
+        }
+    }
+}
+
+/// The files a CHD is made from (the window's file picker offers these).
+pub const INPUTS: [&str; 9] = [
+    "cue", "gdi", "toc", "ccd", "iso", "img", "hdd", "raw", "vhd",
+];
+
 /// What the file name and size say an input is made into; `None` when
 /// they do not say.
 pub fn kind_of(input: &Path) -> Option<Kind> {
@@ -421,5 +439,11 @@ mod tests {
         assert_eq!(kind_of(Path::new("a.GDI")), Some(Kind::Cd));
         assert_eq!(kind_of(Path::new("a.img")), Some(Kind::Hd));
         assert_eq!(kind_of(Path::new("a.bin")), None);
+        // What the window offers to pick is what is known.
+        for e in INPUTS {
+            assert!(kind_of(Path::new(&format!("a.{e}"))).is_some(), "{e}");
+        }
+        assert_eq!(Kind::from_name("dvd"), Some(Kind::Dvd));
+        assert_eq!(Kind::from_name("tape"), None);
     }
 }

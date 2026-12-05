@@ -98,7 +98,21 @@ pub fn scan_files(
     progress: &mut dyn FnMut(u64, u64),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Report>, String> {
-    let (paths, opts) = options_of(rule).ok_or("romNoRule")?;
+    scan_files_with(rule, files, &|_| {}, store, progress, cancelled)
+}
+
+/// [`scan_files`], with what the rule has no option for set by `more`
+/// (the command line's threads, the folder it shows the files going to).
+pub fn scan_files_with(
+    rule: &Rule,
+    files: &[PathBuf],
+    more: &dyn Fn(&mut Options),
+    store: &HashStore,
+    progress: &mut dyn FnMut(u64, u64),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Report>, String> {
+    let (paths, mut opts) = options_of(rule).ok_or("romNoRule")?;
+    more(&mut opts);
     let filter = match rule {
         Rule::Rom { filter, .. } => super::filter::Filter::parse(filter)?,
         _ => unreachable!("options_of said it is a ROM rule"),

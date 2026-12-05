@@ -16,6 +16,9 @@ use serde::Serialize;
 pub struct Cleaned {
     pub files: usize,
     pub bytes: u64,
+    /// `bytes` as the window and the command line write a size
+    /// ([`crate::text::size`]).
+    pub size: String,
     /// Kept: younger than asked.
     pub kept: usize,
     /// (what, why).
@@ -74,6 +77,7 @@ pub fn clean(dir: &Path, older_than_days: Option<u64>, dry: bool) -> Result<Clea
             Err(e) => out.errors.push((p, e)),
         }
     }
+    out.size = crate::text::size(out.bytes);
     Ok(out)
 }
 

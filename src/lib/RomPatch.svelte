@@ -7,6 +7,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import RomDialog from "./RomDialog.svelte";
   import RomPath from "./RomPath.svelte";
+  import { api } from "./api";
   import { t, tError } from "./i18n";
   import { baseName } from "./page/common";
   import type { Roms } from "./page/roms.svelte";
@@ -18,14 +19,16 @@
   let outDir = $state("");
   let fixSums = $state(true);
 
-  const PATCHES = ["ips", "ips32", "ups", "bps", "ppf", "xdelta", "vcdiff"];
+  /** The patch files Rust reads (its list, as the command line's). */
+  let patchTypes = $state<string[]>([]);
+  api.romPickerTypes().then((x) => (patchTypes = x.patch), () => {});
   const text = (s: string) => {
     const [key, detail] = s.split(": ", 2);
     return detail ? `${tError(key)}: ${detail}` : tError(key);
   };
 
   async function addPatches() {
-    const p = await open({ title: t("romPatchPatches"), multiple: true, filters: [{ name: t("romPatchFiles"), extensions: PATCHES }] });
+    const p = await open({ title: t("romPatchPatches"), multiple: true, filters: [{ name: t("romPatchFiles"), extensions: patchTypes }] });
     if (!p) return;
     patches = [...patches, ...(Array.isArray(p) ? p : [p]).filter((x) => !patches.includes(x))];
   }
