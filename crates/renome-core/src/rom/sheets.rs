@@ -23,10 +23,36 @@ pub fn is_sheet(name: &str) -> bool {
 static INDEX_FILE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 /// Sets the file the sheets' index is kept in.
+#[cfg(not(test))]
 pub fn set_index_file(file: PathBuf) {
     if let Ok(mut f) = INDEX_FILE.lock() {
         *f = Some(file);
     }
+}
+
+/// The file the sheets' index is kept in, if any.
+#[cfg(not(test))]
+fn index_file() -> Option<PathBuf> {
+    INDEX_FILE.lock().ok().and_then(|f| f.clone())
+}
+
+// In the tests the index is the test's own (its thread's): tests run side
+// by side, and one reading or writing another's index would make it fail
+// now and then.
+#[cfg(test)]
+thread_local! {
+    static TEST_INDEX_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub fn set_index_file(file: PathBuf) {
+    TEST_INDEX_FILE.with(|f| *f.borrow_mut() = Some(file));
+}
+
+#[cfg(test)]
+fn index_file() -> Option<PathBuf> {
+    let _ = &INDEX_FILE;
+    TEST_INDEX_FILE.with(|f| f.borrow().clone())
 }
 
 /// What the index keeps of a sheet: how the file was (size, time), and what
@@ -94,7 +120,7 @@ fn keep(p: &std::path::Path, m: &std::fs::Metadata) -> Option<Kept> {
 /// Puts the sheets just copied into the library in the index, so the first
 /// scan does not have to read them: the hashes are taken as they arrive.
 pub fn index_files(paths: &[PathBuf]) {
-    let file = INDEX_FILE.lock().ok().and_then(|f| f.clone());
+    let file = index_file();
     if file.is_none() {
         return;
     }
@@ -129,7 +155,7 @@ const MAX_SHEET: u64 = 1 << 20;
 impl Library {
     /// The sheets under `lines` (files, or folders searched below).
     pub fn new(lines: &[PathBuf]) -> Library {
-        let file = INDEX_FILE.lock().ok().and_then(|f| f.clone());
+        let file = index_file();
         let mut index = load_index(file.as_ref());
         let mut dirty = false;
         let mut seen = std::collections::HashSet::new();
@@ -482,6 +508,6 @@ mod index_tests {
                 .unwrap()
                 .contains("/5.cue\"")
         );
-        *INDEX_FILE.lock().unwrap() = None;
+        TEST_INDEX_FILE.with(|f| *f.borrow_mut() = None);
     }
 }
