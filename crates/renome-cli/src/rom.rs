@@ -1110,9 +1110,18 @@ fn patch(m: &ArgMatches) -> Result<Exit, String> {
                 for f in &i.fixed {
                     println!("    {}: {f}", t("patchFixed", &[]));
                 }
+                for n in &i.notes {
+                    let (key, name) = n.split_once(": ").unwrap_or((n, ""));
+                    println!("    {name}: {}", t(key, &[]));
+                }
             } else {
                 let (key, detail) = i.text.split_once(": ").unwrap_or((&i.text, ""));
-                out::error(&format!("{}: {} {detail}", out::path(&i.path), t(key, &[])));
+                let detail = if detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {detail}")
+                };
+                out::error(&format!("{}: {}{detail}", out::path(&i.path), t(key, &[])));
             }
         }
     }

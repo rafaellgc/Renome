@@ -77,6 +77,21 @@ function libjpegTurbo(pkg) {
   };
 }
 
+/** xdelta3, whose DJW coder `renome-core` decodes (`rom/djw.rs`, written
+ *  from xdelta3's own decoder). */
+function xdelta3(root) {
+  const dir = path.join(root, "crates/renome-core/third-party/xdelta3");
+  return {
+    name: "xdelta3 (DJW decoder)",
+    version: "3.1 (23cd0b1)",
+    license: "Apache-2.0",
+    url: "https://github.com/jmacd/xdelta",
+    authors: ["Joshua MacDonald"],
+    kind: "c",
+    files: licenseFiles(dir),
+  };
+}
+
 function rustPackages(root, warn) {
   const triple = process.env.TAURI_ENV_TARGET_TRIPLE;
   let target = triple && !triple.includes("universal") ? triple : "";
@@ -106,6 +121,7 @@ function rustPackages(root, warn) {
     }
     const linked = [...seen].map((id) => byId.get(id));
     const own = linked.some((p) => p.name === "renome-archive") ? [libarchive(root)] : [];
+    own.push(xdelta3(root));
     const turbo = linked.find((p) => p.name === "turbojpeg-sys");
     if (turbo) own.push(libjpegTurbo(turbo));
     return linked

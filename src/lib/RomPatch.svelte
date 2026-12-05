@@ -27,6 +27,12 @@
     return detail ? `${tError(key)}: ${detail}` : tError(key);
   };
 
+  /** A note on a patch (`key: patch name`), as "name: text". */
+  const note = (s: string) => {
+    const [key, name] = s.split(": ", 2);
+    return ` · ${name}: ${tError(key)}`;
+  };
+
   async function addPatches() {
     const p = await open({ title: t("romPatchPatches"), multiple: true, filters: anyCase([{ name: t("romPatchFiles"), extensions: patchTypes }]) });
     if (!p) return;
@@ -70,7 +76,7 @@
   {#if roms.patchOutcome}
     <ul class="list">
       {#each roms.patchOutcome.items as x (x.path + x.text)}
-        <li class:bad={!x.ok}><span class="name" title={x.path}>{baseName(x.path)}</span> <small class="muted">{x.ok ? t("romPatchMade") + (x.fixed.length ? " · " + t("romPatchFixed", { n: x.fixed.join("; ") }) : "") : text(x.text)}</small></li>
+        <li class:bad={!x.ok}><span class="name" title={x.path}>{baseName(x.path)}</span> <small class="muted">{x.ok ? t("romPatchMade") + (x.fixed.length ? " · " + t("romPatchFixed", { n: x.fixed.join("; ") }) : "") + x.notes.map(note).join("") : text(x.text)}</small></li>
       {/each}
     </ul>
     {#if roms.patchOutcome.made}<p class="done" role="status">{t("romPatchDone", { n: roms.patchOutcome.made })}</p>{/if}

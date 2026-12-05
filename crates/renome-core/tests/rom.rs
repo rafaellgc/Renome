@@ -1719,6 +1719,35 @@ fn real_xdelta3_patches_give_the_target() {
     }
 }
 
+/// Patches the real `xdelta3` made of many small changes (so they use the
+/// ADD+COPY instructions of the default code table), with LZMA and with DJW
+/// (`-S djw`) as secondary compression.
+#[test]
+fn real_xdelta3_patches_of_small_changes_with_lzma_and_djw() {
+    use renome_core::rom::patch;
+    let src = lcg(9, 300_000);
+    let mut tgt = src.clone();
+    for i in (0..200_000).step_by(37) {
+        tgt[i] ^= 0x5A;
+    }
+    for (k, i) in (210_000..230_000).step_by(6).enumerate() {
+        tgt[i..i + 1 + k % 3].fill(0);
+    }
+    let run: Vec<u8> = (0..20).flat_map(|_| 0..=255u8).collect();
+    tgt.splice(250_000..250_000, run);
+    for name in ["xdelta-edits-lzma", "xdelta-edits-djw"] {
+        let p = std::fs::read(Path::new("tests/fixtures").join(format!("{name}.xdelta"))).unwrap();
+        assert!(patch::apply(&src, &p).unwrap() == tgt, "{name}");
+        let mut other = src.clone();
+        other[1000] ^= 1;
+        assert_eq!(
+            patch::apply(&other, &p).unwrap_err(),
+            "patchResult",
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn an_archive_with_a_whole_game_and_unknown_files_is_named_and_written_without_them() {
     use renome_core::apply::Hooks;

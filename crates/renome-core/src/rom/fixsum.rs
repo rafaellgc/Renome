@@ -48,7 +48,7 @@ fn put(after: &mut [u8], at: usize, value: &[u8]) -> bool {
 /// The sum the SNES header holds: all bytes (the four of the sums counted
 /// as the sums make them), a ROM that is not a power of two with its tail
 /// repeated to fill the next one.
-fn snes_sum(rom: &[u8], hdr: usize) -> u16 {
+pub(crate) fn snes_sum(rom: &[u8], hdr: usize) -> u16 {
     let fields = hdr + 0x1C;
     let mut s: u32 = 0;
     let part = |from: usize, to: usize| {
@@ -80,30 +80,32 @@ fn snes_sum(rom: &[u8], hdr: usize) -> u16 {
     (s.wrapping_add(0x1FE)) as u16
 }
 
-fn snes(before: &[u8], after: &mut [u8], done: &mut Vec<Fixed>) {
-    let copier = if before.len() % 1024 == 512 { 512 } else { 0 };
-    let hdr_of = |rom: &[u8]| {
-        [0x7FC0usize, 0xFFC0, 0x40FFC0].into_iter().find(|h| {
-            let h = h + copier;
-            rom.get(h + 0x1C..h + 0x20).is_some_and(|f| {
-                let c = u16::from_le_bytes([f[0], f[1]]);
-                let k = u16::from_le_bytes([f[2], f[3]]);
-                c ^ k == 0xFFFF
-            })
+/// The SNES header of a ROM whose sums are right: the size of its copier
+/// header (0 or 512) and where the internal header is after it. `None`
+/// when no header with right sums is found (not a SNES ROM, or a damaged
+/// or already patched one).
+pub fn snes_header(rom: &[u8]) -> Option<(usize, usize)> {
+    let copier = if rom.len() % 1024 == 512 { 512 } else { 0 };
+    let body = rom.get(copier..)?;
+    let h = [0x7FC0usize, 0xFFC0, 0x40FFC0].into_iter().find(|&h| {
+        body.get(h + 0x1C..h + 0x20).is_some_and(|f| {
+            let c = u16::from_le_bytes([f[0], f[1]]);
+            let k = u16::from_le_bytes([f[2], f[3]]);
+            c ^ k == 0xFFFF
         })
-    };
-    let Some(h) = hdr_of(before).map(|h| h + copier) else {
+    })?;
+    (snes_sum(body, h) == u16::from_le_bytes([body[h + 0x1E], body[h + 0x1F]]))
+        .then_some((copier, h))
+}
+
+fn snes(before: &[u8], after: &mut [u8], done: &mut Vec<Fixed>) {
+    let Some((copier, h)) = snes_header(before) else {
         return;
     };
-    let body = |r: &[u8]| r.get(copier..).map(<[u8]>::to_vec);
-    let (Some(b), Some(a)) = (body(before), body(after)) else {
+    let Some(a) = after.get(copier..).filter(|a| a.len() >= h + 0x20) else {
         return;
     };
-    let h = h - copier;
-    if snes_sum(&b, h) != u16::from_le_bytes([b[h + 0x1E], b[h + 0x1F]]) || a.len() < h + 0x20 {
-        return;
-    }
-    let sum = snes_sum(&a, h);
+    let sum = snes_sum(a, h);
     let mut v = (sum ^ 0xFFFF).to_le_bytes().to_vec();
     v.extend_from_slice(&sum.to_le_bytes());
     if put(after, copier + h + 0x1C, &v) {

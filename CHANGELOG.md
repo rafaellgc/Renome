@@ -5,6 +5,9 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- **Patches, SNES copier header**: a patch made for the ROM with the 512-byte copier header, given the ROM without it (or the other way round), is applied the right way when it can be told, and the result says so: a UPS/BPS by its checksum; an IPS when it moves the ROM's size from one kind to the other, or when it writes the internal header's sums only where one kind has them. Tested on 27 real SNES patches applied to the wrong kind: 14 now come out right (the same bytes as the patch on the right ROM), the others cannot be told and are applied as before; on the right kind nothing changes.
+- Command line: a patch error with a detail now has the colon before it.
+- **Patches, xdelta with DJW compression** (`xdelta3 -S djw`, used by some patching tools) are now read: a decoder of its own (`rom::djw`), checked byte for byte against xdelta3 on a real DS translation and on patches xdelta3 made with DJW (GBA, N64, DS).
 - **Patches, xdelta**: real xdelta patches were refused as "cut or inconsistent": the default VCDIFF code table had its ADD+COPY instructions (codes 163–234) in the wrong order, so every patch that used them failed (tests made their patches with the same wrong table). Tested against xdelta3 on real patches (GBA, N64, Mega Drive, DS): the results are now byte for byte the same.
 - Patches, xdelta: a window whose source segment goes past the end of the file (xdelta3 does this with its fixed-size windows) is read as far as the file goes instead of being refused as "for another file".
 - Patches, IPS: bytes left after the `EOF` mark by old tools (other than the 3-byte size to cut to) are ignored instead of refusing the patch.

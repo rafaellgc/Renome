@@ -59,6 +59,89 @@ pub fn apply(rom: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// What was done about the 512-byte copier header old SNES ROMs carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copier {
+    /// The patch was made for the ROM with the header and the ROM has
+    /// none: it was applied over a blank header, taken away after.
+    ForHeadered,
+    /// The patch was made for the ROM without the header and the ROM has
+    /// one: it was applied after the header, which was put back.
+    ForHeaderless,
+}
+
+/// `apply`, for a SNES ROM (`snes`: the unpatched ROM was told SNES by its
+/// header, `fixsum::snes_header`). A UPS or BPS for the ROM without the
+/// copier header, given the ROM with it, is applied after the header (its
+/// sum says so). An IPS does not say which ROM it is for,
+/// and many were made for the ROM with a copier header: applied to the
+/// other kind, every change lands 512 bytes off. When the result's size
+/// shows it (a SNES ROM is a multiple of 1 KB, 512 more with the header,
+/// and the patch moved it from one to the other), the patch is applied
+/// again the right way, and the result keeps the form of the ROM given.
+/// When the size does not move, the header's sums decide when the patch
+/// writes them: a new pair right where the header is only the other way
+/// (or sums right only the other way) means the other kind. Otherwise it
+/// cannot be told, and the patch is applied as it is.
+pub fn apply_snes(
+    rom: &[u8],
+    patch: &[u8],
+    snes: bool,
+) -> Result<(Vec<u8>, Option<Copier>), String> {
+    let had = rom.len() % 1024 == 512;
+    // A UPS or BPS made for the ROM without the header says so by its sum.
+    if snes && had && fits(rom, patch) == Some(false) && fits(&rom[512..], patch) == Some(true) {
+        let mut fixed = rom[..512].to_vec();
+        fixed.extend_from_slice(&apply(&rom[512..], patch)?);
+        return Ok((fixed, Some(Copier::ForHeaderless)));
+    }
+    let out = apply(rom, patch)?;
+    if !snes || !matches!(Format::of(patch), Some(Format::Ips | Format::Ips32)) {
+        return Ok((out, None));
+    }
+    // The patch applied the other way, kept in the form of the ROM given.
+    let (other, kind) = if had {
+        let mut o = rom[..512].to_vec();
+        o.extend_from_slice(&apply(&rom[512..], patch)?);
+        (o, Copier::ForHeaderless)
+    } else {
+        let mut with = vec![0u8; 512];
+        with.extend_from_slice(rom);
+        let made = apply(&with, patch)?;
+        (
+            made.get(512..).unwrap_or_default().to_vec(),
+            Copier::ForHeadered,
+        )
+    };
+    let form = |b: &[u8]| b.len() % 1024 == 512;
+    // The size moved from one kind to the other: only the other way keeps it.
+    if form(&out) != had {
+        if form(&other) == had {
+            return Ok((other, Some(kind)));
+        }
+        return Ok((out, None));
+    }
+    // The size does not tell. Many patches write the two sums of the
+    // internal header (checksum and its complement) for the ROM they were
+    // made for: a new pair of them right where the ROM's header is, only
+    // the other way (or a ROM whose sums are right only the other way),
+    // says the patch is for the other kind.
+    if let Some((copier, h)) = super::fixsum::snes_header(rom) {
+        let at = copier + h + 0x1C;
+        let new_pair = |b: &[u8]| {
+            b.get(at..at + 4).is_some_and(|f| {
+                f != &rom[at..at + 4]
+                    && u16::from_le_bytes([f[0], f[1]]) ^ u16::from_le_bytes([f[2], f[3]]) == 0xFFFF
+            })
+        };
+        let right = |b: &[u8]| super::fixsum::snes_header(b).is_some();
+        if (new_pair(&other) && !new_pair(&out)) || (right(&other) && !right(&out)) {
+            return Ok((other, Some(kind)));
+        }
+    }
+    Ok((out, None))
+}
+
 /// Whether the patch can say that `rom` is the file it is for: `Some(false)`
 /// when it says it is not (UPS and BPS by the CRC of the source, PPF 2 and
 /// 3 by the block of the image they keep); `None` when it cannot say (IPS,
@@ -419,6 +502,67 @@ mod tests {
         p.extend_from_slice(&[0, 0, 50]); // cut to 50
         assert_eq!(apply(&rom, &p).unwrap().len(), 50);
         assert_eq!(apply(&rom, b"PATCH\x00\x00").unwrap_err(), "patchBroken");
+    }
+
+    /// A SNES ROM of 64 KB with right sums, and an IPS record.
+    fn snes_rom() -> Vec<u8> {
+        let mut rom = bytes(3, 0x10000);
+        let h = 0x7FC0;
+        let sum = super::super::fixsum::snes_sum(&rom, h);
+        rom[h + 0x1C..h + 0x1E].copy_from_slice(&(sum ^ 0xFFFF).to_le_bytes());
+        rom[h + 0x1E..h + 0x20].copy_from_slice(&sum.to_le_bytes());
+        rom
+    }
+    fn ips_of(records: &[(usize, Vec<u8>)]) -> Vec<u8> {
+        let mut p = b"PATCH".to_vec();
+        for (at, data) in records {
+            p.extend_from_slice(&(*at as u32).to_be_bytes()[1..]);
+            p.extend_from_slice(&(data.len() as u16).to_be_bytes());
+            p.extend_from_slice(data);
+        }
+        p.extend_from_slice(b"EOF");
+        p
+    }
+
+    #[test]
+    fn an_ips_for_the_other_kind_of_snes_rom_is_applied_the_right_way() {
+        let rom = snes_rom();
+        assert!(super::super::fixsum::snes_header(&rom).is_some());
+        let mut headered = vec![0u8; 512];
+        headered.extend_from_slice(&rom);
+        // Made for the ROM with the header: one change, and 32 KB more.
+        let for_headered = ips_of(&[(512 + 0x100, vec![9]), (512 + 0x10000, vec![7; 0x8000])]);
+        let (out, c) = apply_snes(&rom, &for_headered, true).unwrap();
+        assert_eq!(c, Some(Copier::ForHeadered));
+        assert_eq!((out.len(), out[0x100], out[0x10000]), (0x18000, 9, 7));
+        // Given the ROM it was made for, nothing to say.
+        let (out, c) = apply_snes(&headered, &for_headered, true).unwrap();
+        assert_eq!((c, out.len()), (None, 0x18200));
+        // Made for the ROM without it, given the ROM with it.
+        let for_headerless = ips_of(&[(0x100, vec![9]), (0x10000, vec![7; 0x8000])]);
+        let (out, c) = apply_snes(&headered, &for_headerless, true).unwrap();
+        assert_eq!(c, Some(Copier::ForHeaderless));
+        assert_eq!(out.len(), 0x18200);
+        assert_eq!((&out[..512], out[512 + 0x100]), (&headered[..512], 9));
+        // The size does not move, but the patch writes a new pair of sums
+        // where the header is, for the ROM with the copier header.
+        let pair = [0x34u8, 0x12, 0xCB, 0xED];
+        let sums = ips_of(&[(512 + 0x100, vec![9]), (512 + 0x7FDC, pair.to_vec())]);
+        let (out, c) = apply_snes(&rom, &sums, true).unwrap();
+        assert_eq!(c, Some(Copier::ForHeadered));
+        assert_eq!(
+            (out.len(), out[0x100], &out[0x7FDC..0x7FE0]),
+            (0x10000, 9, &pair[..])
+        );
+        assert_eq!(apply_snes(&headered, &sums, true).unwrap().1, None);
+        // When nothing tells, or the ROM is not SNES, it is applied as it
+        // is.
+        let small = ips_of(&[(512 + 0x100, vec![9])]);
+        assert_eq!(
+            apply_snes(&rom, &small, true).unwrap(),
+            (apply(&rom, &small).unwrap(), None)
+        );
+        assert_eq!(apply_snes(&rom, &for_headered, false).unwrap().1, None);
     }
 
     #[test]

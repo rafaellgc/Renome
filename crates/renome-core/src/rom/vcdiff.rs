@@ -1,7 +1,8 @@
 //! VCDIFF (RFC 3284), the format of the xdelta patches: the target is
 //! made of windows of instructions (add, run, copy from the source or from
 //! what was already made). The sections of a window may be compressed with
-//! LZMA (what xdelta3 does by default); other compressors are not read.
+//! LZMA (what xdelta3 does by default) or DJW (`super::djw`); FGK is not
+//! read.
 //! xdelta3 puts an Adler-32 of each window's target in the patch: it is
 //! checked, which is how a wrong source file shows.
 
@@ -337,16 +338,21 @@ pub fn apply(source: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
             if !compressed {
                 continue;
             }
-            if secondary != Some(2) {
-                return Err("patchUnsupported".into());
-            }
             let mut cc = Cur { b: raw, at: 0 };
             let size = cc.int()?;
             if size > 1 << 30 {
                 return Err(broken());
             }
-            which.push(i);
-            pieces.push((size, &raw[cc.at..]));
+            match secondary {
+                // DJW: each section on its own.
+                Some(1) => plain[i][kind] = super::djw::decode(&raw[cc.at..], size)?,
+                // LZMA: one stream through the windows.
+                Some(2) => {
+                    which.push(i);
+                    pieces.push((size, &raw[cc.at..]));
+                }
+                _ => return Err("patchUnsupported".into()),
+            }
         }
         for (i, text) in which.into_iter().zip(decode_stream(&pieces)?) {
             plain[i][kind] = text;

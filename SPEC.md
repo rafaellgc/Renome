@@ -2984,8 +2984,10 @@ are preferred to archived ones.
   xdelta3 keeps one LZMA2 stream per kind of section through all the
   windows (only the first has the XZ headers and no index or footer), read
   with the LZMA2 reader of `lzma-rust2`; each window's
-  Adler-32 checked, `patchResult`; other secondary compressors and own code
-  tables are `patchUnsupported`). `patch::fits` says whether a patch can
+  Adler-32 checked, `patchResult`; DJW sections (`rom::djw`, xdelta3's
+  Huffman coder, each section on its own; written from xdelta3's decoder,
+  Apache-2.0, license in `crates/renome-core/third-party/xdelta3`) are
+  read too; FGK and own code tables are `patchUnsupported`). `patch::fits` says whether a patch can
   tell the ROM is not its own (UPS/BPS CRC, PPF block): such a patch skips
   those ROMs. **Header sums** (`rom::fixsum`, on by default, `--no-fix`):
   after the patch, SNES (with or without a copier header), Mega Drive,
@@ -2994,8 +2996,18 @@ are preferred to archived ones.
   each only when it was right in the unpatched ROM; what was fixed is
   reported (`Item.fixed`). A ROM that is an archive (`hash::is_archive`:
   zip, 7z, rar) is refused, `patchArchive`. Not done: patches for files
-  inside archives; DJW/FGK secondary compression; xdelta 1, RUP, APS, EBP;
-  telling whether an IPS is for a ROM with a copier header.
+  inside archives; FGK secondary compression; xdelta 1, RUP, APS, EBP.
+  **SNES copier header** (`patch::apply_snes`, when the unpatched ROM has a
+  SNES header with right sums, `fixsum::snes_header`): a UPS/BPS whose
+  source CRC is the ROM's without its 512-byte header is applied after it;
+  an IPS is applied the other way (over a blank header taken away after,
+  or after the header, put back) when its result moves the size from one
+  kind to the other (multiple of 1 KB, or 512 more), or when only the other
+  way writes a new checksum/complement pair where the ROM's header is, or
+  gives right sums. The copy keeps the ROM's form; `Item.notes` says
+  `patchForHeadered`/`patchForHeaderless` with the patch's name. Otherwise
+  an IPS is applied as it is (in the real-patch tests, 14 of 27 wrong-kind
+  cases were told).
 - **Links** (`rebuild::Link`, `Options.link`, `rebuild --link hard|soft`,
   the window's "Files in the sets"): only with `Output::Folders` and no
   quarantine (`romLinkFolders`, `romLinkQuarantine`). Loose whole files and

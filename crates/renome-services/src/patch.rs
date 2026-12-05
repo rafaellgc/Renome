@@ -22,6 +22,9 @@ pub struct Item {
     pub text: String,
     /// The header sums put right after the patch (`system: field`).
     pub fixed: Vec<String>,
+    /// What was done about a SNES copier header, patch by patch
+    /// (`patchForHeadered: name` or `patchForHeaderless: name`).
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -69,6 +72,7 @@ fn failed(path: &Path, text: impl Into<String>) -> Item {
         ok: false,
         text: text.into(),
         fixed: Vec::new(),
+        notes: Vec::new(),
     }
 }
 
@@ -103,6 +107,8 @@ pub fn run(
         }
     };
     let mut data = original.clone();
+    let snes = renome_core::rom::fixsum::snes_header(&original).is_some();
+    let mut notes = Vec::new();
     for pf in patches {
         let patch_bytes = match read(pf) {
             Ok(b) => b,
@@ -116,12 +122,27 @@ pub fn run(
             return out;
         }
         // A patch that can tell is only used on what it is for.
-        if patch::fits(&data, &patch_bytes) == Some(false) {
+        let body_fits = snes
+            && data.len() % 1024 == 512
+            && patch::fits(&data[512..], &patch_bytes) == Some(true);
+        if patch::fits(&data, &patch_bytes) == Some(false) && !body_fits {
             out.items.push(failed(pf, "patchNotFor"));
             return out;
         }
-        match patch::apply(&data, &patch_bytes) {
-            Ok(d) => data = d,
+        match patch::apply_snes(&data, &patch_bytes, snes) {
+            Ok((d, copier)) => {
+                data = d;
+                let name = pf.file_name().unwrap_or_default().to_string_lossy();
+                match copier {
+                    Some(patch::Copier::ForHeadered) => {
+                        notes.push(format!("patchForHeadered: {name}"))
+                    }
+                    Some(patch::Copier::ForHeaderless) => {
+                        notes.push(format!("patchForHeaderless: {name}"))
+                    }
+                    None => {}
+                }
+            }
             Err(e) => {
                 out.items.push(failed(pf, e));
                 return out;
@@ -160,6 +181,7 @@ pub fn run(
                 ok: true,
                 text: String::new(),
                 fixed,
+                notes,
             });
             out.made = 1;
             out.history_id = history.record_packs(Vec::new()).ok();

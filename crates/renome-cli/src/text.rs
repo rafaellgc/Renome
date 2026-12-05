@@ -2335,6 +2335,22 @@ const CLI: &[(&str, [&str; 3])] = &[
     ),
     ("patchFixed", ["corrigido", "put right", "corregido"]),
     (
+        "patchForHeadered",
+        [
+            "era para a ROM com cabeçalho de copiadora (512 bytes): aplicado assim, e a cópia fica sem o cabeçalho, como a ROM",
+            "was made for the ROM with a copier header (512 bytes): applied that way, and the copy stays without the header, like the ROM",
+            "era para la ROM con cabecera de copiadora (512 bytes): aplicado así, y la copia queda sin la cabecera, como la ROM",
+        ],
+    ),
+    (
+        "patchForHeaderless",
+        [
+            "era para a ROM sem cabeçalho de copiadora: aplicado depois do cabeçalho, que a cópia mantém",
+            "was made for the ROM without a copier header: applied after the header, which the copy keeps",
+            "era para la ROM sin cabecera de copiadora: aplicado después de la cabecera, que la copia conserva",
+        ],
+    ),
+    (
         "patchUnsupported",
         [
             "parte do patch que eu não leio (outra compressão ou tabela de códigos)",

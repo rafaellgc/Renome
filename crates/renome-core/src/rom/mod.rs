@@ -9,6 +9,7 @@ pub mod convert;
 pub mod dat;
 pub mod datmake;
 pub mod dattext;
+pub mod djw;
 pub mod export;
 pub mod filter;
 pub mod fixsum;
