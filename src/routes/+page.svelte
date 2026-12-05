@@ -414,7 +414,20 @@
   /** The latest preview asked for: an older one that comes back later is
    *  dropped (they run in the background). */
   let previewRun = 0;
+  let latestPreview: Promise<void> | null = null;
+  /** Makes the preview again. When a newer one is asked for meanwhile (a
+   *  rule switched on or off sets one off), this one waits for it: whoever
+   *  waits on it then reads the list as it is now, never an older one. */
   async function refresh() {
+    let mine = makePreview();
+    latestPreview = mine;
+    await mine;
+    while (latestPreview && latestPreview !== mine) {
+      mine = latestPreview;
+      await mine;
+    }
+  }
+  async function makePreview() {
     const run = ++previewRun;
     try {
       const picked = chosen();

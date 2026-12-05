@@ -5,6 +5,8 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
+- ROMs: the exam made after renaming in the same folder read the list from **before** the rename (switching the rules off after applying started another preview meanwhile, and the one waited for was dropped as old): the archives written again were left out and the totals said hundreds of games missing that were there. A preview waited for now waits for the newest one.
+- ROMs: archives packed or written again after a rename are followed in the list to their final file.
 - ROMs: the loose files of an incomplete game of several files (a `.cue` with only some of its `.bin`…) go together into a folder named for the game, inside the template's folder (`D/Game/`) or, with no template, inside the folder added; once the game is whole it is packed (with packing on) and the folder goes.
 - **A game's cue sheet was deleted** when it was moved to another folder with its tracks renamed to the names it gives: the lists step pointed its tracks back to the old folder (where they never were with those names), found them missing and deleted the sheet as a useless list, and the game was then not packed. A reference is now only changed for a file that was there, and the sheet of a disc image (`BINARY`/`MOTOROLA` tracks) is never rebuilt nor deleted.
 - ROMs: a game not packed because one of its files is gone is now said, instead of skipped in silence.

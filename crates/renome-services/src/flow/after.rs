@@ -2083,7 +2083,7 @@ impl Work<'_> {
                 self.out.inside += o.report.written;
                 self.out.drawn = o.report.drawn;
                 self.out.retagged.extend(o.written);
-                self.out.moved = o.moved;
+                self.out.moved.extend(o.moved);
                 let done = self.out.inside;
                 self.out.trouble("inside", done, o.report.errors);
             }
@@ -2299,14 +2299,23 @@ impl Work<'_> {
                 continue;
             }
             renome_core::rom::pack::finish(&packed);
-            // The files are in the zip now: the window takes them off its list.
-            self.out.trashed.extend(
-                packed
-                    .members
-                    .iter()
-                    .filter(|m| !m.path.exists())
-                    .map(|m| m.path.clone()),
-            );
+            // The files are in the zip now: the window's row of the first
+            // follows to the zip (the game is listed by it, and examined
+            // again as it), the others leave the list.
+            let mut gone = packed
+                .members
+                .iter()
+                .filter(|m| !m.path.exists())
+                .map(|m| m.path.clone());
+            if let Some(first) = gone.next() {
+                self.out.moved.push(renome_core::apply::Operation {
+                    from: first,
+                    to: packed.zip.clone(),
+                    copy: false,
+                    within: None,
+                });
+            }
+            self.out.trashed.extend(gone);
             self.out.rom_packs += 1;
             made.push(packed.zip.clone());
         }
@@ -2456,7 +2465,12 @@ impl Work<'_> {
                         within: None,
                     };
                     follow.push(op.clone());
-                    self.out.moved.push(op);
+                    // A row already following to this archive (a game just
+                    // packed) goes on to where it is now.
+                    match self.out.moved.iter_mut().find(|m| m.to == from) {
+                        Some(m) => m.to = g.target.clone(),
+                        None => self.out.moved.push(op),
+                    }
                 }
                 done.insert(from);
             }
