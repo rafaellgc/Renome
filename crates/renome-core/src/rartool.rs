@@ -72,8 +72,8 @@ fn named_rar(exe: &Path) -> bool {
 }
 
 /// The version the program says (`rar -iver`), when it is a RAR program:
-/// a file named as one ([`named_rar`]), not kept from running by the
-/// system ([`quarantined`]), that answers with a version within ten
+/// a file named as one (`rar`, `Rar.exe`), not kept from running by the
+/// system (macOS: downloaded and not allowed yet), that answers with a version within ten
 /// seconds (else it is stopped).
 pub fn version(exe: &Path) -> Option<String> {
     if !exe.is_file() || !named_rar(exe) || quarantined(exe) {
@@ -270,7 +270,7 @@ pub fn write(exe: &Path, path: &Path, files: &[(&str, &[u8])]) -> Result<(), Str
 /// into a new RAR 5 archive at `path` (best level), with the program
 /// `exe`. The files are linked (else copied) into a work folder beside it
 /// first, taken away after. What it holds is checked against `want` (name,
-/// size, CRC-32) when given. Errors as [`write`]'s, `rarVerify`.
+/// size, CRC-32) when given. Errors as [`write()`]'s, `rarVerify`.
 pub fn write_files(
     exe: &Path,
     path: &Path,

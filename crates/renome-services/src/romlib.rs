@@ -634,7 +634,11 @@ mod tests {
     #[test]
     fn the_folder_every_file_shares() {
         let p = |s: &str| PathBuf::from(s);
-        assert_eq!(common_folder(&[p("/a/b/c.bin"), p("/a/b/d/e.bin")]), "/a/b");
+        // Written with the system's separator (`\a\b` on Windows).
+        assert_eq!(
+            common_folder(&[p("/a/b/c.bin"), p("/a/b/d/e.bin")]),
+            p("/a/b").display().to_string()
+        );
         assert_eq!(common_folder(&[]), "");
         let totals = rom::Totals {
             games: 3,
