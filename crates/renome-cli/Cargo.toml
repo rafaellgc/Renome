@@ -1,6 +1,6 @@
 [package]
 name = "renome-cli"
-version = "0.40.0"
+version = "0.41.0"
 edition = "2024"
 license = "MIT"
 description = "Renome on the command line: the window's rules, lookups, history and options from a terminal"

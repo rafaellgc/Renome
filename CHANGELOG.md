@@ -3,7 +3,7 @@
 Release notes are written for each GitHub release. This file lists what
 changed in the code between releases and is kept for the unreleased work.
 
-## Unreleased
+## 0.41.0
 
 - **RAR program used in more places** (Options › RAR program; without one, everything works as before):
   - Comics: the details (ComicInfo.xml) are written into CBR files too, typed in the details window or from a search; only that entry changes, the pages are not compressed again and a RAR 4 stays RAR 4. Undo gives the old file back byte for byte: the RAR program writes every header again (a RAR 5 made by another program came back with the same pages but other bytes), so the archive's headers are kept in the History (a few kilobytes) and the file is put together again from them and the pages; a solid archive, whose pages the program compresses again, gets the old entry back instead. Tested on 8 real CBRs (RAR 4 and RAR 5, up to 150 MB).
