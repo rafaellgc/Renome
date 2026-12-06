@@ -19,7 +19,19 @@ pub(crate) fn update_way() -> update::Way {
 #[tauri::command]
 pub(crate) async fn rar_program(option: String) -> Option<(String, String)> {
     tauri::async_runtime::spawn_blocking(move || {
-        renome_core::rom::rartool::find(&option).map(|(p, v)| (p.to_string_lossy().into_owned(), v))
+        renome_core::rartool::find(&option).map(|(p, v)| (p.to_string_lossy().into_owned(), v))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// The RAR program the system refuses to start (downloaded and not allowed
+/// yet, on macOS), when none answers.
+#[tauri::command]
+pub(crate) async fn rar_blocked(option: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        renome_core::rartool::blocked(&option).map(|p| p.to_string_lossy().into_owned())
     })
     .await
     .ok()

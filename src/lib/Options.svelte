@@ -38,11 +38,18 @@
 
   /** The RAR program found for the option (path, version), checked as it is typed. */
   let rarFound = $state<[string, string] | null | undefined>(undefined);
+  /** The program the system will not start (macOS: downloaded, not allowed yet). */
+  let rarBlocked = $state<string | null>(null);
   $effect(() => {
     const option = settings.rarProgram ?? "";
     rarFound = undefined;
-    const timer = setTimeout(() => api.rarProgram(option).then((r) => {
-      if ((settings.rarProgram ?? "") === option) rarFound = r;
+    rarBlocked = null;
+    const timer = setTimeout(() => api.rarProgram(option).then(async (r) => {
+      // None answers: maybe macOS stops the one there (downloaded, not allowed).
+      const blocked = r ? null : await api.rarBlocked(option).catch(() => null);
+      if ((settings.rarProgram ?? "") !== option) return;
+      rarBlocked = blocked;
+      rarFound = r;
     }, () => (rarFound = null)), 300);
     return () => clearTimeout(timer);
   });
@@ -169,7 +176,7 @@
         </div>
         <span></span>
         <small>
-          {#if rarFound}<b class="good">{t("rarFound", { path: rarFound[0], v: rarFound[1] })}</b> · {:else if rarFound === null}<b class="bad">{t(settings.rarProgram?.trim() ? "rarNotThere" : "rarNotFound")}</b> · {/if}
+          {#if rarFound}<b class="good">{t("rarFound", { path: rarFound[0], v: rarFound[1] })}</b> · {:else if rarFound === null}<b class="bad">{rarBlocked ? t("rarBlocked", { path: rarBlocked }) : t(settings.rarProgram?.trim() ? "rarNotThere" : "rarNotFound")}</b> · {/if}
           {t("rarProgramHint")}
           <button class="link" onclick={() => openUrl("https://www.rarlab.com/download.htm")}>{t("rarDownload")}</button>
         </small>

@@ -53,6 +53,7 @@ pub fn needs(path: &Path, output: Output) -> bool {
         (Output::Zip, "zip") => zip_is(path, false),
         (Output::ZipZstd, "zip") => zip_is(path, true),
         (Output::SevenZ, "7z") => true,
+        (Output::Rar, "rar") => true,
         _ => false,
     }
 }
@@ -122,6 +123,7 @@ pub fn plan_files(
         let target = match o.output {
             Output::Zip | Output::ZipZstd => path.with_extension("zip"),
             Output::SevenZ => path.with_extension("7z"),
+            Output::Rar => path.with_extension("rar"),
             Output::Folders | Output::Loose => path.with_extension(""),
         };
         let name = path
@@ -282,6 +284,8 @@ pub fn plan_inside_with(
                 }
             }
             Some("7z") => Output::SevenZ,
+            // A RAR is written again only with the user's RAR program.
+            Some("rar") if crate::rartool::program().is_some() => Output::Rar,
             _ => {
                 plan.conflicts.push(conflict("rar", String::new()));
                 continue;

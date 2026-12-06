@@ -61,6 +61,10 @@ pub enum Output {
     /// console's collection is); a game of several files is a folder, as
     /// with [`Output::Folders`].
     Loose,
+    /// One RAR per game, written with the user's RAR program
+    /// ([`crate::rartool`]). Not offered as a format: only a RAR the Game
+    /// rule writes again (names inside, files left out) stays one.
+    Rar,
 }
 
 /// How a loose file or a disk image gets into a set made as folders:
@@ -718,6 +722,29 @@ fn sevenz_contents(path: &Path) -> Option<Vec<(String, u64, u32)>> {
     )
 }
 
+/// Writes the items into a RAR with the user's RAR program, then reads it
+/// back and checks every file against the size and CRC the DAT gave.
+fn write_rar(temp: &Path, items: &[PlanItem]) -> Result<bool, String> {
+    let exe = crate::rartool::program().ok_or("romInsideSkip_rar")?;
+    let files: Vec<(&str, &Path)> = items
+        .iter()
+        .map(|i| (i.name.as_str(), i.from.path.as_path()))
+        .collect();
+    let want: Vec<(String, u64, u32)> = items
+        .iter()
+        .map(|i| (i.name.clone(), i.size, i.crc32))
+        .collect();
+    crate::rartool::write_files(&exe, temp, &files, Some(&want))
+        .map(|()| true)
+        .map_err(|e| {
+            if e == "rarVerify" {
+                "romRebuildVerify".into()
+            } else {
+                e
+            }
+        })
+}
+
 /// Writes the items into a 7z, then reads it back and checks every file
 /// against the size and CRC the DAT gave.
 fn write_sevenz(
@@ -811,6 +838,7 @@ fn action_for(target: &Path, output: Output, items: &[PlanItem]) -> Action {
                 .collect(),
         ),
         (Output::SevenZ, false) => sevenz_contents(target),
+        (Output::Rar, false) => crate::rartool::contents(target),
         (Output::Loose, false) => match items {
             [i] if i.disk => return disk_action(target, i),
             [i] => file_sum(target).map(|(size, crc)| vec![(i.name.clone(), size, crc)]),
@@ -1233,6 +1261,7 @@ pub fn plan(
                 Output::Zip | Output::ZipZstd => folder.join(format!("{file}.zip")),
                 Output::Folders => folder.join(&file),
                 Output::SevenZ => folder.join(format!("{file}.7z")),
+                Output::Rar => folder.join(format!("{file}.rar")),
                 Output::Loose => folder.join(&items[0].name),
             };
             if !taken.insert(PathBuf::from(target.to_string_lossy().to_lowercase())) {
@@ -1708,6 +1737,7 @@ pub fn run(
                     .map(|p| p.is_some())
             }
             Output::SevenZ => write_sevenz(&temp, &g.items, cancelled),
+            Output::Rar => write_rar(&temp, &g.items),
             Output::Loose => match g.items.as_slice() {
                 [i] if i.disk => place_disk(o.link, &i.from.path, &temp, i.size, i.sha1),
                 [i] if linkable(o.link, i) => {
@@ -1921,9 +1951,11 @@ pub fn run(
                 }
                 match g.output.unwrap_or(o.output) {
                     _ if g.disk => created.push(g.target.clone()),
-                    Output::Zip | Output::ZipZstd | Output::SevenZ | Output::Loose => {
-                        created.push(g.target.clone())
-                    }
+                    Output::Zip
+                    | Output::ZipZstd
+                    | Output::SevenZ
+                    | Output::Rar
+                    | Output::Loose => created.push(g.target.clone()),
                     Output::Folders => {
                         for i in &g.items {
                             created.push(g.target.join(&i.name));

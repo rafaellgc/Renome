@@ -23,7 +23,6 @@ pub mod pack;
 pub mod patch;
 pub mod playlist;
 pub mod quarantine;
-pub mod rartool;
 pub mod rebuild;
 pub mod rule;
 pub mod scan;

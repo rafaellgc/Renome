@@ -73,7 +73,7 @@ export type Rule =
     }
   | { type: "comic"; template: string; colonAs: string; series: string; source: ComicSource; folders: boolean; folderTemplate: string; seriesByFolder: boolean; writeInfo: boolean; cleanInfo: boolean; convert: boolean; original: "keep" | "delete"; drawPdfPages: boolean; pageSize: number; missing: boolean; barcode: boolean; skipPublishers: string; ebook: ComicFormat; device: ComicDevice; model: string;
       /** CBZ with the pictures made smaller (longer side `reduceSide`, `pageQuality`, `pageFormat`); `renumber`: pages named 001, 002… with the lossless CBZ. */
-      reduce: boolean; renumber: boolean; reduceSide: number; pageQuality: number; pageFormat: "" | "webp" | "avif";
+      reduce: boolean; renumber: boolean; keepCbr: boolean; reduceSide: number; pageQuality: number; pageFormat: "" | "webp" | "avif";
       /** The reader opens more formats with another reading program on it (KOReader, an app). */
       otherReaderApps: boolean; crop: boolean;
       /** Screen of a custom reader. */
@@ -717,6 +717,8 @@ export interface ApplyReport {
   copiesRemoved?: number;
   /** Files the entry made that undo deleted. */
   createdRemoved?: number;
+  /** Files whose content (tags, details, a conversion) undo put back. */
+  contentsRestored?: number;
   /** Stopped before the end. */
   stopped?: boolean;
   /** Where each file of the list went (old path, new path). */

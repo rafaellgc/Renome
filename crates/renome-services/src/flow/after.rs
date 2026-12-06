@@ -215,7 +215,8 @@ pub fn rom_direct(rules: &[Value], preview: &Preview) -> HashSet<PathBuf> {
             i.rom.as_ref().is_some_and(|r| {
                 r.fate == renome_core::rom::Fate::Identified
                     && if is_archive_name(&i.path) {
-                        (!r.inside.is_empty() || !r.sheets.is_empty()) && ext(&i.path) != "rar"
+                        (!r.inside.is_empty() || !r.sheets.is_empty())
+                            && (ext(&i.path) != "rar" || renome_core::rartool::program().is_some())
                             || format.is_some_and(|f| renome_core::rom::convert::needs(&i.path, f))
                     } else {
                         // A loose ROM written as the DAT's file.
@@ -370,6 +371,7 @@ fn rom_convert_count(files: &[PathBuf], format: renome_core::rom::rebuild::Outpu
         .filter(|p| match format {
             Output::Zip | Output::ZipZstd => ext(p) != "zip",
             Output::SevenZ => ext(p) != "7z",
+            Output::Rar => ext(p) != "rar",
             Output::Folders | Output::Loose => true,
         })
         .count()
@@ -556,6 +558,7 @@ impl Rewrite {
             let ext = match g.output {
                 Some(Output::Zip | Output::ZipZstd) => Some("zip"),
                 Some(Output::SevenZ) => Some("7z"),
+                Some(Output::Rar) => Some("rar"),
                 Some(Output::Folders) => Some(""),
                 Some(Output::Loose) | None => None,
             };
@@ -1401,7 +1404,8 @@ pub fn counts(rules: &[Value], preview: &Preview, chosen: &Chosen) -> Counts {
     c
 }
 
-/// What the comic rule writes into a comic (CBZ): its ComicInfo.xml (or
+/// What the comic rule writes into a comic (CBZ, or CBR with a RAR
+/// program): its ComicInfo.xml (or
 /// takes it out), a conversion to CBZ, an e-book made of it.
 fn comic_job(rule: &Opts, chosen: &Chosen, p: &Pair) -> Option<InsideJob> {
     let named = chosen.comics.get(p.from);
@@ -1488,7 +1492,7 @@ fn comic_job(rule: &Opts, chosen: &Chosen, p: &Pair) -> Option<InsideJob> {
         job.ebook = serde_json::from_value(ebook).unwrap_or_default();
         return Some(job);
     }
-    let cbz = ext(&p.to) == "cbz";
+    let cbz = renome_core::inside::comic_takes_details(&ext(&p.to));
     let writes =
         write_info && named.is_some() && (p.renamed || p.item.retag || (clean_info && p.item.junk));
     if !(convert || (cbz && (writes || clears))) {
@@ -2128,8 +2132,9 @@ impl Work<'_> {
     /// again with the DAT's names (and without the files no DAT knows), in
     /// the run's format when there is one, each where it goes (see
     /// [`Rewrite`]; one History entry of their own: undo takes them back).
-    /// A RAR cannot be written and is left as it is. The archives
-    /// rewritten, as they were.
+    /// A RAR is written again (as a RAR) only with the user's RAR program;
+    /// without one it is left as it is. The archives rewritten, as they
+    /// were.
     fn rom_inside(
         &mut self,
         jobs: Vec<(PathBuf, Vec<(String, String)>)>,

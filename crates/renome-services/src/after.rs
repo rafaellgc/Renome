@@ -940,7 +940,7 @@ fn comic_to_ebook(
     use renome_core::comicbook;
     // Already as asked (a CBZ renumbered, or with small pictures, before):
     // not written again.
-    if to == comicbook::Format::Cbz && comicbook::is_plain_done(&job.path, &job.ebook) {
+    if to.is_archive() && comicbook::is_plain_done(&job.path, &job.ebook) {
         return Ok((None, None));
     }
     let original = job.convert.unwrap_or(renome_core::convert::Original::Keep);

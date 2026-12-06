@@ -943,6 +943,22 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "shownCreated",
+        [
+            "Criados (desfazer os apaga):",
+            "Created (undo deletes them):",
+            "Creados (deshacer los borra):",
+        ],
+    ),
+    (
+        "shownChanged",
+        [
+            "Alterados (desfazer devolve o que tinham):",
+            "Changed (undo puts back what they held):",
+            "Modificados (deshacer devuelve lo que tenían):",
+        ],
+    ),
+    (
         "noEntry",
         [
             "Não há entrada {id} no Histórico.",
@@ -1598,6 +1614,22 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "cbrNoRar",
+        [
+            "{n} CBR [fica|ficam] com os dados antigos: sem um programa RAR (opção rarProgram), os dados só são gravados num CBR convertido para CBZ (convert=true)",
+            "{n} CBR file(s) keep their old details: without a RAR program (option rarProgram), details are written only into a CBR converted to CBZ (convert=true)",
+            "{n} CBR [queda|quedan] con los datos antiguos: sin un programa RAR (opción rarProgram), los datos solo se graban en un CBR convertido a CBZ (convert=true)",
+        ],
+    ),
+    (
+        "rarBlocked",
+        [
+            "o macOS não deixa {path} abrir, porque veio da internet: libere-o em Ajustes do Sistema › Privacidade e Segurança (“Abrir mesmo assim”) ou rode: xattr -d com.apple.quarantine {path}",
+            "macOS does not let {path} open, because it came from the internet: allow it in System Settings › Privacy & Security (“Open Anyway”) or run: xattr -d com.apple.quarantine {path}",
+            "macOS no deja abrir {path}, porque vino de internet: permítalo en Ajustes del Sistema › Privacidad y Seguridad (“Abrir igualmente”) o ejecute: xattr -d com.apple.quarantine {path}",
+        ],
+    ),
+    (
         "leftDoubtful",
         [
             "{n} arquivo(s) com dúvida [ficou|ficaram] como [estava|estavam] (use --choose ask ou --pick).",
@@ -2028,9 +2060,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "cmdRomInside",
         [
-            "Dá aos arquivos de dentro dos zips e 7z identificados os nomes do DAT, regravando cada arquivo no lugar (o antigo vai para uma pasta; entra no Histórico)",
-            "Gives the files inside the identified zips and 7z the names of the DAT, writing each archive again in place (the old one goes to a folder; it goes into the History)",
-            "Da a los archivos de dentro de los zip y 7z identificados los nombres del DAT, regrabando cada archivo en su sitio (el antiguo va a una carpeta; entra en el Historial)",
+            "Dá aos arquivos de dentro dos zips e 7z (e RAR, com um programa RAR) identificados os nomes do DAT, regravando cada arquivo no lugar (o antigo vai para uma pasta; entra no Histórico)",
+            "Gives the files inside the identified zips and 7z (and RAR, with a RAR program) the names of the DAT, writing each archive again in place (the old one goes to a folder; it goes into the History)",
+            "Da a los archivos de dentro de los zip y 7z (y RAR, con un programa RAR) identificados los nombres del DAT, regrabando cada archivo en su sitio (el antiguo va a una carpeta; entra en el Historial)",
         ],
     ),
     (
@@ -2060,9 +2092,9 @@ const CLI: &[(&str, [&str; 3])] = &[
     (
         "romConvert_rar",
         [
-            "um RAR não pode ser regravado: converta antes",
-            "a RAR cannot be written: convert it first",
-            "un RAR no se puede regrabar: conviértelo antes",
+            "um RAR só é regravado com um programa RAR (opção rarProgram): converta antes ou aponte o programa",
+            "a RAR is written again only with a RAR program (option rarProgram): convert it first or point to the program",
+            "un RAR solo se regraba con un programa RAR (opción rarProgram): conviértalo antes o indique el programa",
         ],
     ),
     (

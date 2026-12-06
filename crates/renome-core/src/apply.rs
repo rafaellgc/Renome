@@ -90,6 +90,9 @@ pub struct ApplyReport {
     pub copies_removed: usize,
     /// Files the entry had made (beside the renamed ones) that undo deleted.
     pub created_removed: usize,
+    /// On undo: files whose content (tags, details, a conversion) was put
+    /// back.
+    pub contents_restored: usize,
     /// Stopped before the end: the files not reached stay as they were.
     pub stopped: bool,
     /// Where each file of the list went (see [`Follow`]), for what was
@@ -1010,6 +1013,18 @@ fn err(op: &Operation, kind: ErrorKind, detail: String) -> OpError {
     }
 }
 
+/// What a History entry did ([`History::show`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Shown {
+    pub undone: bool,
+    pub renamed: Vec<Operation>,
+    /// Files it made (undo takes them away).
+    pub created: Vec<PathBuf>,
+    /// Files whose content it changed, keeping their name (undo puts it
+    /// back).
+    pub changed: Vec<PathBuf>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Journal {
     created: DateTime<Local>,
@@ -1559,6 +1574,31 @@ impl History {
         Ok(self.read(id)?.ops)
     }
 
+    /// What an entry did, to show it: what it renamed, made and changed
+    /// (what is left to undo, when partly undone).
+    pub fn show(&self, id: &str) -> Result<Shown, String> {
+        let j = self.read(id)?;
+        let mut created: Vec<PathBuf> = j.extra_files.clone();
+        created.extend(j.packs.iter().map(|p| p.zip.clone()));
+        created.extend(j.follow.iter().map(|o| o.to.clone()));
+        let mut changed: Vec<PathBuf> = j.tags.iter().map(|b| b.path.clone()).collect();
+        changed.extend(j.lists.iter().map(|(p, _)| p.clone()));
+        for v in [&mut created, &mut changed] {
+            v.sort();
+            v.dedup();
+        }
+        // A file both renamed and changed is told once, as renamed.
+        let renamed: std::collections::HashSet<&Path> =
+            j.ops.iter().map(|o| o.to.as_path()).collect();
+        changed.retain(|p| !renamed.contains(p.as_path()) && !created.contains(p));
+        Ok(Shown {
+            undone: j.undone,
+            renamed: j.ops.clone(),
+            created,
+            changed,
+        })
+    }
+
     /// A history entry for files created without any rename (metadata for
     /// movies whose names were already right), so undo deletes them.
     pub fn record_files(&self, paths: &[PathBuf]) -> Result<String, String> {
@@ -1797,7 +1837,9 @@ impl History {
         let pack_errors = restore_packs(&mut j);
         let copies = remove_copies(&mut j);
         let backups = self.backups(id)?;
+        let changed = j.tags.len();
         let (errors, stopped) = self.restore_tags(id, &mut j, &backups, hooks, tags);
+        let contents_restored = changed - j.tags.len();
         restore_lists(&mut j, &backups);
         if j.lists.is_empty() && j.tags.is_empty() {
             let _ = fs::remove_dir_all(&backups);
@@ -1810,6 +1852,7 @@ impl History {
                 kept: copies.kept,
                 copies_removed: copies.removed,
                 created_removed,
+                contents_restored,
                 ..ApplyReport::default()
             };
             j.failed = report.errors.len();
@@ -1833,6 +1876,7 @@ impl History {
         report.kept = copies.kept;
         report.copies_removed = copies.removed;
         report.created_removed = created_removed;
+        report.contents_restored = contents_restored;
         // The list goes back to the originals.
         report
             .done

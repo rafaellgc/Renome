@@ -30,8 +30,12 @@ fn name(p: &Path) -> String {
 pub fn undone(r: &ApplyReport) -> Vec<Line> {
     let restored = r.done.iter().filter(|op| !op.copy).count();
     let mut out = Vec::new();
-    if restored > 0 || (r.copies_removed == 0 && r.created_removed == 0) {
+    if restored > 0 || (r.copies_removed == 0 && r.created_removed == 0 && r.contents_restored == 0)
+    {
         out.push(line("restoredN", restored));
+    }
+    if r.contents_restored > 0 {
+        out.push(line("contentsRestoredN", r.contents_restored));
     }
     if r.copies_removed > 0 {
         out.push(line("copiesRemovedN", r.copies_removed));
@@ -408,6 +412,14 @@ mod tests {
         };
         let keys: Vec<_> = undone(&r).iter().map(|l| (l.key, l.n)).collect();
         assert_eq!(keys, [("createdRemovedN", 2)]);
+        // Only contents put back (details written into comics): no "0
+        // restored" either.
+        let r = ApplyReport {
+            contents_restored: 3,
+            ..ApplyReport::default()
+        };
+        let keys: Vec<_> = undone(&r).iter().map(|l| (l.key, l.n)).collect();
+        assert_eq!(keys, [("contentsRestoredN", 3)]);
     }
 
     #[test]

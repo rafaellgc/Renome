@@ -216,16 +216,9 @@ pub fn run(
 }
 
 /// The RAR program the options point to, or the one found where it is
-/// usually installed (`renome_core::rom::rartool`), and its version.
+/// usually installed (`renome_core::rartool`), and its version.
 pub fn rar_program() -> Option<(PathBuf, String)> {
-    let option = crate::read_settings_file()
-        .and_then(|s| {
-            s.get("rarProgram")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-        })
-        .unwrap_or_default();
-    renome_core::rom::rartool::find(&option)
+    renome_core::rartool::find(&crate::rar_option())
 }
 
 /// [`run`], with the RAR program to write a RAR archive with (`None`: a
@@ -499,7 +492,7 @@ mod tests {
 
     #[test]
     fn a_rom_in_a_rar_stays_in_a_rar_with_a_rar_program() {
-        let Some((exe, _)) = renome_core::rom::rartool::find("") else {
+        let Some((exe, _)) = renome_core::rartool::find("") else {
             return;
         };
         let d = tempfile::tempdir().unwrap();

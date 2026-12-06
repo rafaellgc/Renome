@@ -1628,6 +1628,26 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   clears the catalogue id. With "Write the details" they are written to
   `ComicInfo.xml` with no Web address and not as manga. Clear and removing
   files forget them; Ctrl+Z after those brings them back with the rest.
+- CBR files take details too when there is a RAR program
+  (`inside::comic_writable`, `inside::comic_takes_details` for the plan
+  and the after-rename jobs): `comic_entry` reads the RAR with libarchive,
+  and the entry is written or taken out by `rartool::put` (the program's
+  `a`/`d` on a copy beside it; the other entries are not compressed again
+  and a RAR 4 stays RAR 4; the copy is read back whole, every other file
+  as it was, before it takes the file's place). Undo (`inside::restore`)
+  first makes the archive again byte for byte: before the write,
+  `rartool::recipe` keeps (in the entry's folder, `Entry.rar`) every
+  block's header, small data areas (64 KiB or less) whole and larger ones
+  by length and xxh3, and the whole file's length and hash;
+  `rartool::rebuild` cuts the archive now into blocks (RAR 4 and RAR 5
+  headers read for their sizes only), finds each large data area by
+  length and hash, writes the old file beside it and keeps it only when
+  its length and hash are the old ones. When it cannot (a solid archive,
+  whose files the program compresses again), the entry alone is put back
+  with the program, as before. `rartool::program` reads the option
+  through `rartool::set_option_source` (set by
+  `renome_services::init_sheet_index` at start), keeping the answer two
+  seconds so a list of comics does not run the program for each.
 - "Remove the ComicInfo.xml from CBZ files" (`cleanInfo`, off by
   default; core `clean_info` marks such rows `junk`): without "Write the
   details", after renaming, the `ComicInfo.xml` of each CBZ of the rule
@@ -1667,7 +1687,14 @@ The book rule's option `audiobooks` (TS only, default on) takes audio files
   made again (`Image`, `ImageSize`, `ImageWidth`, `ImageHeight`, the old
   marks by the old page index in natural order, `Type="FrontCover"` on
   the first when no page has it; none carried over for joined volumes)
-  and the file is made when it had none. A plain run is done also for a
+  and the file is made when it had none. `keepCbr` (shown with "Reduced
+  CBZ", or "Lossless CBZ" with `renumber`): `rules::kept_cbr` makes the
+  target `comicbook::Format::Cbr` for a file whose content is RAR when
+  there is a RAR program (`rartool::program`), so the name keeps `.cbr`
+  and `comicbook::convert` writes it in place (`write_cbr`: the CBZ made
+  as always, its files written into a RAR 5 by the program, read back and
+  compared; the old file kept for undo); `is_plain_done` reads a RAR too.
+  The e-book CBZ (`ebook` = `cbz`) is not kept. A plain run is done also for a
   comic the rule does not rename, and skipped when
   `comicbook::is_plain_done` finds the CBZ as asked (pages numbered, only
   `ComicInfo.xml` besides, a list of that many pages, none over the
@@ -2906,7 +2933,11 @@ are preferred to archived ones.
     (`History::add_moved`), so undo brings it back there but not the
     original content (it is in the trash); copied, it is never touched.
     `convert::plan_inside` makes the plan (`GamePlan.output` keeps the
-    archive's own format: zip, zip with Zstandard, 7z) and
+    archive's own format: zip, zip with Zstandard, 7z, and RAR when there
+    is a RAR program, `rebuild::Output::Rar`: written by
+    `rartool::write_files` from the staged files, read back and checked
+    against the DAT's sizes and CRCs; never offered as a format; without a
+    program a RAR is a conflict `rar`, left as it is) and
     `rebuild::run` rewrites each in place. CLI `rom rename-inside`; the
     card's button, shown after a scan only when there is something to fix,
     counts the archives and opens `RomInside.svelte`, which asks for the
@@ -3003,11 +3034,15 @@ are preferred to archived ones.
   `patchArchiveMany: names`. The copy is an archive of the same kind
   (zip: deflate 9, fixed date; 7z: the crate's default) with every file in
   the same order and the patched one renamed with the patches' tags. RAR is written
-  only with the user's RAR program (`rom::rartool`: option `rarProgram`,
+  only with the user's RAR program (`rartool`: option `rarProgram`,
   the program, its folder or WinRAR.exe beside Rar.exe; empty: the usual
-  install places, then `PATH`; it must answer `-iver`): the files are put
-  in a work folder beside the target and added with `a -idq -m5 -ma5
-  -scfl` from a UTF-8 list; without one it is written as zip
+  install places, then `PATH`; only a file named `rar`/`Rar.exe` is run (on macOS, not one marked `com.apple.quarantine` without the user-approved flag 0x40: `rartool::blocked`, the Options' `rarBlocked`),
+  and it must answer `-iver` within ten seconds): the files are put
+  in a work folder beside the target (on Windows, for a path of 240
+  characters or more, in the temporary folder, and the result copied
+  back: `Rar.exe` cannot be started in such a folder nor update an
+  archive there) and added with `a -idq -m5 -ma5 -scfl` from a UTF-8 list
+  (names inside folders with `\` on Windows); without one it is written as zip
   (`patchRarAsZip` note). The window's Options show what was found
   (`rar_program`). Written to `.renome-new`, read
   back whole and compared before the rename (`patchArchiveVerify`).

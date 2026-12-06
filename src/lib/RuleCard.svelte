@@ -909,6 +909,9 @@
         {#if applies("renumber")}
           <label class="check sub"><input type="checkbox" bind:checked={r.renumber} /> <span>{label("renumber")}<small>{optHint("renumber")}</small></span></label>
         {/if}
+        {#if applies("keepCbr")}
+          <label class="check sub"><input type="checkbox" bind:checked={r.keepCbr} /> <span>{label("keepCbr")}<small>{optHint("keepCbr")}</small></span></label>
+        {/if}
         {#if applies("reduceSide")}
           <label class="sub" title={t("comicReduceSideHint")}>{label("reduceSide")}
             <input type="number" list="reduce-sides" {...lim("reduceSide")} bind:value={r.reduceSide} />

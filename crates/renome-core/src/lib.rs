@@ -62,6 +62,7 @@ pub(crate) mod pages;
 pub mod photos;
 pub mod plan;
 pub mod playlists;
+pub mod rartool;
 pub mod readers;
 pub mod repeated;
 pub mod rom;

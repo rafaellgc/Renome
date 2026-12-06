@@ -124,33 +124,49 @@ pub fn history(m: &ArgMatches) -> Result<Exit, String> {
             let id = s
                 .get_one::<String>("id")
                 .expect("required by the argument parser");
-            let ops = h.operations(id).map_err(|_| t("noEntry", &[("id", id)]))?;
-            if ops.is_empty() && !out::json() {
-                out::note(&t("undone", &[]));
-            }
+            let shown = h.show(id).map_err(|_| t("noEntry", &[("id", id)]))?;
             if out::json() {
-                println!("{}", serde_json::to_string_pretty(&ops).unwrap_or_default());
-            } else {
-                // By folder, as the list shows them; the whole new path
-                // when the file went to another folder.
-                let mut last: Option<std::path::PathBuf> = None;
-                for op in ops {
-                    let dir = op.from.parent().map(Path::to_path_buf).unwrap_or_default();
-                    if last.as_ref() != Some(&dir) {
-                        println!("{}", out::bold(&out::path(&dir)));
-                        last = Some(dir.clone());
-                    }
-                    let name = |p: &Path| {
-                        p.file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default()
-                    };
-                    let to = if op.to.parent() == Some(dir.as_path()) {
-                        name(&op.to)
-                    } else {
-                        out::path(&op.to)
-                    };
-                    println!("  {} → {}", name(&op.from), out::green(&to));
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&shown).unwrap_or_default()
+                );
+                return Ok(Exit::Done);
+            }
+            if shown.undone {
+                out::note(&t("undone", &[]));
+                return Ok(Exit::Done);
+            }
+            // By folder, as the list shows them; the whole new path when
+            // the file went to another folder.
+            let name = |p: &Path| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            };
+            let mut last: Option<std::path::PathBuf> = None;
+            for op in &shown.renamed {
+                let dir = op.from.parent().map(Path::to_path_buf).unwrap_or_default();
+                if last.as_ref() != Some(&dir) {
+                    println!("{}", out::bold(&out::path(&dir)));
+                    last = Some(dir.clone());
+                }
+                let to = if op.to.parent() == Some(dir.as_path()) {
+                    name(&op.to)
+                } else {
+                    out::path(&op.to)
+                };
+                println!("  {} → {}", name(&op.from), out::green(&to));
+            }
+            for (key, list) in [
+                ("shownCreated", &shown.created),
+                ("shownChanged", &shown.changed),
+            ] {
+                if list.is_empty() {
+                    continue;
+                }
+                println!("{}", out::bold(&t(key, &[])));
+                for p in list {
+                    println!("  {}", out::path(p));
                 }
             }
         }

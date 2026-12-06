@@ -63,6 +63,7 @@ pub fn preview_or_apply(
         .collect();
     if !out::json() {
         warn_reader_limits(&rules_on);
+        warn_cbr_without_rar(&rules_on, &preview, &view);
     }
     let missing = match &found {
         Some(f) if m.get_flag("missing") || m.contains_id("missing-csv") => {
@@ -375,6 +376,38 @@ fn warn_reader_limits(rules_on: &[Value]) {
                     ],
                 )));
             }
+        }
+    }
+}
+
+/// CBR files the comic rule found details for, with `writeInfo` on, that
+/// are not converted and keep their old details because there is no RAR
+/// program (the window's option hint says so); and, on macOS, a `rar`
+/// there that the system does not let start.
+fn warn_cbr_without_rar(rules_on: &[Value], preview: &Preview, view: &View) {
+    let writes = rules_on
+        .iter()
+        .any(|r| r["type"] == "comic" && r["writeInfo"] == true);
+    if !writes || renome_core::rartool::program().is_some() {
+        return;
+    }
+    let n = preview
+        .items
+        .iter()
+        .filter(|i| {
+            !i.is_dir
+                && i.path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("cbr"))
+                && !i.convert
+                && i.comic_to.is_none()
+                && view.comics.contains_key(&i.path)
+        })
+        .count();
+    if n > 0 {
+        out::note(&out::yellow(&t("cbrNoRar", &[("n", &n)])));
+        if let Some(p) = renome_core::rartool::blocked(&renome_services::rar_option()) {
+            out::note(&out::yellow(&t("rarBlocked", &[("path", &p.display())])));
         }
     }
 }

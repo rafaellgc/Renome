@@ -225,10 +225,19 @@ pub static ANSWERS: std::sync::LazyLock<renome_core::answers::Store> =
 
 /// The hashes of ROM files kept between runs (in the cache folder).
 /// Tells the sheets' library where to keep what it read of the sheets, so
-/// the next scan looks them up instead of reading them again. Called once
-/// when the program starts.
+/// the next scan looks them up instead of reading them again; and where
+/// the RAR program's option is read from. Called once when the program
+/// starts.
 pub fn init_sheet_index() {
     renome_core::rom::sheets::set_index_file(cache_root().join("roms").join("sheets.json"));
+    renome_core::rartool::set_option_source(rar_option);
+}
+
+/// The RAR program option as saved (empty: looked for).
+pub fn rar_option() -> String {
+    read_settings_file()
+        .and_then(|s| s.get("rarProgram")?.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 pub fn rom_hashes() -> renome_core::rom::HashStore {

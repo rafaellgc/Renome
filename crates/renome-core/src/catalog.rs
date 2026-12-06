@@ -1050,6 +1050,13 @@ pub const RULES: &[RuleSpec] = &[
                 Some("comicReduceHint"),
             ),
             o(
+                "keepCbr",
+                Kind::Bool,
+                NO,
+                "comicKeepCbr",
+                Some("comicKeepCbrHint"),
+            ),
+            o(
                 "reduceSide",
                 Kind::Int {
                     min: 64,
@@ -1592,6 +1599,11 @@ pub fn hidden(rule: &Value) -> Vec<&'static str> {
             // that is made smaller, or the e-book CBZ, has a quality and
             // a format of pictures.
             unless(on("convert") && !ebook && !reduce, &["renumber"]);
+            // Only the CBZ renumbered or made smaller can stay a CBR.
+            unless(
+                !ebook && (reduce || (on("convert") && on("renumber"))),
+                &["keepCbr"],
+            );
             unless(reduce && !ebook, &["reduceSide"]);
             unless(
                 (reduce && !ebook) || text("ebook") == "cbz",

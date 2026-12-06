@@ -232,7 +232,7 @@ fn write_raw(
                     .iter()
                     .map(|m| (m.name.as_str(), m.data.as_slice()))
                     .collect();
-                super::rartool::write(exe, path, &files)
+                crate::rartool::write(exe, path, &files)
             }
             None => Err("RAR is written only with a RAR program".into()),
         },
@@ -292,7 +292,7 @@ mod tests {
         assert!(write(&dir.path().join("a.rar"), Kind::Rar, &members(), None).is_err());
         assert!(!dir.path().join("a.rar").exists());
         // With a RAR program, when this machine has one.
-        if let Some((exe, _)) = super::super::rartool::find("") {
+        if let Some((exe, _)) = crate::rartool::find("") {
             let p = dir.path().join("b.rar");
             write(&p, Kind::Rar, &members(), Some(&exe)).unwrap();
             assert_eq!(read_all(&p, 1 << 30).unwrap(), (Kind::Rar, members()));

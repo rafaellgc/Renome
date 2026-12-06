@@ -495,6 +495,10 @@ pub enum Rule {
         /// pictures left as they are.
         #[serde(default)]
         renumber: bool,
+        /// A CBR renumbered or made smaller stays a CBR (written with the
+        /// user's RAR program; without one it becomes a CBZ).
+        #[serde(default)]
+        keep_cbr: bool,
     },
     /// Names photos and videos by when they were taken (see
     /// [`crate::photos`]); files without a date are left alone.
@@ -939,7 +943,7 @@ impl Pipeline {
 
     /// A comic rule makes comics e-books: the format, how, and whether it
     /// draws PDF pages.
-    pub fn comic_ebook(&self) -> Option<(crate::comicbook::Format, bool)> {
+    pub fn comic_ebook(&self) -> Option<(crate::comicbook::Format, bool, bool)> {
         self.steps.iter().find_map(|s| match s {
             Compiled::Plain(Rule::Comic {
                 ebook,
@@ -947,8 +951,10 @@ impl Pipeline {
                 convert,
                 reduce,
                 renumber,
+                keep_cbr,
                 ..
-            }) => comic_target(ebook, *convert, *reduce, *renumber).map(|t| (t, *draw_pages)),
+            }) => comic_target(ebook, *convert, *reduce, *renumber)
+                .map(|t| (t, *draw_pages, *keep_cbr && ebook_target(ebook).is_none())),
             _ => None,
         })
     }
@@ -1813,12 +1819,14 @@ fn comic_rule(rule: &Rule, stem: &mut String, ext: &mut String, ctx: &Ctx) {
         ebook,
         reduce,
         renumber,
+        keep_cbr,
         ..
     } = rule
     else {
         return;
     };
-    let target = comic_target(ebook, *convert, *reduce, *renumber);
+    let target = comic_target(ebook, *convert, *reduce, *renumber)
+        .map(|t| kept_cbr(ctx.file, t, *keep_cbr && ebook_target(ebook).is_none()));
     // One conversion at a time: a rule that names an e-book format (or
     // makes the pictures smaller) makes that, whatever else it was saved
     // with.
@@ -1967,6 +1975,27 @@ pub fn converts(file: &crate::files::FileEntry, draw: bool) -> bool {
     }
     matches!(ext.as_str(), "cbz" | "cbr" | "cb7" | "cbt")
         && kind.and_then(|k| k.comic).is_some_and(|c| c != "cbz")
+}
+
+/// The format a comic is made in: a CBR renumbered or made smaller stays
+/// a CBR when the rule keeps CBRs (`keep`) and there is a RAR program;
+/// else `t`.
+pub fn kept_cbr(
+    file: &crate::files::FileEntry,
+    t: crate::comicbook::Format,
+    keep: bool,
+) -> crate::comicbook::Format {
+    use crate::comicbook::Format;
+    if t == Format::Cbz
+        && keep
+        && !file.is_dir
+        && file.kind().and_then(|k| k.comic) == Some("cbr")
+        && crate::rartool::program().is_some()
+    {
+        Format::Cbr
+    } else {
+        t
+    }
 }
 
 /// The e-book format a comic rule's `ebook` names.

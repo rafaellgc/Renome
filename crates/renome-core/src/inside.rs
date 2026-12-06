@@ -2,7 +2,9 @@
 //! CBZ and the OPF of an EPUB. The archive is written again beside the
 //! file with every other entry copied as it is (pages are not compressed
 //! again), then takes the file's place; what the entry held is kept for
-//! undo, like a song's tags (see [`crate::tagwrite`]).
+//! undo, like a song's tags (see [`crate::tagwrite`]). A CBR (RAR) is
+//! written the same way, only through the user's RAR program
+//! ([`crate::rartool`]): without one it is not writable.
 
 use crate::files::ext_of;
 use std::fs::{self, File};
@@ -26,6 +28,12 @@ pub struct Entry {
     /// The file (in the history's folder) with its old content; `None`
     /// when the entry was added.
     pub old: Option<String>,
+    /// For a RAR archive, the file (in the history's folder) with how to
+    /// make it again byte for byte ([`crate::rartool::recipe`]): the RAR
+    /// program writes every header again, so taking the entry out would
+    /// give the same files but not the same archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rar: Option<String>,
 }
 
 const INFO: &str = "ComicInfo.xml";
@@ -41,9 +49,21 @@ fn is_zip(path: &Path) -> bool {
         && (head == *b"PK\x03\x04" || head == *b"PK\x05\x06")
 }
 
-/// Comics whose details can be written: CBZ files that are zips.
+/// Comics whose details can be written: CBZ files that are zips, and CBR
+/// files that are RARs when there is a RAR program.
 pub fn comic_writable(path: &Path) -> bool {
-    ext_of(path) == "cbz" && is_zip(path)
+    match ext_of(path).as_str() {
+        "cbz" => is_zip(path),
+        "cbr" => crate::rartool::is_rar(path) && crate::rartool::program().is_some(),
+        _ => false,
+    }
+}
+
+/// Whether a comic with this extension takes details written into it
+/// (CBZ; CBR when there is a RAR program), by its name only.
+pub fn comic_takes_details(ext: &str) -> bool {
+    ext.eq_ignore_ascii_case("cbz")
+        || (ext.eq_ignore_ascii_case("cbr") && crate::rartool::program().is_some())
 }
 
 /// Books whose details can be written: EPUB files.
@@ -99,6 +119,10 @@ fn now() -> zip::DateTime {
 /// or last when it is new), or without it for `None`; the other entries
 /// and the archive's comment are copied as they are.
 fn rewrite(path: &Path, name: &str, data: Option<&[u8]>) -> Result<(), String> {
+    if crate::rartool::is_rar(path) {
+        let exe = crate::rartool::program().ok_or("comicUnsupported")?;
+        return crate::rartool::put(&exe, path, name, data);
+    }
     let tmp = temp_of(path);
     let written = (|| -> Result<(), String> {
         let err = broken;
@@ -152,13 +176,30 @@ fn rewrite(path: &Path, name: &str, data: Option<&[u8]>) -> Result<(), String> {
 
 /// Keeps an entry's old content in `store`; returns the file's name.
 fn keep(text: &str, store: &Path) -> Result<String, String> {
+    keep_bytes(text.as_bytes(), "txt", store)
+}
+
+/// Keeps `data` in `store`, named by its hash and `ext`; returns the
+/// file's name.
+fn keep_bytes(data: &[u8], ext: &str, store: &Path) -> Result<String, String> {
     fs::create_dir_all(store).map_err(|e| e.to_string())?;
-    let file = format!("{:016x}.txt", xxhash_rust::xxh3::xxh3_64(text.as_bytes()));
+    let file = format!("{:016x}.{ext}", xxhash_rust::xxh3::xxh3_64(data));
     let at = store.join(&file);
     if !at.exists() {
-        fs::write(&at, text).map_err(|e| e.to_string())?;
+        fs::write(&at, data).map_err(|e| e.to_string())?;
     }
     Ok(file)
+}
+
+/// For a RAR archive, how to make it again as it is now
+/// ([`crate::rartool::recipe`]), kept in `store`.
+fn keep_rar(path: &Path, store: &Path) -> Result<Option<String>, String> {
+    if !crate::rartool::is_rar(path) {
+        return Ok(None);
+    }
+    crate::rartool::recipe(path)
+        .map(|r| keep_bytes(&r, "rarhead", store))
+        .transpose()
 }
 
 /// Writes `new` as entry `name` (which held `old`), keeping `old` for undo.
@@ -170,6 +211,7 @@ fn write_entry(
     store: &Path,
 ) -> Result<Backup, String> {
     let kept = old.map(|o| keep(o, store)).transpose()?;
+    let rar = keep_rar(path, store)?;
     rewrite(path, name, Some(new.as_bytes()))?;
     Ok(Backup {
         path: path.to_path_buf(),
@@ -185,12 +227,21 @@ fn write_entry(
         entry: Some(Entry {
             name: name.to_string(),
             old: kept,
+            rar,
         }),
     })
 }
 
-/// Puts back what an entry held (or takes out one that was added).
+/// Puts back what an entry held (or takes out one that was added). A RAR
+/// archive is made again byte for byte when it can be; else (a solid one,
+/// whose files the program compressed again) the entry alone is put back.
 pub fn restore(path: &Path, e: &Entry, store: &Path) -> Result<(), String> {
+    if let Some(r) = &e.rar
+        && let Ok(recipe) = fs::read(store.join(r))
+        && crate::rartool::rebuild(path, &recipe).is_ok()
+    {
+        return Ok(());
+    }
     let old = match &e.old {
         Some(f) => Some(fs::read(store.join(f)).map_err(|e| e.to_string())?),
         None => None,
@@ -486,6 +537,24 @@ pub fn write_comic(
 
 /// The comic's `ComicInfo.xml` (its name in the archive) and text.
 fn comic_entry(path: &Path) -> Result<(Option<String>, Option<String>), String> {
+    if crate::rartool::is_rar(path) {
+        let all = crate::rartool::entries(path)?;
+        let file = |n: &str| n.eq_ignore_ascii_case(INFO);
+        let found = all
+            .iter()
+            .find(|(n, d)| d.is_some() && file(n))
+            .or_else(|| {
+                all.iter()
+                    .find(|(n, d)| d.is_some() && n.rsplit('/').next().is_some_and(file))
+            });
+        return match found {
+            Some((n, Some(d))) => {
+                let text = String::from_utf8(d.clone()).map_err(|_| "notUtf8".to_string())?;
+                Ok((Some(n.clone()), Some(text)))
+            }
+            _ => Ok((None, None)),
+        };
+    }
     let mut zip = open(path)?;
     let all = names(&zip);
     // The one a reader takes: at the root first.
@@ -536,6 +605,7 @@ pub fn remove_comic(path: &Path, store: &Path) -> Result<Option<Backup>, String>
         return Ok(None);
     };
     let kept = keep(&old, store)?;
+    let rar = keep_rar(path, store)?;
     rewrite(path, &name, None)?;
     Ok(Some(Backup {
         path: path.to_path_buf(),
@@ -551,6 +621,7 @@ pub fn remove_comic(path: &Path, store: &Path) -> Result<Option<Backup>, String>
         entry: Some(Entry {
             name,
             old: Some(kept),
+            rar,
         }),
     }))
 }
@@ -1318,6 +1389,47 @@ mod tests {
         assert_eq!(entry_of(&cbz, INFO), None);
         crate::tagwrite::restore(&b, &store).unwrap();
         assert_eq!(entry_of(&cbz, "sub/comicinfo.xml").unwrap(), old);
+    }
+
+    #[test]
+    fn a_cbr_takes_its_details_with_a_rar_program_and_gives_them_back() {
+        let Some(exe) = crate::rartool::program() else {
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let store = d.path().join("store");
+        let cbr = d.path().join("a.cbr");
+        let old = "<ComicInfo><Series>Velha</Series></ComicInfo>";
+        crate::rartool::write(
+            &exe,
+            &cbr,
+            &[
+                ("01.jpg", b"page one"),
+                ("sub/ComicInfo.xml", old.as_bytes()),
+            ],
+        )
+        .unwrap();
+        assert!(comic_writable(&cbr));
+        assert!(comic_takes_details("CBR"));
+        let b = write_comic(&cbr, &comic_values(&comic(), "", false), &store)
+            .unwrap()
+            .unwrap();
+        let (name, text) = comic_entry(&cbr).unwrap();
+        assert_eq!(name.as_deref(), Some("sub/ComicInfo.xml"));
+        assert!(text.unwrap().contains("Lanterna"));
+        let pages = crate::rartool::entries(&cbr).unwrap();
+        assert!(pages.contains(&("01.jpg".into(), Some(b"page one".to_vec()))));
+        crate::tagwrite::restore(&b, &store).unwrap();
+        assert_eq!(comic_entry(&cbr).unwrap().1.as_deref(), Some(old));
+        // Taken out (the comic rule clears it), and put back by undo.
+        let b = remove_comic(&cbr, &store).unwrap().unwrap();
+        assert_eq!(comic_entry(&cbr).unwrap(), (None, None));
+        crate::tagwrite::restore(&b, &store).unwrap();
+        assert_eq!(comic_entry(&cbr).unwrap().1.as_deref(), Some(old));
+        // A CBR made of nothing to read is not written.
+        let bad = d.path().join("b.cbr");
+        std::fs::write(&bad, b"Rar!\x1a\x07\x01\x00junk").unwrap();
+        assert!(write_comic(&bad, &comic_values(&comic(), "", false), &store).is_err());
     }
 
     #[test]

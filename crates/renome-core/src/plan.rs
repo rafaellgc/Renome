@@ -2236,12 +2236,13 @@ fn tag_state(file: &FileEntry, view: &View, cleans: bool) -> (bool, bool) {
     let matched = view.songs.get(&file.path);
     let retag = matched.is_some_and(|m| m.differs(&own))
         || view.comics.get(&file.path).is_some_and(|m| {
-            file.ext.eq_ignore_ascii_case("cbz")
+            crate::inside::comic_takes_details(&file.ext)
                 && crate::inside::comic_differs(m, file.comic_info())
         });
-    // A CBZ whose `ComicInfo.xml` the comic rule clears.
+    // A CBZ (or CBR, with a RAR program) whose `ComicInfo.xml` the comic
+    // rule clears.
     let junk = (matched.is_some() && own.junk)
-        || (cleans && file.ext.eq_ignore_ascii_case("cbz") && file.comic_info().is_some());
+        || (cleans && file.comic_info().is_some() && crate::inside::comic_takes_details(&file.ext));
     (retag, junk)
 }
 
@@ -2529,7 +2530,7 @@ struct Batch<'a> {
     rom_rule: bool,
     converts: Option<bool>,
     book_to: Option<crate::bookconv::Target>,
-    comic_ebook: Option<(crate::comicbook::Format, bool)>,
+    comic_ebook: Option<(crate::comicbook::Format, bool, bool)>,
     cleans: bool,
     /// Songs' tags, with the album-wide fields agreed across each album.
     songs: HashMap<&'a Path, AudioTags>,
@@ -2792,8 +2793,8 @@ impl<'a> Batch<'a> {
             subtitle_state(file, &new_name, &self.sub_tools, &self.sub_langs);
         let comic_to = self
             .comic_ebook
-            .filter(|(_, draw)| crate::rules::to_ebook(file, *draw))
-            .map(|(t, _)| t);
+            .filter(|(_, draw, _)| crate::rules::to_ebook(file, *draw))
+            .map(|(t, _, keep)| crate::rules::kept_cbr(file, t, keep));
         let (extra, release_junk) = extra_state(file, view, self.movie_rule, self.video_rule);
         // The ROM rule: what the scan made of the file, or that it has not
         // been looked at yet.
@@ -6339,6 +6340,7 @@ mod tests {
                     split: false,
                     reduce: false,
                     renumber: false,
+                    keep_cbr: false,
                 },
             }]
         };
@@ -6401,6 +6403,7 @@ mod tests {
                     split: false,
                     reduce,
                     renumber,
+                    keep_cbr: false,
                 },
             }];
             let p = preview(&files, &steps, &HashMap::new(), &View::default());
@@ -6423,6 +6426,32 @@ mod tests {
         );
         // Renumbering means nothing without the conversion.
         assert_eq!(named(false, "", false, true), ("a.cbr".into(), false, None));
+        // A CBR kept a CBR (with a RAR program): renumbered or reduced.
+        if crate::rartool::program().is_some() {
+            let kept = |reduce, renumber, ebook: &str| {
+                let mut steps = vec![Step {
+                    enabled: true,
+                    only: String::new(),
+                    rule: serde_json::from_value(serde_json::json!({
+                        "type": "comic", "template": "{series} {number}",
+                        "convert": true, "reduce": reduce, "renumber": renumber,
+                        "keepCbr": true, "ebook": ebook,
+                    }))
+                    .unwrap(),
+                }];
+                steps[0].enabled = true;
+                let p = preview(&files, &steps, &HashMap::new(), &View::default());
+                let i = &p.items[0];
+                (i.new_name.clone(), i.comic_to)
+            };
+            assert_eq!(kept(false, true, ""), ("a.cbr".into(), Some(Format::Cbr)));
+            assert_eq!(kept(true, false, ""), ("a.cbr".into(), Some(Format::Cbr)));
+            // Not an e-book CBZ.
+            assert_eq!(
+                kept(false, false, "cbz"),
+                ("a.cbz".into(), Some(Format::Cbz))
+            );
+        }
         // The plain conversion is as it was.
         assert_eq!(named(true, "", false, false), ("a.cbz".into(), true, None));
         // An e-book format named wins over all.
@@ -6481,6 +6510,7 @@ mod tests {
                     split: false,
                     reduce: false,
                     renumber: false,
+                    keep_cbr: false,
                 },
             }]
         };
@@ -6558,6 +6588,7 @@ mod tests {
                 split: false,
                 reduce: false,
                 renumber: false,
+                keep_cbr: false,
             },
         }];
         let p = preview(&files, &steps, &HashMap::new(), &view);

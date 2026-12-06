@@ -289,6 +289,7 @@ export const api = {
   updateInstall: () => invoke<void>("update_install"),
   updateWay: () => invoke<"itself" | "page" | "system">("update_way"),
   rarProgram: (option: string) => invoke<[string, string] | null>("rar_program", { option }),
+  rarBlocked: (option: string) => invoke<string | null>("rar_blocked", { option }),
   serverCheck: (server: ServerCall) => invoke<void>("server_check", { server }),
   /** Reads a server's libraries and pairs their folders: the server with them, libraries and folders. */
   serverRead: (server: unknown, key: string) => invoke<[import("./types").MediaServer, number, number]>("server_read", { server, key }),

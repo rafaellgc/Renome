@@ -164,6 +164,9 @@ pub enum Format {
     Azw3,
     /// A CBZ with the pages made for the reader (KOReader, older Kindles).
     Cbz,
+    /// A CBR made as the CBZ (only one renumbered or made smaller, from a
+    /// CBR), written with the user's RAR program ([`crate::rartool`]).
+    Cbr,
     /// A PDF, one page per picture (reMarkable, Kindle Scribe).
     Pdf,
 }
@@ -176,8 +179,14 @@ impl Format {
             Format::Kepub => "kepub.epub",
             Format::Azw3 => "azw3",
             Format::Cbz => "cbz",
+            Format::Cbr => "cbr",
             Format::Pdf => "pdf",
         }
+    }
+
+    /// A comic archive of pictures (CBZ or CBR), not an e-book of pages.
+    pub fn is_archive(self) -> bool {
+        matches!(self, Format::Cbz | Format::Cbr)
     }
 
     /// The format a comic rule's `ebook` names.
@@ -971,8 +980,11 @@ fn field(values: &[(&'static str, String)], info: &str, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The start of an archive's entry (name, at most so many bytes).
+type StartOf = dyn FnMut(&str, u64) -> Option<Vec<u8>>;
+
 /// Whether a plain run (see [`EbookOptions::plain`]) would change nothing
-/// in the CBZ at `path`: its pages are already named `001…N` in the order
+/// in the CBZ (or CBR) at `path`: its pages are already named `001…N` in the order
 /// readers use, nothing else is in it but its `ComicInfo.xml` (with a
 /// list of that many pages), no page is longer than `max_side` and every
 /// page is in the format asked for. Then the file is not written again.
@@ -980,17 +992,48 @@ pub fn is_plain_done(path: &Path, o: &EbookOptions) -> bool {
     if !o.plain || o.screen().is_some() {
         return false;
     }
-    let Ok(file) = File::open(path) else {
-        return false;
+    // The names in the archive, and the start of an entry (`limit` bytes).
+    let (names, mut entry): (Vec<String>, Box<StartOf>) = if crate::rartool::is_rar(path) {
+        let Ok(all) = crate::rartool::entries(path) else {
+            return false;
+        };
+        let names = all
+            .iter()
+            .filter(|(_, d)| d.is_some())
+            .map(|(n, _)| n.clone())
+            .collect();
+        let all: std::collections::HashMap<String, Vec<u8>> = all
+            .into_iter()
+            .filter_map(|(n, d)| d.map(|d| (n, d)))
+            .collect();
+        (
+            names,
+            Box::new(move |n: &str, limit: u64| {
+                all.get(n)
+                    .map(|d| d[..d.len().min(limit as usize)].to_vec())
+            }),
+        )
+    } else {
+        let Ok(file) = File::open(path) else {
+            return false;
+        };
+        let Ok(mut z) = zip::ZipArchive::new(file) else {
+            return false;
+        };
+        let names = z
+            .file_names()
+            .filter_map(Result::ok)
+            .map(|n| n.into_owned())
+            .collect();
+        (
+            names,
+            Box::new(move |n: &str, limit: u64| {
+                let mut d = Vec::new();
+                z.by_name(n).ok()?.take(limit).read_to_end(&mut d).ok()?;
+                Some(d)
+            }),
+        )
     };
-    let Ok(mut z) = zip::ZipArchive::new(file) else {
-        return false;
-    };
-    let names: Vec<String> = z
-        .file_names()
-        .filter_map(Result::ok)
-        .map(|n| n.into_owned())
-        .collect();
     let mut pages: Vec<&String> = names
         .iter()
         .filter(|n| crate::convert::is_page_name(n) && !n.contains("__MACOSX"))
@@ -1009,10 +1052,9 @@ pub fn is_plain_done(path: &Path, o: &EbookOptions) -> bool {
         return false;
     }
     // Its list of pages has them all.
-    let mut info = String::new();
-    if let Ok(f) = z.by_name(others[0]) {
-        let _ = f.take(8 << 20).read_to_string(&mut info);
-    }
+    let info = entry(others[0], 8 << 20)
+        .and_then(|d| String::from_utf8(d).ok())
+        .unwrap_or_default();
     let listed = roxmltree::Document::parse(info.trim_start_matches('\u{feff}'))
         .map(|d| d.descendants().filter(|n| n.has_tag_name("Page")).count())
         .unwrap_or(0);
@@ -1032,10 +1074,8 @@ pub fn is_plain_done(path: &Path, o: &EbookOptions) -> bool {
             return false;
         }
         // The size is in the picture's first bytes.
-        let mut head = Vec::new();
         if o.max_side > 0
-            && let Ok(f) = z.by_name(n)
-            && f.take(256 << 10).read_to_end(&mut head).is_ok()
+            && let Some(head) = entry(n, 256 << 10)
             && let Ok(r) =
                 image::ImageReader::new(std::io::Cursor::new(&head)).with_guessed_format()
             && let Ok((w, h)) = r.into_dimensions()
@@ -1103,7 +1143,7 @@ pub fn convert(
     // Only a CBZ keeps pictures as they are, in a size and format of its
     // own choosing.
     let mut o = o;
-    if to != Format::Cbz {
+    if !to.is_archive() {
         o.plain = false;
         o.max_side = 0;
         o.format = PageFormat::Keep;
@@ -1112,7 +1152,7 @@ pub fn convert(
     // place, the old file kept for undo.
     let again = matches!(
         (to, kind),
-        (Format::Cbz, Kind::Zip) | (Format::Pdf, Kind::Pdf)
+        (Format::Cbz, Kind::Zip) | (Format::Cbr, Kind::Rar) | (Format::Pdf, Kind::Pdf)
     );
     let left = original_of(path, kind);
     if !again && (left == path || fs::symlink_metadata(&left).is_ok()) {
@@ -1208,6 +1248,7 @@ fn write_all(
             }
             Format::Azw3 => crate::bookconv::azw3_out::write(&book_of(made), to_path),
             Format::Cbz => write_cbz(made, info, values, to_path),
+            Format::Cbr => write_cbr(made, info, values, to_path),
             Format::Pdf => write_pdf(made, to_path),
         };
         if r.is_err() {
@@ -1430,7 +1471,7 @@ fn make(
     // A page that cannot be read is left out, as the CBZ would.
     let pages: Vec<Out> = done.into_iter().filter_map(Result::ok).flatten().collect();
     if pages.is_empty() {
-        return Err("comicUnsupported".into());
+        return Err("comicNoPictures".into());
     }
     let series = field(values, info, "Series");
     let number = field(values, info, "Number");
@@ -1622,6 +1663,52 @@ fn write_cbz(
     let w = z.finish().map_err(err)?;
     let f = w.into_inner().map_err(|e| e.error().to_string())?;
     f.sync_all().map_err(|e| e.to_string())
+}
+
+/// The CBZ [`write_cbz`] makes, written as a RAR with the user's RAR
+/// program (the same files, read back and checked). Error: `comicUnsupported`
+/// without a program.
+fn write_cbr(
+    m: &Made,
+    info: &str,
+    values: &[(&'static str, String)],
+    to: &Path,
+) -> Result<(), String> {
+    let exe = crate::rartool::program().ok_or("comicUnsupported")?;
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let zip = to.with_file_name(format!(".{name}.renome-zip"));
+    let r = write_cbz(m, info, values, &zip).and_then(|()| {
+        let f = File::open(&zip).map_err(|e| e.to_string())?;
+        let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
+        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+        for i in 0..z.len() {
+            let mut e = z.by_index(i).map_err(|e| e.to_string())?;
+            let mut d = Vec::new();
+            std::io::Read::read_to_end(&mut e, &mut d).map_err(|e| e.to_string())?;
+            files.push((e.name().map(|n| n.into_owned()).unwrap_or_default(), d));
+        }
+        let refs: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.as_slice()))
+            .collect();
+        crate::rartool::write(&exe, to, &refs)?;
+        // Read back: the same files.
+        let back = crate::rartool::entries(to)?;
+        let mut have: Vec<(&str, &[u8])> = back
+            .iter()
+            .filter_map(|(n, d)| d.as_deref().map(|d| (n.as_str(), d)))
+            .collect();
+        let mut want = refs.clone();
+        have.sort();
+        want.sort();
+        if have == want {
+            Ok(())
+        } else {
+            Err("rarVerify".to_string())
+        }
+    });
+    let _ = fs::remove_file(&zip);
+    r
 }
 
 /// A PDF of the pages, one picture per page, sized as printed at 300
@@ -2580,6 +2667,58 @@ mod tests {
         // Undo: the old file back from the history.
         let saved = done.backup.saved.clone().unwrap();
         assert_eq!(fs::read(store.join(saved)).unwrap(), old);
+    }
+
+    #[test]
+    fn a_cbr_renumbered_stays_a_cbr_with_a_rar_program() {
+        let Some(exe) = crate::rartool::program() else {
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let store = d.path().join("store");
+        // The messy pages, in a RAR.
+        let z = d.path().join("m.cbz");
+        messy(&z);
+        let files = zip_entries(&z);
+        let refs: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.as_slice()))
+            .collect();
+        let src = d.path().join("Hero.cbr");
+        crate::rartool::write(&exe, &src, &refs).unwrap();
+        let old = fs::read(&src).unwrap();
+        let done = convert(
+            &src,
+            Format::Cbr,
+            plain(),
+            &[],
+            false,
+            Original::Keep,
+            PdfOptions::default(),
+            &store,
+        )
+        .unwrap();
+        assert_eq!(done.pages, 3);
+        assert!(crate::rartool::is_rar(&src), "still a RAR, in its place");
+        let mut names: Vec<String> = crate::rartool::entries(&src)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, d)| d.is_some())
+            .map(|(n, _)| n)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["001.jpg", "002.png", "003.jpg", "ComicInfo.xml"]);
+        // Done already: not written again.
+        assert!(is_plain_done(&src, &plain()));
+        // Undo: the old file back from the history.
+        let saved = done.backup.saved.clone().unwrap();
+        assert_eq!(fs::read(store.join(saved)).unwrap(), old);
+        let left: Vec<String> = fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with('.'))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     #[test]

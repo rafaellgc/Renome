@@ -475,6 +475,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         update_install,
         update_way,
         rar_program,
+        rar_blocked,
         music_search,
         mb_search,
         mb_choose,

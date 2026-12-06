@@ -5,6 +5,7 @@
   // (`renome_services::patch`, the command line's `rom patch` too); the
   // original is never touched.
   import { open } from "@tauri-apps/plugin-dialog";
+  import { untrack } from "svelte";
   import RomDialog from "./RomDialog.svelte";
   import RomPath from "./RomPath.svelte";
   import { api } from "./api";
@@ -35,6 +36,20 @@
       },
       () => {},
     );
+  });
+
+  /** Another ROM, other patches or options: the last result was for
+   *  what was picked before, so it goes. */
+  let picked = "";
+  $effect(() => {
+    const now = JSON.stringify([rom.trim(), patches, outDir.trim(), fixSums, inside]);
+    if (picked && now !== picked) {
+      untrack(() => {
+        roms.patchOutcome = null;
+        roms.toolError = "";
+      });
+    }
+    picked = now;
   });
 
   /** The patch files Rust reads (its list, as the command line's). */

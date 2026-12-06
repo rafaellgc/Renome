@@ -1562,6 +1562,83 @@ fn names_inside_an_archive_are_found_and_rewritten_to_the_dats() {
     );
 }
 
+#[test]
+fn names_inside_a_rar_are_rewritten_with_a_rar_program_and_the_rest_left_out() {
+    use renome_core::apply::Hooks;
+    use renome_core::rom::rebuild::{self, Options as Rb};
+    use renome_core::rom::{convert, scan};
+    let Some(exe) = renome_core::rartool::program() else {
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (bytes(1, 800), bytes(2, 900));
+    let col = d.path().join("col");
+    std::fs::create_dir_all(&col).unwrap();
+    let rar = col.join("Game.rar");
+    renome_core::rartool::write(
+        &exe,
+        &rar,
+        &[
+            ("wrong one.bin", &a),
+            ("sub/Two.BIN", &b),
+            ("site.url", b"[InternetShortcut]"),
+        ],
+    )
+    .unwrap();
+    let xml = format!(
+        r#"<datafile><header><name>Made Up</name></header>
+<game name="Game"><rom name="one.rom" size="800" crc="{:08x}"/><rom name="sub/two.rom" size="900" crc="{:08x}"/></game></datafile>"#,
+        crc32fast::hash(&a),
+        crc32fast::hash(&b)
+    );
+    let dats = vec![dat::parse(&xml).unwrap()];
+    let rep = scan(
+        &dats,
+        std::slice::from_ref(&col),
+        &Options::default(),
+        &HashStore::memory(),
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap()
+    .unwrap();
+    let r = &rep.files[&rar];
+    assert!(!r.inside.is_empty(), "{:?}", r.inside);
+    let fixes = vec![(rar.clone(), r.inside.clone())];
+    let o: Rb = convert::inside_options(&fixes, None);
+    let plan = convert::plan_inside(&fixes, &mut |_, _| {}, &|| false)
+        .unwrap()
+        .unwrap();
+    assert!(plan.conflicts.is_empty(), "{:?}", plan.conflicts);
+    let history = History::new(d.path().join("hist"));
+    let out = rebuild::run(&plan, &o, &history, &Hooks::none(), &|| false);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    // Still a RAR, with the DAT's names and only the game's files.
+    assert!(renome_core::rartool::is_rar(&rar));
+    let mut names: Vec<String> = renome_core::rartool::entries(&rar)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, d)| d.is_some())
+        .map(|(n, _)| n)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["one.rom", "sub/two.rom"]);
+    assert!(col.join("_replaced/Game.rar").exists());
+    let left: Vec<String> = std::fs::read_dir(&col)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("renome"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    history.undo(out.history_id.as_deref().unwrap()).unwrap();
+    assert!(
+        renome_core::rartool::entries(&rar)
+            .unwrap()
+            .iter()
+            .any(|(n, _)| n == "wrong one.bin")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn folders_can_link_to_the_originals_instead_of_copying() {
