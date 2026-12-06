@@ -2230,11 +2230,75 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "patchArchive",
+        "patchArchiveLocked",
         [
-            "a ROM está dentro de um arquivo compactado (zip, 7z, rar): extraia a ROM antes",
-            "the ROM is inside an archive (zip, 7z, rar): extract the ROM first",
-            "la ROM está dentro de un archivo comprimido (zip, 7z, rar): extraiga la ROM antes",
+            "um arquivo dentro do compactado pede senha",
+            "a file in the archive needs a password",
+            "un archivo dentro del comprimido pide contraseña",
+        ],
+    ),
+    (
+        "patchArchiveRead",
+        [
+            "não consegui ler o arquivo compactado",
+            "could not read the archive",
+            "no pude leer el archivo comprimido",
+        ],
+    ),
+    (
+        "patchArchiveEmpty",
+        [
+            "não há ROM no arquivo compactado",
+            "there is no ROM in the archive",
+            "no hay ninguna ROM en el archivo comprimido",
+        ],
+    ),
+    (
+        "patchArchiveMany",
+        [
+            "há várias ROMs no arquivo compactado: escolha uma",
+            "there are several ROMs in the archive: pick one",
+            "hay varias ROM en el archivo comprimido: elija una",
+        ],
+    ),
+    (
+        "patchArchiveNoSuch",
+        [
+            "esse arquivo não está dentro do compactado",
+            "no such file in the archive",
+            "ese archivo no está en el comprimido",
+        ],
+    ),
+    (
+        "patchArchiveWrite",
+        [
+            "não consegui gravar o arquivo compactado",
+            "could not write the archive",
+            "no pude escribir el archivo comprimido",
+        ],
+    ),
+    (
+        "patchArchiveVerify",
+        [
+            "o arquivo compactado gravado não conferiu ao ser relido e foi apagado",
+            "the archive written did not match when read back and was removed",
+            "el archivo comprimido escrito no coincidió al releerlo y se borró",
+        ],
+    ),
+    (
+        "patchRarAsZip",
+        [
+            "sem um programa RAR, a cópia é um zip (veja a opção rarProgram)",
+            "without a RAR program the copy is a zip (see the rarProgram option)",
+            "sin un programa RAR, la copia es un zip (vea la opción rarProgram)",
+        ],
+    ),
+    (
+        "argRomPatchInside",
+        [
+            "Nome da ROM dentro do arquivo compactado (zip, 7z, rar), quando ele tem várias",
+            "Name of the ROM inside the archive (zip, 7z, rar), when it holds several",
+            "Nombre de la ROM dentro del archivo comprimido (zip, 7z, rar), cuando tiene varias",
         ],
     ),
     (

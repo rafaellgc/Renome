@@ -305,7 +305,8 @@ El manual integrado (F1) explica cada regla con ejemplos.
   - imágenes CHD: crear, verificar, extraer y recomprimir, con el chdman de
     MAME integrado;
   - parches (IPS, UPS, BPS, PPF, xdelta) aplicados sobre copias, con las
-    sumas de comprobación de la cabecera corregidas;
+    sumas de comprobación de la cabecera corregidas, también en ROM dentro de
+    zip, 7z o rar (el rar usa su WinRAR/rar, si lo hay; si no, sale en zip);
   - ajustar ROM: recortar, deshacer el recorte, orden de bytes de N64 y
     cabeceras;
   - crear un DAT a partir de sus archivos o de lo que falta, y comparar dos

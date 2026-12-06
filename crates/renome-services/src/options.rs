@@ -96,6 +96,13 @@ pub const SETTINGS: &[Setting] = &[
         window_only: false,
     },
     Setting {
+        name: "rarProgram",
+        kind: Kind::Text,
+        default: Default::Text(""),
+        label: "rarProgram",
+        window_only: false,
+    },
+    Setting {
         name: "theme",
         kind: Kind::Choice(&[
             c("light", "themeLight"),

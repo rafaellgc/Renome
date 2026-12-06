@@ -292,7 +292,8 @@ O manual embutido (F1) explica cada regra com exemplos.
   - imagens CHD: criar, verificar, extrair e recomprimir, com o chdman do
     MAME embutido;
   - patches (IPS, UPS, BPS, PPF, xdelta) aplicados em cópias, com as somas
-    de verificação do cabeçalho corrigidas;
+    de verificação do cabeçalho corrigidas, também em ROMs dentro de zip,
+    7z ou rar (o rar usa o seu WinRAR/rar, se houver; senão sai em zip);
   - ajustar ROMs: aparar, desfazer a aparagem, ordem de bytes do N64 e
     cabeçalhos;
   - criar um DAT a partir dos seus arquivos ou do que está faltando e

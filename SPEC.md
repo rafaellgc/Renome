@@ -2994,9 +2994,25 @@ are preferred to archived ones.
   Game Boy (header and global), GBA (complement), DS (header CRC-16) and
   N64 (z64, CIC 6101/6102/7101/7102/6103/6105/6106) sums are recomputed,
   each only when it was right in the unpatched ROM; what was fixed is
-  reported (`Item.fixed`). A ROM that is an archive (`hash::is_archive`:
-  zip, 7z, rar) is refused, `patchArchive`. Not done: patches for files
-  inside archives; FGK secondary compression; xdelta 1, RUP, APS, EBP.
+  reported (`Item.fixed`). A ROM that is an archive (`rom::inarchive`:
+  zip, 7z, rar, by signature or extension) is read whole into memory (1 GB
+  in all, `patchTooBig`); the file patched is `--inside NAME` /
+  `rom_patch_inside` choice, else the only candidate (files that are not
+  texts, pictures, sheets or patches), else the only one the first patch
+  fits (UPS/BPS CRC, also after a 512-byte header), else
+  `patchArchiveMany: names`. The copy is an archive of the same kind
+  (zip: deflate 9, fixed date; 7z: the crate's default) with every file in
+  the same order and the patched one renamed with the patches' tags. RAR is written
+  only with the user's RAR program (`rom::rartool`: option `rarProgram`,
+  the program, its folder or WinRAR.exe beside Rar.exe; empty: the usual
+  install places, then `PATH`; it must answer `-iver`): the files are put
+  in a work folder beside the target and added with `a -idq -m5 -ma5
+  -scfl` from a UTF-8 list; without one it is written as zip
+  (`patchRarAsZip` note). The window's Options show what was found
+  (`rar_program`). Written to `.renome-new`, read
+  back whole and compared before the rename (`patchArchiveVerify`).
+  Password: `patchArchiveLocked`. Not done: FGK secondary compression; xdelta 1, RUP,
+  APS, EBP.
   **SNES copier header** (`patch::apply_snes`, when the unpatched ROM has a
   SNES header with right sums, `fixsum::snes_header`): a UPS/BPS whose
   source CRC is the ROM's without its 512-byte header is applied after it;

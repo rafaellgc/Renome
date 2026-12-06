@@ -3,6 +3,7 @@
   import ServerOptions from "./ServerOptions.svelte";
   import { dialog } from "./modal";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { api } from "./api";
   import { TABLE } from "./rules";
   import { LANG_NAMES, MOD, said, t, tError, type Key } from "./i18n";
@@ -34,6 +35,21 @@
   /** The Flatpak is updated by Flatpak: no option for it. */
   let updateWay = $state<"itself" | "page" | "system">("itself");
   api.updateWay().then((w) => (updateWay = w)).catch(() => {});
+
+  /** The RAR program found for the option (path, version), checked as it is typed. */
+  let rarFound = $state<[string, string] | null | undefined>(undefined);
+  $effect(() => {
+    const option = settings.rarProgram ?? "";
+    rarFound = undefined;
+    const timer = setTimeout(() => api.rarProgram(option).then((r) => {
+      if ((settings.rarProgram ?? "") === option) rarFound = r;
+    }, () => (rarFound = null)), 300);
+    return () => clearTimeout(timer);
+  });
+  async function pickRar() {
+    const p = await open({ title: t("rarProgram"), directory: false });
+    if (typeof p === "string") settings.rarProgram = p;
+  }
 
   let showDgKey = $state(false);
 
@@ -142,6 +158,22 @@
         <span>{t("checkUpdates")}<small>{t("checkUpdatesHint")}</small></span>
       </label>
       {/if}
+    </section>
+    <section>
+      <h3>{t("sectionRar")}</h3>
+      <div class="grid">
+        <label for="opt-rar">{t("rarProgram")}</label>
+        <div class="key">
+          <input id="opt-rar" bind:value={settings.rarProgram} placeholder={t("rarProgramAuto")} spellcheck="false" autocomplete="off" />
+          <button onclick={pickRar}>{t("romRebuildChoose")}</button>
+        </div>
+        <span></span>
+        <small>
+          {#if rarFound}<b class="good">{t("rarFound", { path: rarFound[0], v: rarFound[1] })}</b> · {:else if rarFound === null}<b class="bad">{t(settings.rarProgram?.trim() ? "rarNotThere" : "rarNotFound")}</b> · {/if}
+          {t("rarProgramHint")}
+          <button class="link" onclick={() => openUrl("https://www.rarlab.com/download.htm")}>{t("rarDownload")}</button>
+        </small>
+      </div>
     </section>
       {/if}
       {#if tab === "rename"}

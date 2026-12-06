@@ -660,12 +660,12 @@ export class Roms {
   }
 
   /** Makes patched copies of the ROMs picked with the patches picked. */
-  async runPatch(rom: string, patches: string[], outDir: string | null, fixSums: boolean) {
+  async runPatch(rom: string, patches: string[], outDir: string | null, fixSums: boolean, inside: string | null) {
     if (this.progress || !rom || !patches.length) return;
     this.patchOutcome = null;
     this.toolError = "";
     try {
-      this.patchOutcome = await api.romPatch(rom, patches, outDir, fixSums);
+      this.patchOutcome = await api.romPatch(rom, patches, outDir, fixSums, inside);
     } catch (e) {
       this.toolError = tError(e);
     }

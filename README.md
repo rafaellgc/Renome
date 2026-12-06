@@ -281,7 +281,8 @@ The built-in manual (F1) explains every rule with examples.
   - CHD images: create, verify, extract and recompress, with MAME's chdman
     built in;
   - patches (IPS, UPS, BPS, PPF, xdelta) applied to copies, with header
-    checksums put right;
+    checksums put right, also on ROMs inside a zip, 7z or rar (rar through
+    your own WinRAR/rar, when there is one; else the copy is a zip);
   - adjust ROMs: trim, untrim, N64 byte order and headers;
   - make a DAT from your files or of what is missing, and compare two DATs;
   - `.m3u` playlists for games on several discs.

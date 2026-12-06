@@ -162,7 +162,9 @@ export const api = {
   romMakeDat: (inputs: string[], output: string, options: Record<string, unknown>, inherit: string | null) =>
     invoke<[number, number] | null>("rom_make_dat", { inputs, output, options, inherit }),
   /** What changed from one DAT to another, as text (the words in `labels`). */
-  romPatch: (rom: string, patches: string[], outDir: string | null, fixSums: boolean) => invoke<RomPatchOutcome>("rom_patch", { rom, patches, outDir, fixSums }),
+  romPatch: (rom: string, patches: string[], outDir: string | null, fixSums: boolean, inside: string | null) =>
+    invoke<RomPatchOutcome>("rom_patch", { rom, patches, outDir, fixSums, inside }),
+  romPatchInside: (rom: string) => invoke<string[]>("rom_patch_inside", { rom }),
   romAdjust: (action: RomAdjustAction, inputs: string[], outDir: string | null, replace: boolean) =>
     invoke<RomAdjustOutcome>("rom_adjust", { action, inputs, outDir, replace }),
   romPlaylist: (inputs: string[]) => invoke<RomPlaylistOutcome>("rom_playlist", { inputs }),
@@ -286,6 +288,7 @@ export const api = {
   updateCheck: () => invoke<UpdateFound | null>("update_check"),
   updateInstall: () => invoke<void>("update_install"),
   updateWay: () => invoke<"itself" | "page" | "system">("update_way"),
+  rarProgram: (option: string) => invoke<[string, string] | null>("rar_program", { option }),
   serverCheck: (server: ServerCall) => invoke<void>("server_check", { server }),
   /** Reads a server's libraries and pairs their folders: the server with them, libraries and folders. */
   serverRead: (server: unknown, key: string) => invoke<[import("./types").MediaServer, number, number]>("server_read", { server, key }),

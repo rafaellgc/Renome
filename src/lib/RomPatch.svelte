@@ -18,6 +18,24 @@
   let patches = $state<string[]>([]);
   let outDir = $state("");
   let fixSums = $state(true);
+  /** The ROMs inside the archive picked, when it holds several, and the one chosen. */
+  let inArchive = $state<string[]>([]);
+  let inside = $state("");
+  const isArchive = (p: string) => /\.(zip|7z|rar)$/i.test(p.trim());
+  $effect(() => {
+    const p = rom.trim();
+    inArchive = [];
+    inside = "";
+    if (!isArchive(p)) return;
+    api.romPatchInside(p).then(
+      (l) => {
+        if (rom.trim() !== p) return;
+        inArchive = l.length > 1 ? l : [];
+        inside = inArchive[0] ?? "";
+      },
+      () => {},
+    );
+  });
 
   /** The patch files Rust reads (its list, as the command line's). */
   let patchTypes = $state<string[]>([]);
@@ -30,7 +48,7 @@
   /** A note on a patch (`key: patch name`), as "name: text". */
   const note = (s: string) => {
     const [key, name] = s.split(": ", 2);
-    return ` · ${name}: ${tError(key)}`;
+    return name ? ` · ${name}: ${tError(key)}` : ` · ${tError(key)}`;
   };
 
   async function addPatches() {
@@ -47,6 +65,14 @@
 
 <RomDialog title={t("romPatchTitle")} hint={t("romPatchHint")} {onclose}>
   <RomPath label={t("romPatchRom")} bind:value={rom} pick="file" />
+  {#if inArchive.length}
+    <label class="field">
+      <span class="label">{t("romPatchInside")}</span>
+      <select bind:value={inside}>
+        {#each inArchive as n (n)}<option value={n}>{n}</option>{/each}
+      </select>
+    </label>
+  {/if}
   <div class="patches" role="group" aria-label={t("romPatchPatches")}>
     <div class="head">
       <span class="label">{t("romPatchPatches")}</span>
@@ -83,7 +109,7 @@
   {/if}
 
   {#snippet actions()}
-    <button class="primary" disabled={!rom.trim() || !patches.length} onclick={() => roms.runPatch(rom.trim(), patches, outDir.trim() || null, fixSums)}>{t("romPatchRun")}</button>
+    <button class="primary" disabled={!rom.trim() || !patches.length} onclick={() => roms.runPatch(rom.trim(), patches, outDir.trim() || null, fixSums, inArchive.length ? inside : null)}>{t("romPatchRun")}</button>
   {/snippet}
 </RomDialog>
 
@@ -91,6 +117,7 @@
   .patches { display: flex; flex-direction: column; gap: 6px; }
   .head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
   .label { font-size: var(--fs-sm); color: var(--muted); }
+  .field { display: flex; flex-direction: column; gap: 4px; }
   .order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .order li { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 6px; background: var(--surface-2); }
   .order .pos { width: 1.6em; text-align: right; color: var(--muted); font-size: var(--fs-xs); }

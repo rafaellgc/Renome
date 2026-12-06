@@ -783,6 +783,12 @@ fn rom() -> Command {
                         .value_hint(clap::ValueHint::AnyPath),
                 )
                 .arg(
+                    Arg::new("inside")
+                        .long("inside")
+                        .value_name("NAME")
+                        .help(t("argRomPatchInside", &[])),
+                )
+                .arg(
                     Arg::new("no-fix")
                         .long("no-fix")
                         .help(t("argRomPatchNoFix", &[]))

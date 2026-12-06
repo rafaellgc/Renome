@@ -637,6 +637,7 @@ pub(crate) async fn rom_patch(
     patches: Vec<PathBuf>,
     out_dir: Option<PathBuf>,
     fix_sums: bool,
+    inside: Option<String>,
 ) -> Result<renome_services::patch::Outcome, String> {
     in_background(app, move |state| {
         let _disk = state.busy_disk.locked();
@@ -646,10 +647,18 @@ pub(crate) async fn rom_patch(
             &patches,
             out_dir.as_deref(),
             fix_sums,
+            inside.as_deref(),
             &state.history,
         ))
     })
     .await?
+}
+
+/// The ROMs inside an archive a patch may go on (the window offers a
+/// choice when there are several).
+#[tauri::command]
+pub(crate) async fn rom_patch_inside(app: AppHandle, rom: PathBuf) -> Result<Vec<String>, String> {
+    in_background(app, move |_| renome_services::patch::archive_roms(&rom)).await?
 }
 
 /// `.m3u` playlists for the games with several discs in the folders and

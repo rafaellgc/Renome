@@ -75,7 +75,7 @@ pub struct Container {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Archive {
+pub(crate) enum Archive {
     Zip,
     SevenZ,
     Rar,
@@ -110,7 +110,7 @@ fn archive_by_signature(path: &Path) -> Option<Archive> {
 /// The kind of archive a file is: what its first bytes say, so a `.zip`
 /// that is a 7z, or an archive with another extension (`.dat`, none), is
 /// read as what it is; else what the extension says.
-fn archive_of(path: &Path) -> Option<Archive> {
+pub(crate) fn archive_of(path: &Path) -> Option<Archive> {
     archive_by_signature(path).or_else(|| archive_by_extension(path))
 }
 

@@ -134,7 +134,7 @@ pub fn pack_as(
 
 /// The same date for every file: what the zip format can say first among
 /// those a scene archive uses (24 December 1996, 23:32:00).
-fn fixed_date() -> zip::DateTime {
+pub(crate) fn fixed_date() -> zip::DateTime {
     zip::DateTime::from_date_and_time(1996, 12, 24, 23, 32, 0).unwrap_or_default()
 }
 

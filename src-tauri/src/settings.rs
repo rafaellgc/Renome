@@ -14,6 +14,18 @@ pub(crate) fn update_way() -> update::Way {
     update::way()
 }
 
+/// The RAR program the option points to (empty: looked for where it is
+/// usually installed), and its version; `None` when there is none.
+#[tauri::command]
+pub(crate) async fn rar_program(option: String) -> Option<(String, String)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        renome_core::rom::rartool::find(&option).map(|(p, v)| (p.to_string_lossy().into_owned(), v))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 #[tauri::command]
 pub(crate) async fn update_install(app: AppHandle) -> Result<(), String> {
     update::install(&app).await

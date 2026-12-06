@@ -1097,7 +1097,14 @@ fn patch(m: &ArgMatches) -> Result<Exit, String> {
     let _lock = renome_services::RenameLock::take(|| out::note(&t("waitingWindow", &[])))?;
     let history = renome_core::History::new(renome_services::history_dir());
     let fix = !m.get_flag("no-fix");
-    let done = renome_services::patch::run(rom, &patches, out_dir.as_deref(), fix, &history);
+    let done = renome_services::patch::run(
+        rom,
+        &patches,
+        out_dir.as_deref(),
+        fix,
+        m.get_one::<String>("inside").map(String::as_str),
+        &history,
+    );
     if out::json() {
         println!(
             "{}",
@@ -1111,8 +1118,10 @@ fn patch(m: &ArgMatches) -> Result<Exit, String> {
                     println!("    {}: {f}", t("patchFixed", &[]));
                 }
                 for n in &i.notes {
-                    let (key, name) = n.split_once(": ").unwrap_or((n, ""));
-                    println!("    {name}: {}", t(key, &[]));
+                    match n.split_once(": ") {
+                        Some((key, name)) => println!("    {name}: {}", t(key, &[])),
+                        None => println!("    {}", t(n, &[])),
+                    }
                 }
             } else {
                 let (key, detail) = i.text.split_once(": ").unwrap_or((&i.text, ""));
