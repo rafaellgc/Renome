@@ -278,10 +278,13 @@ fn duplicates_are_listed_as_text() {
     w.touch("c.bin", b"other");
     let (code, out, _) = w.run(&["duplicates", s(&w.files())]);
     assert_eq!(code, 0);
-    // The folder out, and Windows' separator made the other one.
-    let out = out
-        .replace(w.files().to_str().unwrap(), "<dir>")
-        .replace('\\', "/");
+    // The folder out (as it is said: under the home folder, as `~/…`,
+    // which is where Windows keeps its temporary folder), and Windows'
+    // separator made the other one.
+    let slash = |t: &str| t.replace('\\', "/");
+    let out = slash(&out)
+        .replace(&slash(&renome_core::text::home_short(&w.files())), "<dir>")
+        .replace(&slash(w.files().to_str().unwrap()), "<dir>");
     assert_eq!(
         out,
         "2 files with an identical copy\n  1\n    <dir>/a.bin (17 B)\n    <dir>/b.bin (17 B)\n"
