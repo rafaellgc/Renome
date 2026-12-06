@@ -262,7 +262,11 @@ El manual integrado (F1) explica cada regla con ejemplos.
   001 a N, aplanar las carpetas y descartar archivos sobrantes) o reducido
   (páginas reducidas al tamaño y la calidad que elija, en JPEG, WebP o
   AVIF).
-- Los archivos RAR se leen con libarchive, integrada en el programa.
+- Los archivos RAR se leen con libarchive, integrada en el programa. Con
+  su WinRAR (Windows) o el `rar` de línea de comandos (Linux, macOS), los
+  datos también se graban en CBR, y un CBR renumerado o reducido puede
+  seguir siendo CBR; deshacer devuelve el archivo antiguo idéntico, byte a
+  byte. Renome no incluye un programa RAR.
 
 ### Cómics para lectores electrónicos
 

@@ -250,7 +250,11 @@ O manual embutido (F1) explica cada regra com exemplos.
   N, achatar as pastas e descartar arquivos inúteis) ou reduzido (páginas
   diminuídas para o tamanho e a qualidade que você escolher, em JPEG, WebP
   ou AVIF).
-- Arquivos RAR são lidos com a libarchive, embutida no programa.
+- Arquivos RAR são lidos com a libarchive, embutida no programa. Com o
+  seu WinRAR (Windows) ou o `rar` de linha de comando (Linux, macOS), os
+  dados também são gravados em CBR, e um CBR renumerado ou reduzido pode
+  continuar CBR; desfazer devolve o arquivo antigo idêntico, byte a byte.
+  O Renome não traz um programa RAR.
 
 ### Quadrinhos para leitores digitais
 

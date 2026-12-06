@@ -241,7 +241,11 @@ The built-in manual (F1) explains every rule with examples.
 - The CBZ can be lossless (optionally renumbering pages 001…N, flattening
   folders and dropping junk files) or reduced (pages shrunk to the size and
   quality you choose, as JPEG, WebP or AVIF).
-- RAR files are read with libarchive, built into the app.
+- RAR files are read with libarchive, built into the app. With your own
+  WinRAR (Windows) or command-line `rar` (Linux, macOS), the details are
+  written into CBR files too, and a renumbered or reduced CBR can stay a
+  CBR; undo gives the old file back byte for byte. Renome does not come
+  with a RAR program.
 
 ### Comics for e-readers
 
