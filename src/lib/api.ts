@@ -143,8 +143,8 @@ export const api = {
   romLibraryRemove: (settings: unknown, dat: RomDatFile, library: RomDatFile[]) => invoke<Record<string, unknown>>("rom_library_remove", { settings, dat, library }),
   romLibraryMissing: (settings: unknown, paths: string[], library: RomDatFile[]) => invoke<string[]>("rom_library_missing", { settings, paths, library }),
   romCommonFolder: (paths: string[]) => invoke<string>("rom_common_folder", { paths }),
-  romCollectionSave: (settings: unknown, name: string, step: Step, dat: RomDatFile, folder: string, paths: string[]) =>
-    invoke<[Record<string, unknown>, string]>("rom_collection_save", { settings, name, step, dat, folder, paths }),
+  romCollectionSave: (settings: unknown, name: string, step: Step, dat: RomDatFile, folder: string, paths: string[], examined: boolean) =>
+    invoke<[Record<string, unknown>, string]>("rom_collection_save", { settings, name, step, dat, folder, paths, examined }),
   romCollectionNote: (settings: unknown, id: string, step: Step, dat: RomDatFile, paths: string[]) =>
     invoke<Record<string, unknown> | null>("rom_collection_note", { settings, id, step, dat, paths }),
   /** The files an adjustment is done to (Rust's list). */

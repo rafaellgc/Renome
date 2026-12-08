@@ -23,6 +23,8 @@ export interface RomExam {
   games: number;
   partial: number;
   unknown: number;
+  /** The DAT it was made with ("" in exams kept before it was noted). */
+  dat?: string;
 }
 
 /** A saved collection: one system, the DAT in use, the folder where it
@@ -294,6 +296,14 @@ export class Roms {
     return settings.romCollections ?? [];
   }
 
+  /** The open collection, while the Game rule still uses its DAT. */
+  get collectionInUse(): RomCollection | null {
+    const r = this.rule?.rule;
+    const c = this.collections.find((x) => x.id === this.collectionId);
+    if (!c || r?.type !== "rom" || c.step.rule.type !== "rom") return null;
+    return r.dats.trim() === c.step.rule.dats.trim() ? c : null;
+  }
+
   /** The folder that holds every file of the list ("" when they share none). */
   commonFolder(): Promise<string> {
     return api.romCommonFolder(this.#paths());
@@ -304,11 +314,27 @@ export class Roms {
     return $state.snapshot(settings) as unknown as Record<string, unknown>;
   }
 
-  /** Takes back what Rust changed of the options: the library, the
-   *  choices, the collections and the rules that name DATs. */
-  #takeBack(next: Record<string, unknown>) {
+  /** Takes back what Rust changed of the options sent (`sent`): the
+   *  library, the choices, the collections and the rules that name DATs.
+   *  Only what it changed: an option changed in the window meanwhile stays. */
+  #takeBack(sent: Record<string, unknown>, next: Record<string, unknown>) {
     const keys = ["romLibrary", "romChoices", "romCollections", "rules", "ruleSets"];
-    Object.assign(settings, Object.fromEntries(keys.filter((k) => k in next).map((k) => [k, next[k]])));
+    const changed = keys.filter((k) => k in next && JSON.stringify(next[k]) !== JSON.stringify(sent[k]));
+    Object.assign(settings, Object.fromEntries(changed.map((k) => [k, next[k]])));
+  }
+
+  #queue: Promise<unknown> = Promise.resolve();
+  /** The DAT the last exam was made with (the totals are of it). */
+  #examDat = "";
+
+  /** Changes of the options made by Rust run one at a time, each from the
+   *  options as the one before left them: two at once (a library being
+   *  added while an exam ends) would each take back its own copy and undo
+   *  the other's change. */
+  #serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.#queue.then(work, work);
+    this.#queue = run.catch(() => {});
+    return run;
   }
 
   /** Takes back the DATs Rust's remapping gave the list's steps. */
@@ -325,8 +351,14 @@ export class Roms {
     const step = this.rule;
     const d = this.active;
     if (!step || step.rule.type !== "rom" || !d || !name.trim()) return;
-    const [next, id] = await api.romCollectionSave(this.#snap(), name, $state.snapshot(step) as Step, d, folder, this.#paths());
-    this.#takeBack(next);
+    // The last exam goes with it only when it was made with this DAT.
+    const examined = this.totals !== null && this.#examDat === d.path;
+    const id = await this.#serial(async () => {
+      const sent = this.#snap();
+      const [next, id] = await api.romCollectionSave(sent, name, $state.snapshot(step) as Step, d, folder, this.#paths(), examined);
+      this.#takeBack(sent, next);
+      return id;
+    });
     this.collectionId = id;
     await saveSettings();
   }
@@ -358,10 +390,13 @@ export class Roms {
     const step = this.rule;
     const d = this.active;
     if (!id || !step || !d) return;
-    const next = await api.romCollectionNote(this.#snap(), id, $state.snapshot(step) as Step, d, this.#paths()).catch(() => null);
-    if (!next) return;
-    this.#takeBack(next);
-    void saveSettings();
+    await this.#serial(async () => {
+      const sent = this.#snap();
+      const next = await api.romCollectionNote(sent, id, $state.snapshot(step) as Step, d, this.#paths()).catch(() => null);
+      if (!next) return;
+      this.#takeBack(sent, next);
+      void saveSettings();
+    });
   }
 
   /** The rule's choice of one ROM per game as it is now. */
@@ -382,18 +417,24 @@ export class Roms {
     const c = this.#choiceNow();
     const d = this.active;
     if (!c || !d) return;
-    const next = await api.romChoiceRemember(this.#snap(), d, c).catch(() => null);
-    if (!next) return;
-    this.#takeBack(next);
-    void saveSettings();
+    await this.#serial(async () => {
+      const sent = this.#snap();
+      const next = await api.romChoiceRemember(sent, d, c).catch(() => null);
+      if (!next) return;
+      this.#takeBack(sent, next);
+      void saveSettings();
+    });
   }
 
   /** The choice is kept as the one new DATs start with. */
   async saveDefaultChoice() {
     const c = this.#choiceNow();
     if (!c) return;
-    this.#takeBack(await api.romChoiceSaveDefault(this.#snap(), c));
-    void saveSettings();
+    await this.#serial(async () => {
+      const sent = this.#snap();
+      this.#takeBack(sent, await api.romChoiceSaveDefault(sent, c));
+      void saveSettings();
+    });
   }
 
   get hasDefaultChoice(): boolean {
@@ -421,11 +462,14 @@ export class Roms {
    *  were added and how many files were not DATs (Rust's
    *  `romlib::add_to_library`: the rules that named them name the copies). */
   async addToLibrary(paths: string[], keepAll = false): Promise<{ added: number; skipped: number; replaced: number; older: number }> {
-    const r = await api.romLibraryAdd(this.#snap(), $state.snapshot(this.#ctx.steps) as Step[], paths, keepAll);
-    this.#takeBack(r.settings);
-    this.#takeSteps(r.steps);
-    await saveSettings();
-    return r.value;
+    return this.#serial(async () => {
+      const sent = this.#snap();
+      const r = await api.romLibraryAdd(sent, $state.snapshot(this.#ctx.steps) as Step[], paths, keepAll);
+      this.#takeBack(sent, r.settings);
+      this.#takeSteps(r.steps);
+      await saveSettings();
+      return r.value;
+    });
   }
 
   /** The saved collections that name this DAT. */
@@ -436,19 +480,25 @@ export class Roms {
   /** The library is moved into the program's own folder, once (Rust's
    *  `romlib::migrate_library`). */
   async #migrate() {
-    const r = await api.romLibraryMigrate(this.#snap(), $state.snapshot(this.#ctx.steps) as Step[]);
-    if (!r) return;
-    this.#takeBack(r.settings);
-    this.#takeSteps(r.steps);
-    await saveSettings();
+    await this.#serial(async () => {
+      const sent = this.#snap();
+      const r = await api.romLibraryMigrate(sent, $state.snapshot(this.#ctx.steps) as Step[]);
+      if (!r) return;
+      this.#takeBack(sent, r.settings);
+      this.#takeSteps(r.steps);
+      await saveSettings();
+    });
   }
 
   /** Takes a DAT out of the library: its own line goes; one found through a
    *  folder line turns that line into the folder's other files (Rust's
    *  `romlib::remove_from_library`). The rule stops using it if it did. */
   async removeFromLibrary(f: RomDatFile) {
-    this.#takeBack(await api.romLibraryRemove(this.#snap(), f, $state.snapshot(this.library) as RomDatFile[]));
-    void saveSettings();
+    await this.#serial(async () => {
+      const sent = this.#snap();
+      this.#takeBack(sent, await api.romLibraryRemove(sent, f, $state.snapshot(this.library) as RomDatFile[]));
+      void saveSettings();
+    });
     const step = this.rule;
     if (step?.rule.type === "rom" && step.rule.dats.trim() === f.path) step.rule.dats = "";
   }
@@ -520,6 +570,7 @@ export class Roms {
       // Files out of the scan (taken from the list meanwhile) are not kept.
       this.files = r.files;
       this.totals = r.totals;
+      this.#examDat = step.rule.dats.trim();
       this.overview = null;
       this.missing = await api.romMissing().catch(() => []);
       void this.#noteExam();
@@ -589,11 +640,25 @@ export class Roms {
     }
   }
 
+  /** The name an export starts with: the open collection's name (else the
+   *  DAT's) and what the file holds, as `Name (missing).txt`; without
+   *  either, just what it holds. */
+  exportName(what: "report" | "missing" | "present", ext: string): string {
+    const c = this.collectionId ? this.collections.find((x) => x.id === this.collectionId) : undefined;
+    const base = (c?.name || this.active?.name || "")
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\/\\:*?"<>|\u0000-\u001f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const said = t(what === "report" ? "romExpNameReport" : what === "missing" ? "romExpNameMissing" : "romExpNamePresent");
+    return base ? `${base} (${said}).${ext}` : `${what === "report" ? t("romExpFile") : said}.${ext}`;
+  }
+
   /** Writes the last report to a file the person picks, as txt, csv or json
    *  (Rust writes it, a DAT at a time: the games of the verdicts shown, the
    *  words said here). */
   async exportReport(format: "txt" | "csv" | "json") {
-    const path = await save({ title: t("romExportReport"), defaultPath: `${t("romExpFile")}.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+    const path = await save({ title: t("romExportReport"), defaultPath: this.exportName("report", format), filters: [{ name: format.toUpperCase(), extensions: [format] }] });
     if (!path) return null;
     const labels: Record<string, string> = {};
     for (const k of await api.romLabels()) labels[k] = t(k as never);

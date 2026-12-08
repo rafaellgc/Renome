@@ -2365,7 +2365,24 @@ serves the window's rule and `renome-cli` (`rom` rule and `rom` command,
   use and a folder: the list's common folder, or one picked); opening one
   clears the list, loads the rule, adds the folder and examines. After each
   exam, the collection the list is of (when the DAT in use is of the same
-  system, project and kind) keeps the rule as it is and the exam.
+  system, project and kind) keeps the rule as it is and the exam, with the
+  DAT path it was made with (`exam.dat`). Saving takes the last exam only
+  when the window says it was made with the DAT being saved (`examined`:
+  the report kept in Rust may be of another DAT of the same folder); a
+  collection replaced by name keeps its old exam only for the same
+  `choiceKey`. The window lists them by name; a ring in the accent colour
+  replaces the green/yellow dot when the step's DAT is not `exam.dat` (a
+  newer version took its place: `remap_dats`). Clear keeps an open
+  collection (and sending to its folder) while the Game rule still uses its
+  DAT (`Roms.collectionInUse`). Exports are named after the open collection,
+  else the DAT: `Name (missing).txt`, `Name (report).json` (the words in the
+  interface's language).
+- Changes of the options made in Rust (library, choices, collections) run
+  one at a time in the window (`Roms.#serial`), and each takes back only the
+  keys it changed: two at once used to restore each other's old library
+  (lines left naming copies a newer DAT had replaced). At start
+  (`migrate_library`), library lines inside the program's own folder whose
+  copy is gone are dropped (`prune_library`).
 - **Exam by set** (`arrangement` rule option: `split`, `merged`,
   `nonMerged`, `standalone`; empty: by file; the CLI's `--arrangement`; shown
   in the card only for a DAT whose games share files, `sharing`): after the
@@ -3036,7 +3053,10 @@ are preferred to archived ones.
   the same order and the patched one renamed with the patches' tags. RAR is written
   only with the user's RAR program (`rartool`: option `rarProgram`,
   the program, its folder or WinRAR.exe beside Rar.exe; empty: the usual
-  install places, then `PATH`; only a file named `rar`/`Rar.exe` is run (on macOS, not one marked `com.apple.quarantine` without the user-approved flag 0x40: `rartool::blocked`, the Options' `rarBlocked`),
+  install places (on Linux also `~/.local/bin`, Homebrew's, and in a
+  Flatpak the system's `/run/host/usr/bin` and `/run/host/usr/local/bin`,
+  seen read only through `--filesystem=host-os:ro`; an option naming
+  `/usr/...` is looked for there too), then `PATH`; only a file named `rar`/`Rar.exe` is run (on macOS, not one marked `com.apple.quarantine` without the user-approved flag 0x40: `rartool::blocked`, the Options' `rarBlocked`),
   and it must answer `-iver` within ten seconds): the files are put
   in a work folder beside the target (on Windows, for a path of 240
   characters or more, in the temporary folder, and the result copied

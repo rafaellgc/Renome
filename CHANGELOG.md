@@ -3,6 +3,16 @@
 Release notes are written for each GitHub release. This file lists what
 changed in the code between releases and is kept for the unreleased work.
 
+## Unreleased
+
+- Flatpak: the RAR program installed in the system (`/usr/bin/rar`) is found: the Flatpak may read the system's programs (`--filesystem=host-os:ro`) and Renome looks under `/run/host`; also `~/.local/bin` and Homebrew's folder on Linux. The Flatpak's release list (shown as its version) stopped at 0.38.1: 0.39.0 to 0.41.0 added.
+- Game rule, My collections: saving a collection took the last exam of its folder even when it was made with another DAT (the plain one, saving the parent/clone collection), so it showed another DAT's numbers; and a collection replaced by name kept its old exam. Now only an exam made with the collection's DAT counts.
+- Game rule, My collections: a blue ring marks a collection whose DAT was replaced by a newer version and not examined with it yet; the list is in alphabetical order.
+- Game rule: after Clear, an open collection stayed marked but its folder was no longer the destination, so files added for it were renamed where they were. Clear now keeps an open collection (and sending to its folder) while the rule uses its DAT.
+- Game rule: library lines could be left naming DAT copies a newer version had replaced ("could not be read"): two changes of the options at once (adding DATs while an exam ended, say) each took back its own old copy of the library. They now run one at a time and take back only what they changed; lines of the program's own folder whose copy is gone are dropped at start.
+- Game rule: exports are named after the open collection, else the DAT (`Name (missing).txt`, `Name (report).json`), instead of `missing.txt` or `game-report.json`.
+- DAT library: the "N DATs of this system" mark says "N DATs with the same games" (the plain and parent/clone DATs of one set; Private and Aftermarket DATs of the same console are other sets).
+
 ## 0.41.0
 
 - **RAR program used in more places** (Options › RAR program; without one, everything works as before):

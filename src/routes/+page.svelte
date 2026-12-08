@@ -635,7 +635,9 @@
     // "N files added" and the like no longer say anything.
     notice = "";
     await api.clearFiles();
-    if (sendIsCollection) {
+    // An open collection stays open: what is added next goes to its folder
+    // (new games for it). Another rule, or another DAT, ends it.
+    if (sendIsCollection && !roms.collectionInUse) {
       sendTo = null;
       sendIsCollection = false;
     }

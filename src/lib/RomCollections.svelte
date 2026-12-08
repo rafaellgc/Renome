@@ -22,6 +22,11 @@
   const num = (n: number) => n.toLocaleString(LOCALES[settings.lang]);
   const day = (iso: string) => new Date(iso).toLocaleDateString(LOCALES[settings.lang]);
   const canSave = $derived(!!roms.active && !!name.trim() && !!folder.trim());
+  /** The collections by name. */
+  const sorted = $derived([...roms.collections].sort((a, b) => a.name.localeCompare(b.name, LOCALES[settings.lang], { numeric: true, sensitivity: "base" })));
+  /** The collection's DAT is not the one its last exam was made with (a
+   *  newer version took its place). */
+  const newDat = (c: RomCollection) => !!c.exam?.dat && c.step.rule.type === "rom" && c.step.rule.dats.trim() !== c.exam.dat;
 
   async function pick(then: (dir: string) => void) {
     const r = await open({ directory: true, title: t("romCollectionFolder") });
@@ -61,11 +66,13 @@
     <p class="muted">{t("romCollectionEmpty")}</p>
   {:else}
     <ul class="cols">
-      {#each roms.collections as c (c.id)}
+      {#each sorted as c (c.id)}
         <li class:here={roms.collectionId === c.id}>
           <div class="what">
             <span class="head">
-              {#if c.exam && c.exam.games}
+              {#if newDat(c)}
+              <span class="dot fresh" title={t("romCollectionNewDat")} role="img" aria-label={t("romCollectionNewDat")}></span>
+            {:else if c.exam && c.exam.games}
               {@const whole = c.exam.complete >= c.exam.games}
               <span class="dot" class:whole class:short={!whole} title={t(whole ? "romCollectionWhole" : "romCollectionShort")} role="img" aria-label={t(whole ? "romCollectionWhole" : "romCollectionShort")}></span>
             {/if}
@@ -106,4 +113,6 @@
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
   .dot.whole { background: var(--success); }
   .dot.short { background: var(--warn); }
+  /* A newer DAT waits for an exam: a ring, not a fill, in the accent. */
+  .dot.fresh { box-sizing: border-box; background: transparent; border: 2.5px solid var(--accent); }
 </style>

@@ -113,6 +113,8 @@ pub(crate) fn rom_common_folder(paths: Vec<PathBuf>) -> String {
 
 /// Saves the Game rule's step, with the folder, as a collection: the
 /// options changed, and the collection's id.
+// A Tauri command's arguments are the window's call: one each.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) fn rom_collection_save(
     app: AppHandle,
@@ -122,8 +124,13 @@ pub(crate) fn rom_collection_save(
     dat: rom::DatFile,
     folder: String,
     paths: Vec<PathBuf>,
+    examined: bool,
 ) -> (Value, String) {
-    let exam = exam_of(&app, &folder, &paths);
+    // The last exam counts only when the window says it was made with this
+    // DAT: the report kept here may be of another DAT of the same folder.
+    let exam = examined
+        .then(|| exam_of(&app, &folder, &paths, &dat))
+        .flatten();
     let id = romlib::save_collection(&mut settings, &name, step, &dat, &folder, exam);
     (settings, id)
 }
@@ -145,9 +152,9 @@ pub(crate) fn rom_collection_note(
     romlib::note_exam(&mut settings, &id, step, &dat, &paths, totals).then_some(settings)
 }
 
-/// How the last exam came out, when it is of `folder`.
-fn exam_of(app: &AppHandle, folder: &str, paths: &[PathBuf]) -> Option<Exam> {
+/// How the last exam (made with `dat`) came out, when it is of `folder`.
+fn exam_of(app: &AppHandle, folder: &str, paths: &[PathBuf], dat: &rom::DatFile) -> Option<Exam> {
     let state = app.state::<AppState>();
     let guard = state.rom_report.locked();
-    romlib::exam_now(folder, paths, &guard.as_ref()?.totals)
+    romlib::exam_now(folder, paths, &guard.as_ref()?.totals, dat)
 }

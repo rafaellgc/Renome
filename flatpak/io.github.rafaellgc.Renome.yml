@@ -23,6 +23,10 @@ finish-args:
   - --filesystem=/media
   - --filesystem=/run/media
   - --filesystem=/mnt
+  # The RAR program installed in the system (/usr/bin/rar), read only:
+  # RAR is written only by its makers' program, and Renome does not come
+  # with it.
+  - --filesystem=host-os:ro
 modules:
   - name: renome
     buildsystem: simple

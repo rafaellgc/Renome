@@ -20,13 +20,20 @@ fn candidates(option: &str) -> Vec<PathBuf> {
         let is_window = p
             .file_name()
             .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("winrar.exe"));
-        return vec![if p.is_dir() {
+        let p = if p.is_dir() {
             p.join(EXE)
         } else if is_window {
             p.with_file_name(EXE)
         } else {
             p
-        }];
+        };
+        // In a Flatpak, a path of the system (`/usr/bin/rar`) is seen
+        // under `/run/host`.
+        let mut v = vec![p.clone()];
+        if let Some(host) = host_path(&p) {
+            v.push(host);
+        }
+        return v;
     }
     let mut v = Vec::new();
     if cfg!(windows) {
@@ -39,11 +46,38 @@ fn candidates(option: &str) -> Vec<PathBuf> {
         for d in ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"] {
             v.push(Path::new(d).join(EXE));
         }
+        // The system's own, seen from inside a Flatpak (which may read
+        // the system's programs, read only, under `/run/host`).
+        if in_flatpak() {
+            for d in ["/run/host/usr/bin", "/run/host/usr/local/bin"] {
+                v.push(Path::new(d).join(EXE));
+            }
+        }
+        // Installed for the person alone (Homebrew on Linux, ~/.local/bin).
+        if let Some(home) = std::env::var_os("HOME") {
+            v.push(PathBuf::from(&home).join(".local/bin").join(EXE));
+        }
+        v.push(Path::new("/home/linuxbrew/.linuxbrew/bin").join(EXE));
     }
     if let Some(path) = std::env::var_os("PATH") {
         v.extend(std::env::split_paths(&path).map(|d| d.join(EXE)));
     }
     v
+}
+
+/// Whether this program runs inside a Flatpak.
+fn in_flatpak() -> bool {
+    cfg!(target_os = "linux") && Path::new("/.flatpak-info").exists()
+}
+
+/// A system path (`/usr/…`) as a Flatpak sees it (`/run/host/usr/…`), when
+/// this program runs in one and the path itself is not there.
+fn host_path(p: &Path) -> Option<PathBuf> {
+    if !in_flatpak() || p.exists() || !p.starts_with("/usr") {
+        return None;
+    }
+    let host = Path::new("/run/host").join(p.strip_prefix("/").ok()?);
+    host.exists().then_some(host)
 }
 
 fn command(exe: &Path) -> Command {

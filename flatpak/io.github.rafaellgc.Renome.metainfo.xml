@@ -63,6 +63,21 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.41.0" date="2026-12-06">
+      <description>
+        <p>Your own RAR program (WinRAR or rar), when there is one, writes comic details into CBR files, keeps CBRs as CBR and lets the Game rule rewrite RAR archives. Patches apply to ROMs inside zip, 7z and rar, and real xdelta patches now apply. The Game rule has a single quarantine for everything it sets aside.</p>
+      </description>
+    </release>
+    <release version="0.40.0" date="2026-12-02">
+      <description>
+        <p>New Game rule: ROMs and disc images are checked against your DAT files and renamed; sets can be rebuilt, CHD images made and patches applied. Fixes for books, comics, movies and TV shows.</p>
+      </description>
+    </release>
+    <release version="0.39.0" date="2026-11-26">
+      <description>
+        <p>A command-line program, renome-cli, comes along. Fixes for series and damaged videos, safer subtitle downloads and a sturdier program overall.</p>
+      </description>
+    </release>
     <release version="0.38.1" date="2026-11-17">
       <description>
         <p>The current name, new name and folder columns can be widened by dragging their header's edge, for the moment only. Texts agree with the count ("1 book that has"). On Windows the cache no longer shares the program's folder.</p>

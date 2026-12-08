@@ -295,10 +295,13 @@ pub fn add_to_library(
 /// its folder: every line still outside it is copied there, and the rules
 /// and collections that named the old file name the copy. A copy of the
 /// options file is made first. What no longer exists stays a line that
-/// says so. False when there was nothing to move.
+/// says so, except a line of the program's own folder: the program put
+/// that copy there and took it away (a newer version replaced it), so the
+/// line goes. False when there was nothing to change.
 pub fn migrate_library(settings: &mut Value, steps: &mut [Value]) -> bool {
-    let lines = library_lines(settings);
     let root = crate::rom_library_dir().join("dats");
+    let pruned = prune_library(settings, &root);
+    let lines = library_lines(settings);
     let inside = |l: &String| Path::new(l).starts_with(&root);
     let outside: Vec<PathBuf> = lines
         .iter()
@@ -306,11 +309,11 @@ pub fn migrate_library(settings: &mut Value, steps: &mut [Value]) -> bool {
         .map(PathBuf::from)
         .collect();
     if outside.is_empty() {
-        return false;
+        return pruned;
     }
     let r = rom::store::import_dats(&outside, &crate::rom_library_dir(), false);
     if r.stored.is_empty() {
-        return false;
+        return pruned;
     }
     let _ = crate::backup_settings();
     let to: HashMap<String, String> = r
@@ -334,6 +337,22 @@ pub fn migrate_library(settings: &mut Value, steps: &mut [Value]) -> bool {
     );
     set_library(settings, next);
     remap_dats(settings, steps, &to);
+    true
+}
+
+/// Drops the lines of the program's own folder (`root`) whose copy is
+/// gone: whether any went.
+fn prune_library(settings: &mut Value, root: &Path) -> bool {
+    let lines = library_lines(settings);
+    let kept: Vec<String> = lines
+        .iter()
+        .filter(|l| !Path::new(l).starts_with(root) || Path::new(l).exists())
+        .cloned()
+        .collect();
+    if kept.len() == lines.len() {
+        return false;
+    }
+    set_library(settings, kept);
     true
 }
 
@@ -394,6 +413,10 @@ pub struct Exam {
     pub games: usize,
     pub partial: usize,
     pub unknown: usize,
+    /// The DAT it was made with (empty in exams kept before it was noted):
+    /// when the collection's DAT is a newer one, the collection waits for
+    /// an exam with it.
+    pub dat: String,
 }
 
 /// A saved collection: one system, the DAT in use, the folder where it
@@ -451,9 +474,15 @@ pub fn common_folder(paths: &[PathBuf]) -> String {
     common.iter().collect::<PathBuf>().display().to_string()
 }
 
-/// How the exam came out, when it is of what lies in `folder` (the
-/// collection's own): an exam of files elsewhere says nothing of it.
-pub fn exam_now(folder: &str, paths: &[PathBuf], totals: &rom::scan::Totals) -> Option<Exam> {
+/// How the exam made with `dat` came out, when it is of what lies in
+/// `folder` (the collection's own): an exam of files elsewhere says
+/// nothing of it.
+pub fn exam_now(
+    folder: &str,
+    paths: &[PathBuf],
+    totals: &rom::scan::Totals,
+    dat: &rom::DatFile,
+) -> Option<Exam> {
     if folder.is_empty() || paths.is_empty() {
         return None;
     }
@@ -467,12 +496,14 @@ pub fn exam_now(folder: &str, paths: &[PathBuf], totals: &rom::scan::Totals) -> 
         games: totals.games,
         partial: totals.partial,
         unknown: totals.unknown,
+        dat: dat.path.clone(),
     })
 }
 
 /// Saves the rule's step, with the folder, as a collection (one with the
-/// same name is replaced, keeping its last exam unless one is given): its
-/// id.
+/// same name is replaced, keeping its last exam unless one is given, and
+/// only when it was of the same system and kind of DAT): its id. `exam` is
+/// one made with this DAT, never another's.
 pub fn save_collection(
     settings: &mut Value,
     name: &str,
@@ -491,7 +522,10 @@ pub fn save_collection(
         dat_name: dat.name.clone(),
         dat_key: choice_key(dat),
         folder: folder.to_string(),
-        exam: kept.and_then(|k| k.exam).or(exam),
+        exam: exam.or_else(|| {
+            kept.filter(|k| k.dat_key == choice_key(dat))
+                .and_then(|k| k.exam)
+        }),
     };
     match cs.iter_mut().find(|x| x.id == id) {
         Some(x) => *x = c,
@@ -516,7 +550,7 @@ pub fn note_exam(
     let Some(c) = cs.iter_mut().find(|c| c.id == id) else {
         return false;
     };
-    let Some(exam) = exam_now(&c.folder, paths, totals) else {
+    let Some(exam) = exam_now(&c.folder, paths, totals, dat) else {
         return false;
     };
     if choice_key(dat) != c.dat_key {
@@ -646,11 +680,11 @@ mod tests {
             complete: 2,
             ..Default::default()
         };
-        let e = exam_now("/a/b/", &[p("/a/b/c.bin")], &totals).unwrap();
-        assert_eq!((e.games, e.complete), (3, 2));
-        assert!(exam_now("/a/b", &[p("/elsewhere/c.bin")], &totals).is_none());
-        let mut s = json!({});
         let d = dat("Sys", "1", false);
+        let e = exam_now("/a/b/", &[p("/a/b/c.bin")], &totals, &d).unwrap();
+        assert_eq!((e.games, e.complete), (3, 2));
+        assert!(exam_now("/a/b", &[p("/elsewhere/c.bin")], &totals, &d).is_none());
+        let mut s = json!({});
         let id = save_collection(&mut s, "Mine", json!({}), &d, "/a/b", None);
         assert_eq!(
             save_collection(&mut s, " mine ", json!({}), &d, "/a/b", None),
@@ -674,5 +708,46 @@ mod tests {
             &totals
         ));
         assert_eq!(collections(&s)[0].exam.as_ref().unwrap().complete, 2);
+        assert_eq!(collections(&s)[0].exam.as_ref().unwrap().dat, d.path);
+    }
+
+    #[test]
+    fn a_collection_keeps_only_an_exam_of_its_own_kind_of_dat() {
+        let totals = rom::Totals {
+            games: 10,
+            complete: 4,
+            ..Default::default()
+        };
+        let plain = rom::DatFile {
+            parent_clone: false,
+            path: "/lib/plain.dat".into(),
+            ..dat("Sys", "1", false)
+        };
+        let pc = rom::DatFile {
+            path: "/lib/pc.dat".into(),
+            ..dat("Sys", "1", false)
+        };
+        let mut s = json!({});
+        let exam = exam_now("/a", &[PathBuf::from("/a/x.bin")], &totals, &plain);
+        save_collection(&mut s, "Mine", json!({}), &plain, "/a", exam);
+        // Saved again under the same name with the parent/clone DAT and no
+        // exam of it: the plain DAT's numbers do not stay.
+        save_collection(&mut s, "Mine", json!({}), &pc, "/a", None);
+        assert!(collections(&s)[0].exam.is_none());
+    }
+
+    #[test]
+    fn lines_of_the_programs_folder_whose_copy_is_gone_are_dropped() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("dats");
+        std::fs::create_dir_all(&root).unwrap();
+        let here = root.join("here.dat");
+        std::fs::write(&here, "x").unwrap();
+        let gone = root.join("gone.dat").display().to_string();
+        let theirs = "/elsewhere/missing.dat".to_string();
+        let mut s = json!({ "romLibrary": [here.display().to_string(), gone, theirs.clone()] });
+        assert!(prune_library(&mut s, &root));
+        assert_eq!(library_lines(&s), vec![here.display().to_string(), theirs]);
+        assert!(!prune_library(&mut s, &root));
     }
 }

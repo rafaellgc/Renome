@@ -44,7 +44,7 @@
   }
 
   async function exportList(which: "present" | "missing") {
-    const path = await save({ title: t(which === "present" ? "romExportPresent" : "romExportMissing"), defaultPath: `${which}.txt` });
+    const path = await save({ title: t(which === "present" ? "romExportPresent" : "romExportMissing"), defaultPath: roms.exportName(which, "txt") });
     if (!path) return;
     try {
       await api.romExport(which, withDescription, path);
