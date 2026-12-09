@@ -63,6 +63,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.41.1" date="2026-12-09">
+      <description>
+        <p>The Flatpak finds the RAR program installed in the system. Fixes for the Game rule: My collections in alphabetical order, numbers only from an exam made with the collection's DAT, a mark when the DAT changed, Clear keeps an open collection, DAT library lines no longer lost, exports named after the collection or DAT.</p>
+      </description>
+    </release>
     <release version="0.41.0" date="2026-12-06">
       <description>
         <p>Your own RAR program (WinRAR or rar), when there is one, writes comic details into CBR files, keeps CBRs as CBR and lets the Game rule rewrite RAR archives. Patches apply to ROMs inside zip, 7z and rar, and real xdelta patches now apply. The Game rule has a single quarantine for everything it sets aside.</p>

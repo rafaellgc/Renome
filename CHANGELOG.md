@@ -3,7 +3,7 @@
 Release notes are written for each GitHub release. This file lists what
 changed in the code between releases and is kept for the unreleased work.
 
-## Unreleased
+## 0.41.1
 
 - Flatpak: the RAR program installed in the system (`/usr/bin/rar`) is found: the Flatpak may read the system's programs (`--filesystem=host-os:ro`) and Renome looks under `/run/host`; also `~/.local/bin` and Homebrew's folder on Linux. The Flatpak's release list (shown as its version) stopped at 0.38.1: 0.39.0 to 0.41.0 added.
 - Game rule, My collections: saving a collection took the last exam of its folder even when it was made with another DAT (the plain one, saving the parent/clone collection), so it showed another DAT's numbers; and a collection replaced by name kept its old exam. Now only an exam made with the collection's DAT counts.
