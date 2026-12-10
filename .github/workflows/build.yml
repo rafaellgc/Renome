@@ -193,6 +193,20 @@ jobs:
           cmdkey /list | Select-String Renome
           if (Select-String -Quiet ci-fake-key "$dir\settings.json") { exit 1 }
 
+      # The Microsoft Store package, from the same build: kept as an
+      # artifact to upload in Partner Center (the Store signs it), not in
+      # the release, since only the Store can install it.
+      - name: MSIX for the Microsoft Store
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: src-tauri\windows\msix\build.ps1 -Bin target\release -Out "Renome_$((Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version)_x64.msix"
+
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: renome-msix
+          path: Renome_*_x64.msix
+
       - uses: actions/upload-artifact@v7
         if: runner.os != 'Linux'
         continue-on-error: true

@@ -8,7 +8,8 @@ pub(crate) async fn update_check(app: AppHandle) -> Result<Option<update::Found>
 }
 
 /// How this copy is updated: by itself, from the release page, or by the
-/// system (Flatpak), whose copies do not look for versions.
+/// system (Flatpak, the Microsoft Store), whose copies do not look for
+/// versions.
 #[tauri::command]
 pub(crate) fn update_way() -> update::Way {
     update::way()

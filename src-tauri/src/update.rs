@@ -2,8 +2,9 @@
 //! `latest.json`, signed with the project's key, whose public half is in
 //! `tauri.conf.json`), downloaded and installed by the program where it
 //! can replace itself (the AppImage, Windows and macOS). A `.deb` or `.rpm`
-//! only hears of it, with the page to download it from; the Flatpak is
-//! updated by Flatpak, so it never asks.
+//! only hears of it, with the page to download it from; the Flatpak and
+//! the Microsoft Store copy are updated by Flatpak and the Store, so they
+//! never ask.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -17,7 +18,7 @@ pub enum Way {
     Itself,
     /// By the user, from the release page (a `.deb` or `.rpm`).
     Page,
-    /// By the system (Flatpak).
+    /// By the system (Flatpak, the Microsoft Store).
     System,
 }
 
@@ -30,6 +31,8 @@ pub fn way() -> Way {
         } else {
             Way::Page
         }
+    } else if renome_core::files::from_store() {
+        Way::System
     } else {
         Way::Itself
     }

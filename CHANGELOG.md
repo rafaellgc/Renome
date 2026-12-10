@@ -3,6 +3,11 @@
 Release notes are written for each GitHub release. This file lists what
 changed in the code between releases and is kept for the unreleased work.
 
+## Unreleased
+
+- Microsoft Store: an MSIX package (`src-tauri/windows/msix/`: manifest, logos, `build.ps1`; identity from Partner Center in `identity.json`), made by CI from the Windows build as the `renome-msix` artifact (not in the release: the Store signs it and only the Store installs it). `renome-cli` comes in it as an execution alias, called by name from any terminal. The Store copy (`files::from_store`: the process has a package name) never looks for new versions, in the window or `renome-cli update`: the Store updates it. Tested on Windows 10 by registering the package folder: the window opens, the option is hidden, `renome-cli update` with a newer version says the Store updates it, the bundled chdman runs.
+- `PRIVACY.md`: the privacy policy (English, Portuguese, Spanish), what is sent to online services and when.
+
 ## 0.41.1
 
 - Flatpak: the RAR program installed in the system (`/usr/bin/rar`) is found: the Flatpak may read the system's programs (`--filesystem=host-os:ro`) and Renome looks under `/run/host`; also `~/.local/bin` and Homebrew's folder on Linux. The Flatpak's release list (shown as its version) stopped at 0.38.1: 0.39.0 to 0.41.0 added.

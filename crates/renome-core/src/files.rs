@@ -310,6 +310,28 @@ pub fn write_new(to: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether this copy came from the Microsoft Store (an MSIX package, which
+/// the Store updates): Windows gives packaged programs a package name.
+pub fn from_store() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentPackageFullName(length: *mut u32, name: *mut u16) -> i32;
+        }
+        const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+        let mut length = 0u32;
+        // With no room for the name, a packaged program hears
+        // ERROR_INSUFFICIENT_BUFFER and any other APPMODEL_ERROR_NO_PACKAGE.
+        let answer = unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) };
+        answer != APPMODEL_ERROR_NO_PACKAGE
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Sends a file or folder to the system's trash. In a Flatpak, GLib's
 /// `gio` asks the desktop's trash through its portal (the trash found
 /// from inside would be the sandbox's own, which no file manager shows).

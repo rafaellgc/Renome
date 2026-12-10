@@ -3517,12 +3517,13 @@ may be asked about the Keychain again with each version.
 - Turn the rules off after renaming (on).
 - Warn about characters Windows does not accept (on).
 - Look for new versions when opening (`checkUpdates`, on; hidden in the
-  Flatpak): 4 s after start, `update_check` (tauri-plugin-updater, endpoint
+  Flatpak and the Microsoft Store copy): 4 s after start, `update_check` (tauri-plugin-updater, endpoint
   `releases/latest/download/latest.json`, minisign public key in
   `tauri.conf.json`; the private key and its password are the CI secrets
   `TAURI_SIGNING_PRIVATE_KEY`/`_PASSWORD`, and `createUpdaterArtifacts`
   makes the `.sig` files and `latest.json`). `update::way`: Flatpak
-  (`FLATPAK_ID`) never asks; AppImage (`APPIMAGE`), Windows and macOS
+  (`FLATPAK_ID`) and the Microsoft Store copy (`files::from_store`: the
+  process has a package name, `GetCurrentPackageFullName`) never ask; AppImage (`APPIMAGE`), Windows and macOS
   install themselves (a confirmation in three short paragraphs: what
   happens, whether the rules come back (`rememberRules`) and that the
   file list starts empty, where the news is; then `update_install`: the update the check found, asked
@@ -3925,7 +3926,8 @@ English in every language; messages, help and descriptions follow
 - `cache [size|clear]`.
 - `update [check|install]`: as the footer button (installs itself in the
   AppImage, Windows and macOS; points to the page for `.deb`/`.rpm`; the
-  Flatpak says Flatpak updates it). The signature is checked as in the
+  Flatpak and the Microsoft Store copy say Flatpak or the Store updates
+  them). The signature is checked as in the
   window.
 - `completions bash|zsh|fish|powershell` and `manual [TOPIC] [--all]`
   (the index, or a chapter by its code or the start of its title, as

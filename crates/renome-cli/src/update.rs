@@ -1,7 +1,8 @@
 //! `update`: the newest release on GitHub, and (where the program can
 //! replace itself: the AppImage, Windows, macOS) its download, checked
 //! against the project's signature (the window's public key) before it
-//! is installed. `.deb`/`.rpm`: the release page; Flatpak: Flatpak's job.
+//! is installed. `.deb`/`.rpm`: the release page; Flatpak and the Microsoft
+//! Store: their job.
 
 use std::path::{Path, PathBuf};
 
@@ -24,11 +25,16 @@ enum Way {
     MacApp(PathBuf),
     Page,
     Flatpak,
+    /// An MSIX package from the Microsoft Store.
+    Store,
 }
 
 fn way() -> Way {
     if std::env::var_os("FLATPAK_ID").is_some() {
         return Way::Flatpak;
+    }
+    if renome_core::files::from_store() {
+        return Way::Store;
     }
     if let Some(a) = std::env::var_os("APPIMAGE") {
         return Way::AppImage(a.into());
@@ -125,6 +131,7 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
     if !matches!(m.subcommand(), Some(("install", _))) {
         match way {
             Way::Flatpak => out::note(&t("updateByFlatpak", &[])),
+            Way::Store => out::note(&t("updateByStore", &[])),
             Way::Page => out::note(&page),
             _ => out::note(&t("updateHowCli", &[])),
         }
@@ -133,6 +140,10 @@ pub fn command(m: &ArgMatches) -> Result<Exit, String> {
     match &way {
         Way::Flatpak => {
             out::note(&t("updateByFlatpak", &[]));
+            return Ok(Exit::Done);
+        }
+        Way::Store => {
+            out::note(&t("updateByStore", &[]));
             return Ok(Exit::Done);
         }
         Way::Page => {

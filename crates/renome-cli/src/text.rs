@@ -1412,6 +1412,14 @@ const CLI: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "updateByStore",
+        [
+            "Na cópia da Microsoft Store, a própria loja atualiza o Renome.",
+            "In the Microsoft Store copy, the Store updates Renome.",
+            "En la copia de la Microsoft Store, la propia tienda actualiza Renome.",
+        ],
+    ),
+    (
         "updateHowCli",
         [
             "Para instalar: renome-cli update install",
