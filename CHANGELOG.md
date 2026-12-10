@@ -5,7 +5,7 @@ changed in the code between releases and is kept for the unreleased work.
 
 ## Unreleased
 
-- Microsoft Store: an MSIX package (`src-tauri/windows/msix/`: manifest, logos, `build.ps1`; identity from Partner Center in `identity.json`), made by CI from the Windows build as the `renome-msix` artifact (not in the release: the Store signs it and only the Store installs it). `renome-cli` comes in it as an execution alias, called by name from any terminal. The Store copy (`files::from_store`: the process has a package name) never looks for new versions, in the window or `renome-cli update`: the Store updates it. Tested on Windows 10 by registering the package folder: the window opens, the option is hidden, `renome-cli update` with a newer version says the Store updates it, the bundled chdman runs.
+- Microsoft Store: an MSIX package (`src-tauri/windows/msix/`: manifest, logos, `build.ps1`; identity from Partner Center in `identity.json`), made by CI from the Windows build as the `renome-msix` artifact (not in the release: the Store signs it and only the Store installs it). `renome-cli` comes in it as an execution alias of the one application (a second application without a Start menu entry is refused by the Store as "headless"), called by name from any terminal. The Store copy (`files::from_store`: the process has a package name) never looks for new versions, in the window or `renome-cli update`: the Store updates it. Tested on Windows 10 by registering the package folder: the window opens, the option is hidden, `renome-cli update` with a newer version says the Store updates it, the bundled chdman runs.
 - `PRIVACY.md`: the privacy policy (English, Portuguese, Spanish), what is sent to online services and when.
 
 ## 0.41.1

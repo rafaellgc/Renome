@@ -45,19 +45,10 @@
           Square71x71Logo="Assets\Square71x71Logo.png"
           Square310x310Logo="Assets\Square310x310Logo.png" />
       </uap:VisualElements>
-    </Application>
-
-    <!-- The command line: no entry in the Start menu, called by name from
-         any terminal through the alias. -->
-    <Application Id="RenomeCli" Executable="renome-cli.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements
-        DisplayName="Renome (command line)"
-        Description="renome-cli"
-        BackgroundColor="transparent"
-        Square150x150Logo="Assets\Square150x150Logo.png"
-        Square44x44Logo="Assets\Square44x44Logo.png"
-        AppListEntry="none" />
       <Extensions>
+        <!-- The command line, called by name from any terminal. It hangs
+             from this application: the Store refuses a second one with no
+             Start menu entry (a "headless" app). -->
         <uap3:Extension Category="windows.appExecutionAlias" Executable="renome-cli.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias>
             <desktop:ExecutionAlias Alias="renome-cli.exe" />
