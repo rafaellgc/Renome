@@ -30,20 +30,20 @@
   <url type="vcs-browser">https://github.com/rafaellgc/Renome</url>
   <screenshots>
     <screenshot type="default">
-      <caption>Text rules cleaning up episode names, with what changes highlighted</caption>
-      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/main.png</image>
+      <caption>Text rules tidying file names, with what changes highlighted</caption>
+      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/en/main.png</image>
     </screenshot>
     <screenshot>
-      <caption>Choosing between two movies with the same title</caption>
-      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/movies.png</image>
+      <caption>Choosing between movies with the same title</caption>
+      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/en/movies.png</image>
     </screenshot>
     <screenshot>
       <caption>Songs named and sorted into artist and album folders from their tags</caption>
-      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/music.png</image>
+      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/en/music.png</image>
     </screenshot>
     <screenshot>
       <caption>Comics named by series and number, in series folders</caption>
-      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/comics.png</image>
+      <image>https://raw.githubusercontent.com/rafaellgc/Renome/main/docs/screenshots/en/comics.png</image>
     </screenshot>
   </screenshots>
   <categories>

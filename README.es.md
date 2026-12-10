@@ -22,7 +22,7 @@
   <a href="#capturas-de-pantalla">Capturas de pantalla</a>
 </p>
 
-![Renome ordenando nombres de episodios: los puntos pasan a ser espacios, las etiquetas del lanzamiento desaparecen y las partes cambian de lugar, con los cambios resaltados](docs/screenshots/main.png)
+![Renome ordenando nombres de archivos: los guiones bajos pasan a ser espacios, los espacios de más desaparecen y cada palabra lleva mayúscula, con los cambios resaltados](docs/screenshots/es/main.png)
 
 ## Cómo funciona
 
@@ -334,16 +334,18 @@ El manual integrado (F1) explica cada regla con ejemplos.
 
 | | |
 |---|---|
-| ![Episodios de una serie con nombre de TMDB y ordenados en carpetas de serie y temporada, con los episodios que faltan en filas atenuadas](docs/screenshots/tv-missing.png) | ![Elección entre películas con el mismo título, con los pósteres](docs/screenshots/movies.png) |
+| ![Episodios de una serie con nombre de TMDB y ordenados en carpetas de serie y temporada, con los episodios que faltan en filas atenuadas](docs/screenshots/es/tv-missing.png) | ![Elección entre películas con el mismo título, con los pósteres](docs/screenshots/es/movies.png) |
 | Series: episodios con nombre y ordenados en `Serie (Año)/Season 01`, con los que faltan a la vista | Películas: cuando varias tienen el mismo título, usted elige |
-| ![Subtítulos encontrados por idioma para una película, con el mejor de cada uno ya elegido](docs/screenshots/subtitles.png) | ![Canciones con nombre a partir de sus etiquetas y ordenadas en carpetas de artista y álbum](docs/screenshots/music.png) |
+| ![Subtítulos encontrados por idioma para una película, con el mejor de cada uno ya elegido](docs/screenshots/es/subtitles.png) | ![Canciones con nombre a partir de sus etiquetas y ordenadas en carpetas de artista y álbum](docs/screenshots/es/music.png) |
 | Subtítulos: el mejor de cada idioma, de OpenSubtitles, SubDL y SubSource | Música: nombres y carpetas `Artista/Álbum (Año)` a partir de las etiquetas |
-| ![Nombres desordenados de cómics convertidos en serie y número, en carpetas por serie, con el tema oscuro](docs/screenshots/comics.png) | ![Cómics convertidos en libros para Kindle, con el lector elegido en una lista de modelos](docs/screenshots/comic-ebook.png) |
+| ![Nombres desordenados de cómics convertidos en serie y número, en carpetas por serie, con el tema oscuro](docs/screenshots/es/comics.png) | ![Cómics convertidos en libros para Kindle, con el lector elegido en una lista de modelos](docs/screenshots/es/comic-ebook.png) |
 | Cómics: serie, número y carpetas por serie, sin conexión (tema oscuro) | Cómics en libros electrónicos, ajustados a la pantalla de 127 lectores |
-| ![Fotos de dos carpetas, numeradas por carpeta y con el nombre de la carpeta](docs/screenshots/photos.png) | ![El menú + Regla, con reglas por tipo de archivo y reglas para el texto del nombre](docs/screenshots/rules-menu.png) |
-| Fotos numeradas por carpeta, con el nombre de la carpeta | Reglas por tipo de archivo y para el texto del nombre |
-| ![Manual integrado](docs/screenshots/help.png) | ![Ventana Acerca de, con las fuentes de datos](docs/screenshots/about.png) |
+| ![Fotos del móvil con nombre según la fecha de su nombre y ordenadas en carpetas de año y mes](docs/screenshots/es/photos.png) | ![El menú + Regla, con reglas por tipo de archivo y reglas para el texto del nombre](docs/screenshots/es/rules-menu.png) |
+| Fotos: nombre según cuándo se tomaron, en carpetas `Año/Año-Mes` | Reglas por tipo de archivo y para el texto del nombre |
+| ![Manual integrado](docs/screenshots/es/help.png) | ![Ventana Acerca de, con las fuentes de datos](docs/screenshots/es/about.png) |
 | Manual integrado, en inglés, portugués y español | Ventana Acerca de, con las fuentes de datos |
+| ![Archivos de juegos con nombre de un DAT, reconocidos por su contenido, con los juegos del DAT que faltan en filas atenuadas](docs/screenshots/es/games.png) | ![Películas con nombre de TMDB, con título, año e id de TMDB](docs/screenshots/es/movies-list.png) |
+| Juegos: ROMs con nombre de un DAT, por su contenido, con los que faltan a la vista | Películas: título, año e id de TMDB, listas para Jellyfin, Plex y Kodi |
 
 Todos los nombres que aparecen en las capturas de pantalla son inventados.
 

@@ -22,7 +22,7 @@
   <a href="#capturas-de-tela">Capturas de tela</a>
 </p>
 
-![O Renome arrumando nomes de episódios: os pontos viram espaços, as marcas do lançamento somem e as partes mudam de lugar, com as alterações destacadas](docs/screenshots/main.png)
+![O Renome arrumando nomes de arquivos: os sublinhados viram espaços, os espaços a mais somem e cada palavra ganha maiúscula, com as alterações destacadas](docs/screenshots/pt-BR/main.png)
 
 ## Como funciona
 
@@ -321,16 +321,18 @@ O manual embutido (F1) explica cada regra com exemplos.
 
 | | |
 |---|---|
-| ![Episódios de uma série com nome dado pelo TMDB e organizados em pastas de série e temporada, com os episódios que faltam em linhas esmaecidas](docs/screenshots/tv-missing.png) | ![Escolha entre filmes de mesmo título, com os pôsteres](docs/screenshots/movies.png) |
+| ![Episódios de uma série com nome dado pelo TMDB e organizados em pastas de série e temporada, com os episódios que faltam em linhas esmaecidas](docs/screenshots/pt-BR/tv-missing.png) | ![Escolha entre filmes de mesmo título, com os pôsteres](docs/screenshots/pt-BR/movies.png) |
 | Séries: episódios com nome e organizados em `Série (Ano)/Season 01`, com os que faltam à mostra | Filmes: quando vários têm o mesmo título, você escolhe |
-| ![Legendas encontradas para um filme, por idioma, com a melhor de cada uma já escolhida](docs/screenshots/subtitles.png) | ![Músicas com nome dado pelas tags e organizadas em pastas de artista e álbum](docs/screenshots/music.png) |
+| ![Legendas encontradas para um filme, por idioma, com a melhor de cada uma já escolhida](docs/screenshots/pt-BR/subtitles.png) | ![Músicas com nome dado pelas tags e organizadas em pastas de artista e álbum](docs/screenshots/pt-BR/music.png) |
 | Legendas: a melhor de cada idioma, do OpenSubtitles, do SubDL e do SubSource | Música: nomes e pastas `Artista/Álbum (Ano)` a partir das tags |
-| ![Nomes bagunçados de quadrinhos transformados em série e número, em pastas por série, no tema escuro](docs/screenshots/comics.png) | ![Quadrinhos transformados em livros para Kindle, com o leitor escolhido numa lista de modelos](docs/screenshots/comic-ebook.png) |
+| ![Nomes bagunçados de quadrinhos transformados em série e número, em pastas por série, no tema escuro](docs/screenshots/pt-BR/comics.png) | ![Quadrinhos transformados em livros para Kindle, com o leitor escolhido numa lista de modelos](docs/screenshots/pt-BR/comic-ebook.png) |
 | Quadrinhos: série, número e pastas por série, sem internet (tema escuro) | Quadrinhos em e-books, ajustados à tela de 127 leitores |
-| ![Fotos de duas pastas, numeradas por pasta e com o nome da pasta](docs/screenshots/photos.png) | ![O menu + Regra, com regras por tipo de arquivo e regras para o texto do nome](docs/screenshots/rules-menu.png) |
-| Fotos numeradas por pasta, com o nome da pasta | Regras por tipo de arquivo e para o texto do nome |
-| ![Manual embutido](docs/screenshots/help.png) | ![Janela Sobre, com as fontes de dados](docs/screenshots/about.png) |
+| ![Fotos do celular com nome dado pela data do nome e organizadas em pastas de ano e mês](docs/screenshots/pt-BR/photos.png) | ![O menu + Regra, com regras por tipo de arquivo e regras para o texto do nome](docs/screenshots/pt-BR/rules-menu.png) |
+| Fotos: nome pela data em que foram tiradas, em pastas `Ano/Ano-Mês` | Regras por tipo de arquivo e para o texto do nome |
+| ![Manual embutido](docs/screenshots/pt-BR/help.png) | ![Janela Sobre, com as fontes de dados](docs/screenshots/pt-BR/about.png) |
 | Manual embutido, em inglês, português e espanhol | Janela Sobre, com as fontes de dados |
+| ![Arquivos de jogos com nome dado por um DAT, reconhecidos pelo conteúdo, com os jogos do DAT que faltam em linhas esmaecidas](docs/screenshots/pt-BR/games.png) | ![Filmes com nome dado pelo TMDB, com título, ano e id do TMDB](docs/screenshots/pt-BR/movies-list.png) |
+| Jogos: ROMs com nome dado por um DAT, pelo conteúdo, com os que faltam à mostra | Filmes: título, ano e id do TMDB, prontos para Jellyfin, Plex e Kodi |
 
 Todos os nomes que aparecem nas capturas de tela são inventados.
 

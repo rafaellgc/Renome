@@ -23,7 +23,7 @@
   <a href="#screenshots">Screenshots</a>
 </p>
 
-![Renome cleaning up episode names: dots become spaces, the release tags are removed and the parts are rearranged, with the changes highlighted](docs/screenshots/main.png)
+![Renome tidying file names: underscores become spaces, extra spaces go and each word gets a capital letter, with the changes highlighted](docs/screenshots/en/main.png)
 
 ## How it works
 
@@ -307,16 +307,18 @@ The built-in manual (F1) explains every rule with examples.
 
 | | |
 |---|---|
-| ![A TV show's episodes named from TMDB into show and season folders, with the missing episodes as faded rows](docs/screenshots/tv-missing.png) | ![Choosing between movies with the same title, with posters](docs/screenshots/movies.png) |
+| ![A TV show's episodes named from TMDB into show and season folders, with the missing episodes as faded rows](docs/screenshots/en/tv-missing.png) | ![Choosing between movies with the same title, with posters](docs/screenshots/en/movies.png) |
 | TV shows: episodes named and sorted into `Show (Year)/Season 01`, with missing ones shown | Movies: when several have the same title, you choose |
-| ![Subtitles found per language for a movie, the best of each already chosen](docs/screenshots/subtitles.png) | ![Songs named and sorted into artist and album folders from their tags](docs/screenshots/music.png) |
+| ![Subtitles found per language for a movie, the best of each already chosen](docs/screenshots/en/subtitles.png) | ![Songs named and sorted into artist and album folders from their tags](docs/screenshots/en/music.png) |
 | Subtitles: the best per language, from OpenSubtitles, SubDL and SubSource | Music: names and `Artist/Album (Year)` folders from the tags |
-| ![Messy comic file names turned into series and number, in series folders, dark theme](docs/screenshots/comics.png) | ![Comics made into Kindle books, with the reader chosen from a list of models](docs/screenshots/comic-ebook.png) |
+| ![Messy comic file names turned into series and number, in series folders, dark theme](docs/screenshots/en/comics.png) | ![Comics made into Kindle books, with the reader chosen from a list of models](docs/screenshots/en/comic-ebook.png) |
 | Comics: series, number and series folders, offline (dark theme) | Comics into e-books, fitted to the screens of 127 readers |
-| ![Photos from two folders, numbered per folder with the folder name](docs/screenshots/photos.png) | ![The + Rule menu, with rules by kind of file and rules for the name's text](docs/screenshots/rules-menu.png) |
-| Photos numbered per folder, with the folder name | Rules by kind of file, and for the name's text |
-| ![Built-in manual](docs/screenshots/help.png) | ![About window, with the data sources](docs/screenshots/about.png) |
+| ![Phone photos named by the date in their names and sorted into year and month folders](docs/screenshots/en/photos.png) | ![The + Rule menu, with rules by kind of file and rules for the name's text](docs/screenshots/en/rules-menu.png) |
+| Photos: named by when they were taken, in `Year/Year-Month` folders | Rules by kind of file, and for the name's text |
+| ![Built-in manual](docs/screenshots/en/help.png) | ![About window, with the data sources](docs/screenshots/en/about.png) |
 | Built-in manual, in English, Portuguese and Spanish | About window, with the data sources |
+| ![Game files named by a DAT, recognised by their content, with the games the DAT lists that are missing as faded rows](docs/screenshots/en/games.png) | ![Movies named from TMDB, with title, year and TMDB id](docs/screenshots/en/movies-list.png) |
+| Games: ROMs named by a DAT, by their content, with the missing ones shown | Movies: title, year and TMDB id, ready for Jellyfin, Plex and Kodi |
 
 All names in the screenshots are made up.
 
